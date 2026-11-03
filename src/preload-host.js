@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('central', {
   twitchLogado: () => ipcRenderer.invoke('twitch:logado'),
   salvarDebugLives: (dados) => ipcRenderer.invoke('debug:lives', dados),
   salvarDebugTelemetria: (dados) => ipcRenderer.invoke('debug:telemetria', dados),
+  salvarDebugMinigame: (dados) => ipcRenderer.invoke('debug:minigame', dados),
+  resolverMinigameVisual: (dados) => ipcRenderer.invoke('minigame:resolverVisual', dados),
   catalogo: () => ipcRenderer.invoke('catalogo:get'),
   especies: () => ipcRenderer.invoke('especies:get'),
   sprites: (ids) => ipcRenderer.invoke('sprites:pegar', ids),

@@ -18,7 +18,7 @@ const motivo = (err) => {
 
 const avisar = (dados) => {
   ultimo = { ...ultimo, ...dados };
-  if (janela && !janela.isDestroyed()) janela.webContents.send('atualizacao', ultimo);
+  if (janela && !janela.isDestroyed() && janela.webContents && !janela.webContents.isDestroyed()) janela.webContents.send('atualizacao', ultimo);
 };
 
 function conferir() {

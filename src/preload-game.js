@@ -59,6 +59,30 @@ function motor() {
   const WSOriginal = window.WebSocket;
   const sendOriginal = WSOriginal.prototype.send;
 
+  let ultimoMinigameStr = '';
+  function rastrearMinigame(p, direcao) {
+    if (!p) return;
+    try {
+      const str = typeof p === 'string' ? p : JSON.stringify(p);
+      const t = p.t || '';
+      if (['ping', 'pong'].includes(t)) return;
+      if (t === 'campo' && !/mini|quiz|pokedex|detetive|zoom|sombra|silhueta|palpite/i.test(str)) return;
+      if (t === 'batalha' && !/mini|quiz|pokedex|detetive|zoom|sombra|silhueta|palpite/i.test(str)) return;
+      if (t === 'welcome' && !/mini|quiz/i.test(str)) return;
+      if (t === 'chat' && p.canal !== 'mg' && !/mg|mini|quiz|palpite/i.test(p.canal || '')) return;
+
+      const ehRelevante = t === 'mg'
+        || /mini|quiz|pokedex|detetive|zoom|sombra|silhueta|palpite|estagio|stage|round|rodada/i.test(str)
+        || !['estado', 'welcome', 'market', 'campo', 'batalha', 'chat'].includes(t);
+
+      if (ehRelevante) {
+        if (str === ultimoMinigameStr) return;
+        ultimoMinigameStr = str;
+        postar('minigame', { direcao, em: Date.now(), pacote: p });
+      }
+    } catch { }
+  }
+
   function anexar(ws) {
     if (!ws || ws.__pc) return;
     ws.__pc = true;
@@ -67,7 +91,11 @@ function motor() {
       if (typeof ev.data !== 'string') return;
       let p;
       try { p = JSON.parse(ev.data); } catch { return; }
-      try { aoPacote(p); } catch (e) { log('erro', 'Falha ao ler pacote: ' + e.message); }
+      try {
+        aoPacote(p);
+        if (p && p.t === 'mg') postar('mg', p);
+        rastrearMinigame(p, 'recebido');
+      } catch (e) { log('erro', 'Falha ao ler pacote: ' + e.message); }
     });
     ws.addEventListener('close', () => { if (S.ws === ws) S.ws = null; status(); });
     status();
@@ -76,7 +104,17 @@ function motor() {
   window.WebSocket = class extends WSOriginal {
     constructor(...args) { super(...args); anexar(this); }
   };
-  WSOriginal.prototype.send = function (...args) { anexar(this); return sendOriginal.apply(this, args); };
+  WSOriginal.prototype.send = function (...args) {
+    anexar(this);
+    try {
+      if (args[0]) {
+        let parsed = null;
+        try { parsed = JSON.parse(args[0]); } catch { parsed = { raw: String(args[0]) }; }
+        rastrearMinigame(parsed, 'enviado');
+      }
+    } catch { }
+    return sendOriginal.apply(this, args);
+  };
 
   function enviar(obj) {
     const ws = S.ws;
@@ -368,8 +406,10 @@ function motor() {
         const k = porTipo.get('kick'); if (k) k.rotulo = 'Kick · XP';
       } else {
         const id = t.includes('shiny') || t.includes('lure') ? 'kickShiny' : t.includes('captur') || t.includes('catch') ? 'kickCaptura' : 'kick_' + t;
-        porTipo.set(id, { id, rotulo: id === 'kickShiny' ? 'Kick · Secret Lure' : id === 'kickCaptura' ? 'Kick · Captura' : `Kick · ${tipo}`,
-          tr: null, pk: null, ate: Number(ate), efeitoTexto: `+${pctKick}%` });
+        porTipo.set(id, {
+          id, rotulo: id === 'kickShiny' ? 'Kick · Secret Lure' : id === 'kickCaptura' ? 'Kick · Captura' : `Kick · ${tipo}`,
+          tr: null, pk: null, ate: Number(ate), efeitoTexto: `+${pctKick}%`
+        });
       }
     }
 
@@ -465,7 +505,7 @@ function motor() {
   // Outland vai pela área; o resto pela geração do pokémon com mais pontos de spawn, dentro da área
   // (Kanto e Johto na área kanto; Hoenn em diante na área orre).
   const FAIXA_GERACAO = [[1, 151, 'kanto'], [152, 251, 'johto'], [252, 386, 'hoenn'], [387, 493, 'sinnoh'], [494, 649, 'unova'],
-    [650, 721, 'kalos'], [722, 809, 'alola'], [810, 905, 'galar'], [906, 1025, 'paldea']];
+  [650, 721, 'kalos'], [722, 809, 'alola'], [810, 905, 'galar'], [906, 1025, 'paldea']];
   function regiaoDaHunt(h) {
     if (h.regiao) return h.regiao;
     if (h.area === 'outland') return 'outland';
@@ -798,7 +838,7 @@ function motor() {
   const itensPublicos = new Map(); // nome normalizado -> id
   fetch('/assets/items.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).then((j) => {
     for (const it of (j && (j.items || j)) || []) if (it && it.id && it.name) itensPublicos.set(norm(it.name), Number(it.id));
-  }).catch(() => {});
+  }).catch(() => { });
   function idPorNome(nome) {
     const alvo = norm(nome);
     if (!alvo) return 0;
@@ -1070,7 +1110,7 @@ function motor() {
       const atraso = an.compravelEm ? agoraServidor() - an.compravelEm : null;
       const quando = atraso == null ? 'sem retenção'
         : atraso <= JANELA_SORTEIO_MS ? `+${Math.round(atraso)} ms após liberar (dentro do sorteio)`
-        : `${atraso < 120_000 ? `${Math.round(atraso / 1000)} s` : `${Math.round(atraso / 60_000)} min`} após liberar (compra direta)`;
+          : `${atraso < 120_000 ? `${Math.round(atraso / 1000)} s` : `${Math.round(atraso / 60_000)} min`} após liberar (compra direta)`;
       log('disparo', `${qtd}× ${an.nome} por ${preco(an.preco)} ${rotuloMoeda(an.moeda)} — ${quando}`, { id: an.id });
       abrirSorteio({
         id: an.id, nome: an.nome, preco: an.preco, moeda: an.moeda, qtd, origem, alvo, regraId: regra.id,
@@ -1353,22 +1393,34 @@ function motor() {
     const regioes = REGIOES.map((r) => ({ id: r.id, rotulo: r.rotulo, nivel: r.nivel, trancada: n > 0 && n < r.nivel }));
     const ativoId = ativoDaConta();
     const pokemons = pokemonsDaConta().map((x) => ({
-      id: Number(x.id), nome: nomeDoPokemon(x),
+      id: Number(x.id),
+      speciesId: primeiroNumero(x.speciesId, x.especieId, x.pokeId),
+      nome: nomeDoPokemon(x),
       nivel: primeiroNumero(x.level, x.nivel, x.lvl) ?? null,
       hp: primeiroNumero(x.hp, x.hpAtual, x.vida) ?? null,
       hpMax: primeiroNumero(x.maxHp, x.hpMax, x.vidaMax, x.hpMaximo) ?? null,
-      shiny: Boolean(x.shiny || x.isShiny), ativo: Number(x.id) === Number(ativoId), slot: primeiroNumero(x.slot) ?? null
+      shiny: Boolean(x.shiny || x.isShiny),
+      ativo: Number(x.id) === Number(ativoId),
+      slot: primeiroNumero(x.slot) ?? null,
+      quality: Number(x.quality ?? x.qualidade) || 1,
+      potencia: Number(x.potencia) || 1,
+      ivs: x.ivs || null,
+      iv: primeiroNumero(x.iv, x.ivTotal) ?? (x.ivs ? Object.values(x.ivs).reduce((s, v) => s + (Number(v) || 0), 0) : null),
+      nota: x.nota != null ? Number(x.nota) : null,
+      stats: x.stats || null,
+      refino: x.refino || null,
+      looktype: primeiroNumero(x.looktype, x.lookType, x.lt, x.look),
+      lookShiny: x.lookShiny ?? null,
+      tipos: Array.isArray(x.tipos) ? x.tipos : null
     }));
     const equipe = pokemons.filter((x) => x.slot != null).sort((a, b) => a.slot - b.slot);
     const deposito = pokemons.filter((x) => x.slot == null)
-      .sort((a, b) => (b.nivel || 0) - (a.nivel || 0))
-      .slice(0, 30)
-      .map(({ id, nome, nivel }) => ({ id, nome, nivel }));
+      .sort((a, b) => (b.nivel || 0) - (a.nivel || 0));
     const itens = Object.entries(quantidades(eu.items)).filter(([, q]) => q > 0)
       .map(([id, q]) => ({ id: Number(id), nome: nomeDoItemControle(Number(id)), qtd: q, tipo: 'item' }));
     const bolas = Object.entries(quantidades(eu.balls)).filter(([, q]) => q > 0)
       .map(([id, q]) => ({ id: Number(id), nome: nomeDaBola(Number(id)), qtd: q, tipo: 'ball' }));
-    return { hunts, regioes, equipe, deposito, mochila: [...itens, ...bolas] };
+    return { hunts, regioes, equipe, deposito, todosPokemons: pokemons, mochila: [...itens, ...bolas] };
   }
 
   let controleEnviado = null;
@@ -1564,6 +1616,14 @@ function motor() {
       let r;
       try { r = acaoDoCelular(c); } catch (err) { r = { ok: false, motivo: 'Falha ao executar: ' + err.message }; }
       postar('acaoResultado', { pedido: c.pedido, ok: r.ok, motivo: r.motivo });
+    } else if (c.tipo === 'minigamePalpite') {
+      const ok = enviar({ t: 'mg.palpite', k: Number(c.k), texto: String(c.texto) });
+      log('info', `[Mini Game] Palpite enviado: ${c.texto} (${ok ? 'ok' : 'falha'})`);
+    } else if (c.tipo === 'minigameEntrar') {
+      enviar({ t: 'mg.entrar', idioma: c.idioma || 'pt' });
+      enviar({ t: 'mg.hoje' });
+    } else if (c.tipo === 'minigameSair') {
+      enviar({ t: 'mg.sair' });
     }
   });
 }

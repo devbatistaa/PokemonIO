@@ -45,6 +45,7 @@ document.querySelectorAll('.abas button').forEach((b) => {
     document.querySelectorAll('.abas button').forEach((x) => x.classList.toggle('ativa', x === b));
     document.querySelectorAll('.vista').forEach((v) => v.classList.toggle('ativa', v.id === `vista-${b.dataset.vista}`));
     if (b.dataset.vista === 'mercado') aoAbrirMercado();
+    if (b.dataset.vista === 'calculadora') aoAbrirCalculadora();
     garantirVerificacao();
   });
 });
@@ -178,6 +179,7 @@ function aoMotor(i, tipo, dados) {
   } else if (tipo === 'controle') {
     // Lista da aba Controle do celular (hunts, time, depósito e mochila): só guarda, o snapshot leva.
     conta.controle = dados;
+    if ($('#vista-calculadora')?.classList.contains('ativa')) desenharCalculadora();
   } else if (tipo === 'acaoResultado') {
     // Resposta do motor a uma ação pedida pelo celular.
     const resolver = acoesJogoEmCurso.get(dados.pedido);
@@ -204,6 +206,10 @@ function aoMotor(i, tipo, dados) {
   } else if (tipo === 'diagnostico') {
     conta.diagnostico = dados;
     window.central.salvarDebugTelemetria(contas.map((c) => c.diagnostico || null));
+  } else if (tipo === 'mg') {
+    aoReceberMg(i, dados);
+  } else if (tipo === 'minigame') {
+    window.central.salvarDebugMinigame({ conta: i, ...dados });
   } else if (tipo === 'log') {
     adicionarLog(i, dados);
     if (['disparo', 'comprado', 'recusado', 'agendado'].includes(dados.nivel)) {
@@ -2893,6 +2899,1357 @@ async function executarAcaoCelular(a) {
   });
 }
 
+// ------------------------------------------------------------------ Mini Game
+const minigame = {
+  k: null,
+  tipo: '',
+  estagio: 0,
+  vista: {},
+  fases: null,
+  timerInterval: null,
+  segundosRestantes: 0,
+  candidatos: [],
+  visualMatch: null,
+  respostaConfirmada: null,
+  ultimaResposta: null,
+  ultimoAcertos: 0,
+  contas: [
+    { acertou: false, palpitou: false, ultimoPalpite: '', pts: 0, totalHoje: 0, posicao: null, diamantes: null, posicaoRodada: null },
+    { acertou: false, palpitou: false, ultimoPalpite: '', pts: 0, totalHoje: 0, posicao: null, diamantes: null, posicaoRodada: null },
+    { acertou: false, palpitou: false, ultimoPalpite: '', pts: 0, totalHoje: 0, posicao: null, diamantes: null, posicaoRodada: null },
+    { acertou: false, palpitou: false, ultimoPalpite: '', pts: 0, totalHoje: 0, posicao: null, diamantes: null, posicaoRodada: null }
+  ],
+  feed: [],
+  disparosAgendados: []
+};
+
+function aoReceberMg(i, m) {
+  if (!m || !m.op) return;
+
+  if (m.op === 'rodada') {
+    minigame.k = m.k;
+    minigame.tipo = m.tipo;
+    minigame.estagio = m.estagio || 1;
+    minigame.vista = m.vista || {};
+    minigame.fases = m.fases || null;
+    minigame.visualMatch = null;
+    minigame.respostaConfirmada = null;
+    minigame.contas.forEach((c) => {
+      c.acertou = false;
+      c.palpitou = false;
+      c.ultimoPalpite = '';
+      c.posicaoRodada = null;
+    });
+    limparDisparosMinigame();
+    iniciarTimerMinigame();
+    atualizarCandidatosMinigame();
+    agendarPalpitesAutomaticos();
+    desenharMinigame();
+    tentarResolucaoVisualMinigame();
+  } else if (m.op === 'estado') {
+    if (m.k) minigame.k = m.k;
+    if (m.tipo) minigame.tipo = m.tipo;
+    if (m.estagio) minigame.estagio = m.estagio;
+    if (m.vista) minigame.vista = { ...minigame.vista, ...m.vista };
+    if (m.fases) minigame.fases = m.fases;
+    if (m.eu) {
+      if (typeof m.eu.total === 'number') minigame.contas[i].totalHoje = m.eu.total;
+      if (typeof m.eu.posicao === 'number') minigame.contas[i].posicao = m.eu.posicao;
+      if (m.eu.premio && typeof m.eu.premio.diamantes === 'number') {
+        minigame.contas[i].diamantes = m.eu.premio.diamantes;
+      }
+      if (m.eu.acertou) {
+        minigame.contas[i].acertou = true;
+        minigame.contas[i].pts = m.eu.pts || 0;
+      }
+    }
+    iniciarTimerMinigame();
+    desenharMinigame();
+    desenharMinigameContas();
+  } else if (m.op === 'fase') {
+    minigame.k = m.k;
+    minigame.estagio = m.estagio;
+    minigame.vista = { ...minigame.vista, ...(m.vista || {}) };
+    minigame.contas.forEach((c) => { if (!c.acertou) c.palpitou = false; });
+    limparDisparosMinigame();
+    iniciarTimerMinigame();
+    atualizarCandidatosMinigame();
+    agendarPalpitesAutomaticos();
+    desenharMinigame();
+    tentarResolucaoVisualMinigame();
+  } else if (m.op === 'feed') {
+    if (Array.isArray(m.l)) {
+      m.l.forEach((linha) => {
+        if (linha && linha[1] && linha[2]) {
+          adicionarLinhaFeedMg(`${linha[1]}: "${linha[2]}"`);
+        }
+      });
+    }
+    if (Array.isArray(m.a)) {
+      m.a.forEach(([nick, est]) => {
+        adicionarLinhaFeedMg(`🌟 ${nick} acertou no estágio ${est}!`, 'acerto');
+        contas.forEach((c, idx) => {
+          const meuNick = (c.estado?.nick || config.contas[idx]?.nome || '').toLowerCase();
+          if (meuNick && String(nick).toLowerCase() === meuNick) {
+            minigame.contas[idx].acertou = true;
+          }
+        });
+      });
+    }
+    desenharMinigameContas();
+  } else if (m.op === 'acerto') {
+    minigame.contas[i].acertou = true;
+    minigame.contas[i].pts = m.pts || 0;
+    if (typeof m.total === 'number') minigame.contas[i].totalHoje = m.total;
+    if (typeof m.posicao === 'number') minigame.contas[i].posicaoRodada = m.posicao;
+    const posTexto = m.posicao ? ` (${m.posicao}º na sala)` : '';
+    adicionarLinhaFeedMg(`🎉 ${config.contas[i]?.nome || `Conta ${i + 1}`} acertou! (+${m.pts || 0} pts${posTexto})`, 'acerto');
+
+    // Identifica o Pokémon correto usado no palpite vencedor
+    const palpiteVencedor = minigame.contas[i].ultimoPalpite;
+    if (palpiteVencedor && especies && Array.isArray(especies.lista)) {
+      const poke = especies.lista.find((p) => normalizarNome(p.nome) === normalizarNome(palpiteVencedor));
+      if (poke) {
+        const primeiraConfirmacao = !minigame.respostaConfirmada || minigame.respostaConfirmada.k !== minigame.k;
+        minigame.respostaConfirmada = { k: minigame.k, nome: poke.nome, poke };
+        minigame.candidatos = [poke];
+
+        if (primeiraConfirmacao) {
+          adicionarLinhaFeedMg(`🎯 [Resposta Confirmada] ${poke.nome}! Replicando para as outras contas…`, 'sistema');
+        }
+
+        // Cancela disparos pendentes errados
+        limparDisparosMinigame();
+
+        // Se alguma conta ativa ainda NÃO palpitou neste estágio (ex: estava no timer de delay humano),
+        // agenda o palpite certeiro agora para pontuar logo neste estágio!
+        agendarPalpitesAutomaticos();
+      }
+    }
+
+    desenharMinigameContas();
+    desenharMinigame();
+  } else if (m.op === 'revela') {
+    minigame.estagio = 5;
+    minigame.respostaConfirmada = null;
+    limparDisparosMinigame();
+    const resp = m.resposta;
+    if (resp) {
+      minigame.ultimaResposta = resp;
+      minigame.ultimoAcertos = m.acertaram || 0;
+      adicionarLinhaFeedMg(`🏆 Fim da Rodada #${m.k}! Resposta: ${resp.nome} (#${resp.dex || resp.pokeId}) - ${m.acertaram || 0} acertaram.`, 'revela');
+    }
+    if (m.eu) {
+      if (m.eu.acertou) minigame.contas[i].acertou = true;
+      if (typeof m.eu.pts === 'number') minigame.contas[i].pts = m.eu.pts;
+    }
+    iniciarTimerMinigame();
+    desenharMinigame();
+    desenharMinigameContas();
+  } else if (m.op === 'hoje') {
+    if (typeof m.total === 'number') minigame.contas[i].totalHoje = m.total;
+    if (typeof m.posicao === 'number') minigame.contas[i].posicao = m.posicao;
+    if (m.premio && typeof m.premio.diamantes === 'number') {
+      minigame.contas[i].diamantes = m.premio.diamantes;
+    }
+    desenharMinigameContas();
+  }
+}
+
+function atualizarCandidatosMinigame() {
+  if (!especies || !especies.lista || !especies.lista.length) return;
+
+  // 1. Resposta 100% confirmada por acerto de uma das nossas contas: prioridade máxima e imutável!
+  if (minigame.respostaConfirmada && minigame.respostaConfirmada.k === minigame.k && minigame.respostaConfirmada.poke) {
+    minigame.candidatos = [minigame.respostaConfirmada.poke];
+    return;
+  }
+
+  // 2. Se já temos um match visual confiável para a rodada atual (>= 85%), mantém o candidato visual
+  if (minigame.visualMatch && minigame.visualMatch.k === minigame.k && minigame.visualMatch.confianca >= 0.85) {
+    const poke = especies.lista.find((p) => p.id === minigame.visualMatch.topId);
+    if (poke) {
+      minigame.candidatos = [poke];
+      return;
+    }
+  }
+
+  // 3. Caso contrário, cruza as pistas textuais da Pokédex
+  minigame.candidatos = window.MinigameSolver ? window.MinigameSolver.resolverCandidatos(minigame.vista, especies.lista) : [];
+}
+
+async function tentarResolucaoVisualMinigame() {
+  if (!minigame.k || !minigame.vista || !minigame.vista.img) return;
+  if (!['sombra', 'zoom'].includes(minigame.tipo)) return;
+  if (minigame.estagio < 1 || minigame.estagio > 4) return;
+
+  // Se j tem match quase perfeito para esta rodada, evita recalcular
+  if (minigame.visualMatch && minigame.visualMatch.k === minigame.k && minigame.visualMatch.confianca >= 0.95) return;
+
+  const kAtual = minigame.k;
+  const estAtual = minigame.estagio;
+  const tipoAtual = minigame.tipo;
+  const imgAtual = minigame.vista.img;
+
+  // Candidatos filtrados pelas pistas de texto at agora (se houver)
+  const pistasIds = (minigame.candidatos || []).map((c) => c.id).filter(Boolean);
+
+  try {
+    const res = await window.central.resolverMinigameVisual({
+      tipo: tipoAtual,
+      img: imgAtual,
+      candidatosIds: pistasIds.length > 0 && pistasIds.length < 500 ? pistasIds : null
+    });
+
+    if (!res || !res.ok || minigame.k !== kAtual) return;
+
+    if (res.topId && especies && Array.isArray(especies.lista)) {
+      const poke = especies.lista.find((p) => p.id === res.topId);
+      if (poke) {
+        minigame.visualMatch = {
+          k: kAtual,
+          estagio: estAtual,
+          topId: res.topId,
+          nome: poke.nome,
+          confianca: res.confianca,
+          tipo: tipoAtual
+        };
+
+        if (res.confianca >= 0.85) {
+          const confPct = Math.round(res.confianca * 100);
+          adicionarLinhaFeedMg(`🔍 [Visual] ${tipoAtual === 'sombra' ? 'Silhueta' : 'Recorte'} identificado: ${poke.nome} (${confPct}% certeza no estágio ${estAtual})!`, 'sistema');
+
+          const segundo = res.matches && res.matches[1];
+          const segundoPoke = segundo && segundo.score >= 0.85 && (res.confianca - segundo.score) <= 0.03
+            ? especies.lista.find((p) => p.id === segundo.id)
+            : null;
+
+          if (segundoPoke && config.minigame?.dividirDuasOpcoes) {
+            minigame.candidatos = [poke, segundoPoke];
+          } else {
+            minigame.candidatos = [poke];
+          }
+
+          desenharMinigame();
+          agendarPalpitesAutomaticos();
+        }
+      }
+    }
+  } catch (err) {
+    console.error('Erro na resoluo visual do minigame:', err);
+  }
+}
+
+function limparDisparosMinigame() {
+  minigame.disparosAgendados.forEach(clearTimeout);
+  minigame.disparosAgendados = [];
+}
+
+function agendarPalpitesAutomaticos() {
+  if (!config.minigame?.ativo) return;
+  if (!minigame.k || minigame.estagio < 1 || minigame.estagio > 4) return;
+  if (!minigame.candidatos || minigame.candidatos.length === 0) return;
+
+  const cands = minigame.candidatos;
+  const temRespostaCerta = Boolean(minigame.respostaConfirmada && minigame.respostaConfirmada.k === minigame.k);
+  const dividir = !temRespostaCerta && config.minigame.dividirDuasOpcoes && cands.length === 2;
+  if (cands.length > 1 && !dividir) return;
+
+  const alvoA = cands[0]?.nome;
+  const alvoB = (dividir && cands[1]?.nome) ? cands[1].nome : alvoA;
+
+  let ordem = 0;
+  [0, 1, 2, 3].forEach((idx) => {
+    if (!config.minigame.contas[idx]) return;
+    const c = minigame.contas[idx];
+    if (c.acertou || c.palpitou) return;
+    if (!contas[idx] || !contas[idx].pronta) return;
+
+    const palpite = (dividir && ordem % 2 === 1) ? alvoB : alvoA;
+
+    let delay = 0;
+    if (temRespostaCerta) {
+      // Resposta já confirmada por outra conta: dispara rápido com pequeno jitter humano para pontuar máximo
+      delay = ordem * 500 + Math.floor(Math.random() * 250) + 250;
+    } else if (config.minigame.delayAleatorio) {
+      delay = ordem * 1100 + Math.floor(Math.random() * 500) + 700;
+    } else {
+      delay = ordem * 300 + 400;
+    }
+
+    ordem++;
+
+    const t = setTimeout(() => {
+      if (minigame.contas[idx].acertou) return;
+      enviarPalpiteMinigame(idx, minigame.k, palpite);
+    }, delay);
+
+    minigame.disparosAgendados.push(t);
+  });
+}
+
+function enviarPalpiteMinigame(i, k, texto) {
+  if (!contas[i] || !contas[i].webview || !contas[i].pronta) return;
+  if (minigame.contas[i].acertou) return; // Conta já acertou nesta rodada: não gasta mensagem
+  minigame.contas[i].palpitou = true;
+  minigame.contas[i].ultimoPalpite = texto;
+  contas[i].webview.send('central', { tipo: 'minigamePalpite', k, texto });
+  adicionarLinhaFeedMg(`[${config.contas[i]?.nome || `Conta ${i + 1}`}] Palpite: "${texto}"`);
+  desenharMinigameContas();
+}
+
+function garantirEntradaMinigame() {
+  if (!config.minigame?.ativo) return;
+  contas.forEach((c, idx) => {
+    if (config.minigame.contas[idx] && c.pronta && c.webview) {
+      c.webview.send('central', { tipo: 'minigameEntrar', idioma: 'pt' });
+    }
+  });
+}
+
+function iniciarTimerMinigame() {
+  if (minigame.timerInterval) clearInterval(minigame.timerInterval);
+
+  const tick = () => {
+    const agora = Date.now();
+    let tempoRestante = 20;
+    let duracaoTotal = 20;
+    let modoIntervalo = false;
+
+    if (minigame.fases && Number.isFinite(minigame.fases.inicio)) {
+      const { estagios, palpitesAte, fim } = minigame.fases;
+      if (minigame.estagio >= 1 && minigame.estagio <= 4) {
+        const ate = minigame.estagio < 4 ? estagios[minigame.estagio] : palpitesAte;
+        const de = estagios[minigame.estagio - 1] || agora;
+        tempoRestante = Math.max(0, Math.ceil((ate - agora) / 1000));
+        duracaoTotal = Math.max(1, Math.round((ate - de) / 1000));
+      } else {
+        modoIntervalo = true;
+        tempoRestante = Math.max(0, Math.ceil((fim - agora) / 1000));
+        duracaoTotal = Math.max(1, Math.round((fim - (palpitesAte || (fim - 40000))) / 1000));
+      }
+    } else {
+      if (minigame.segundosRestantes > 0) {
+        minigame.segundosRestantes--;
+        tempoRestante = minigame.segundosRestantes;
+      } else {
+        tempoRestante = 0;
+      }
+    }
+
+    minigame.segundosRestantes = tempoRestante;
+
+    const elTimer = $('#mg-timer');
+    const elBarra = $('#mg-barra');
+    const elContadorInt = $('#mg-intervalo-contador');
+    const elSubInt = $('#mg-intervalo-sub');
+
+    if (elTimer) {
+      elTimer.textContent = `${tempoRestante}s`;
+      elTimer.classList.toggle('urgente', tempoRestante <= 5 && !modoIntervalo);
+    }
+
+    if (elContadorInt) {
+      elContadorInt.textContent = `${tempoRestante}s`;
+    }
+
+    if (elSubInt) {
+      if (tempoRestante > 0) {
+        elSubInt.textContent = `A próxima rodada começará automaticamente em ${tempoRestante} segundos.`;
+      } else {
+        elSubInt.textContent = 'Iniciando nova rodada a qualquer momento…';
+      }
+    }
+
+    if (elBarra) {
+      const pct = Math.max(0, Math.min(100, (tempoRestante / duracaoTotal) * 100));
+      elBarra.style.width = `${pct}%`;
+    }
+
+    if (tempoRestante <= 0 && !minigame.fases) {
+      clearInterval(minigame.timerInterval);
+    }
+  };
+
+  tick();
+  minigame.timerInterval = setInterval(tick, 1000);
+}
+
+function adicionarLinhaFeedMg(texto, classe = '') {
+  minigame.feed.unshift({ hora: new Date().toLocaleTimeString('pt-BR'), texto, classe });
+  if (minigame.feed.length > 80) minigame.feed.pop();
+  desenharMinigameFeed();
+}
+
+function desenharMinigameFeed() {
+  const elFeed = $('#mg-feed-sala');
+  if (!elFeed) return;
+  elFeed.replaceChildren(...minigame.feed.map((f) =>
+    el('div', { class: 'mg-feed-linha' + (f.classe ? ` ${f.classe}` : '') },
+      el('span', { style: 'color: var(--suave);' }, f.hora),
+      el('span', {}, f.texto)
+    )
+  ));
+}
+
+function desenharMinigameContas() {
+  const grid = $('#mg-contas-grid');
+  if (!grid) return;
+
+  grid.replaceChildren(...[0, 1, 2, 3].map((idx) => {
+    const c = minigame.contas[idx];
+    const nomeConta = config.contas[idx]?.nome || `Conta ${idx + 1}`;
+    const ativa = Boolean(config.minigame?.contas?.[idx]);
+
+    let statusTexto = '⏳ Aguardando…';
+    let classeExtra = '';
+    if (!ativa) {
+      statusTexto = '⏸️ Pausada no minigame';
+    } else if (c.acertou) {
+      const posSala = c.posicaoRodada ? ` em ${c.posicaoRodada}º na sala` : '';
+      statusTexto = `✅ Acertou${posSala}! (+${c.pts || 0} pts)`;
+      classeExtra = ' acertou';
+    } else if (c.palpitou) {
+      statusTexto = `📤 Palpitou: "${c.ultimoPalpite}"`;
+      classeExtra = ' palpitou';
+    }
+
+    const chk = el('input', {
+      type: 'checkbox',
+      checked: ativa,
+      onchange: async (e) => {
+        config.minigame.contas[idx] = e.target.checked;
+        await salvar({ minigame: config.minigame });
+        if (e.target.checked) garantirEntradaMinigame();
+      }
+    });
+
+    let elPosicao = null;
+    if (typeof c.posicao === 'number' && c.posicao > 0) {
+      const pos = c.posicao;
+      let badgeTexto = `#${pos}º`;
+      let badgeClasse = 'mg-conta-posicao';
+
+      if (pos === 1) {
+        badgeTexto = `🥇 #1º (${c.diamantes || 10} 💎)`;
+        badgeClasse += ' top3';
+      } else if (pos === 2) {
+        badgeTexto = `🥈 #2º (${c.diamantes || 5} 💎)`;
+        badgeClasse += ' top3';
+      } else if (pos === 3) {
+        badgeTexto = `🥉 #3º (${c.diamantes || 1} 💎)`;
+        badgeClasse += ' top3';
+      } else if (pos <= 50) {
+        const dia = c.diamantes ? ` (${c.diamantes} 💎)` : ' (1 💎)';
+        badgeTexto = `🏅 #${pos}º${dia}`;
+        badgeClasse += ' top50';
+      } else {
+        badgeTexto = `#${pos}º`;
+      }
+
+      elPosicao = el('span', {
+        class: badgeClasse,
+        title: `Posição #${pos} no Ranking Geral do Dia (Top 50 ganha Diamantes à meia-noite)`
+      }, badgeTexto);
+    } else {
+      elPosicao = el('span', { class: 'mg-conta-posicao sem-rank', title: 'Sem posição no placar do dia ainda' }, '—');
+    }
+
+    return el('div', { class: 'mg-conta-card' + classeExtra },
+      el('div', { class: 'mg-conta-topo' },
+        el('label', { style: 'display: flex; align-items: center; gap: 8px; cursor: pointer;' },
+          chk,
+          el('span', { class: 'mg-conta-nome' }, nomeConta)
+        ),
+        el('div', { class: 'mg-conta-meta' },
+          elPosicao,
+          el('span', { class: 'mg-conta-pts-dia' }, `${c.totalHoje || 0} pts`)
+        )
+      ),
+      el('span', { class: 'mg-conta-status' }, statusTexto)
+    );
+  }));
+}
+
+function desenharMinigame() {
+  const elNum = $('#mg-rodada-num');
+  if (elNum) elNum.textContent = minigame.k ? `#${minigame.k}` : '#----';
+
+  const emIntervalo = minigame.estagio === 5 || minigame.tipo === 'intervalo' || !minigame.tipo;
+  const tipoEfetivo = emIntervalo ? 'intervalo' : minigame.tipo;
+
+  const MODOS = {
+    sombra: {
+      titulo: 'Sombra Misteriosa',
+      tag: 'MODO SILHUETA (100% VISUAL)',
+      desc: 'Descubra o Pokémon pela silhueta escura. O reconhecedor visual analisa no Estágio 1!',
+      icone: '👤',
+      classe: 'sombra'
+    },
+    zoom: {
+      titulo: 'Zoom Misterioso',
+      tag: 'MODO RECORTE ZOOM (VISUAL)',
+      desc: 'Descubra o Pokémon pelo recorte aproximado do desenho colorido.',
+      icone: '🔍',
+      classe: 'zoom'
+    },
+    dex: {
+      titulo: 'Pokédex Detetive',
+      tag: 'MODO DETETIVE (PISTAS)',
+      desc: 'Descubra o Pokémon pelas pistas de tipos, região, estatísticas e letras.',
+      icone: '🕵️',
+      classe: 'dex'
+    },
+    intervalo: {
+      titulo: 'Aguardando Próxima Rodada…',
+      tag: 'AGUARDANDO RODADA',
+      desc: 'A rodada anterior terminou. A próxima começará automaticamente em instantes.',
+      icone: '⏳',
+      classe: 'intervalo'
+    }
+  };
+
+  const modoCfg = MODOS[tipoEfetivo] || MODOS.intervalo;
+
+  // Banner do modo de jogo
+  const banner = $('#mg-modo-banner');
+  if (banner) {
+    banner.classList.remove('sombra', 'zoom', 'dex', 'intervalo');
+    banner.classList.add(modoCfg.classe);
+  }
+  const elIcone = $('#mg-modo-icone');
+  if (elIcone) elIcone.textContent = modoCfg.icone;
+  const elTag = $('#mg-modo-tag');
+  if (elTag) elTag.textContent = modoCfg.tag;
+  const elTitulo = $('#mg-modo-titulo');
+  if (elTitulo) elTitulo.textContent = modoCfg.titulo;
+  const elDesc = $('#mg-modo-desc');
+  if (elDesc) elDesc.textContent = modoCfg.desc;
+
+  // Stepper de Estágios (1 a 5)
+  for (let s = 1; s <= 5; s++) {
+    const elStep = $(`#mg-step-${s}`);
+    const elLinha = $(`#mg-step-linha-${s}`);
+    if (elStep) {
+      elStep.classList.remove('ativo', 'passado');
+      if (minigame.estagio === s) elStep.classList.add('ativo');
+      else if (minigame.estagio > s) elStep.classList.add('passado');
+    }
+    if (elLinha) {
+      elLinha.classList.toggle('concluida', minigame.estagio > s);
+    }
+  }
+
+  // Card de Intervalo / Aguardando Próxima Rodada
+  const elCardInt = $('#mg-card-intervalo');
+  if (elCardInt) {
+    elCardInt.hidden = !emIntervalo;
+  }
+  const elRevAnt = $('#mg-revelado-anterior');
+  if (elRevAnt) {
+    if (emIntervalo && minigame.ultimaResposta) {
+      elRevAnt.hidden = false;
+      const elAntNome = $('#mg-ant-nome');
+      const elAntDet = $('#mg-ant-detalhes');
+      const elAntTag = $('#mg-ant-resultado-tag');
+      const elAntSprite = $('#mg-ant-sprite');
+
+      if (elAntNome) elAntNome.textContent = minigame.ultimaResposta.nome;
+      if (elAntDet) elAntDet.textContent = `#${minigame.ultimaResposta.dex || minigame.ultimaResposta.pokeId} · ${minigame.ultimoAcertos || 0} acertaram na sala`;
+
+      const algumaAcertou = minigame.contas.some((c) => c.acertou);
+      if (elAntTag) {
+        elAntTag.textContent = algumaAcertou ? '✓ Você acertou!' : 'Não pontuou';
+        elAntTag.style.borderColor = algumaAcertou ? '#48bb78' : '#718096';
+        elAntTag.style.color = algumaAcertou ? '#68d391' : '#a0aec0';
+      }
+
+      if (elAntSprite && minigame.ultimaResposta.pokeId && especies?.sprites) {
+        const urlSprite = especies.sprites.get(minigame.ultimaResposta.pokeId);
+        if (urlSprite) {
+          elAntSprite.innerHTML = `<img src="${urlSprite}" alt="" style="width: 32px; height: 32px; image-rendering: pixelated;">`;
+        }
+      }
+    } else {
+      elRevAnt.hidden = true;
+    }
+  }
+
+  // Palco visual (imagem)
+  const elPalcoTitulo = $('#mg-palco-titulo');
+  if (elPalcoTitulo) {
+    if (minigame.tipo === 'sombra') elPalcoTitulo.textContent = 'Silhueta Misteriosa';
+    else if (minigame.tipo === 'zoom') elPalcoTitulo.textContent = 'Recorte Zoom do Desenho';
+    else if (minigame.tipo === 'dex') elPalcoTitulo.textContent = 'Modo Detetive (Pistas Pokédex)';
+    else elPalcoTitulo.textContent = 'Palco do Desafio';
+  }
+
+  const elImg = $('#mg-img-vista');
+  const elPh = $('#mg-img-placeholder');
+  if (elImg && elPh) {
+    if (minigame.vista && minigame.vista.img && !emIntervalo) {
+      elPh.hidden = true;
+      elImg.hidden = false;
+      elImg.src = minigame.vista.img.startsWith('data:') ? minigame.vista.img : `https://pokeidle.io${minigame.vista.img}`;
+    } else {
+      elPh.hidden = false;
+      elImg.hidden = true;
+      if (minigame.tipo === 'dex') {
+        elPh.innerHTML = '<span class="mg-placeholder-ico">🕵️</span><span>Modo Detetive: Sem imagem.<br>Analise as pistas ao lado!</span>';
+      } else if (emIntervalo) {
+        elPh.innerHTML = '<span class="mg-placeholder-ico">⏳</span><span>Aguardando início da próxima rodada…</span>';
+      } else {
+        elPh.innerHTML = '<span class="mg-placeholder-ico">🎮</span><span>Aguardando imagem…</span>';
+      }
+    }
+  }
+
+  // Pistas
+  const elRegiao = $('#mg-pista-regiao');
+  if (elRegiao) elRegiao.textContent = minigame.vista.regiao ? minigame.vista.regiao.toUpperCase() : '—';
+
+  const elTipos = $('#mg-pista-tipos');
+  if (elTipos) {
+    const tiposCores = window.MinigameSolver ? window.MinigameSolver.TIPOS_CORES : {};
+    if (Array.isArray(minigame.vista.tipos) && minigame.vista.tipos.length) {
+      elTipos.replaceChildren(...minigame.vista.tipos.map((t) =>
+        el('span', { class: 'mg-tipo-chip', style: `background: ${tiposCores[t.toUpperCase()] || '#555'}` }, t.toUpperCase())
+      ));
+    } else {
+      elTipos.replaceChildren(el('span', {}, '—'));
+    }
+  }
+
+  const elLetras = $('#mg-pista-letras');
+  if (elLetras) {
+    if (minigame.vista.letra && minigame.vista.tamanho) {
+      elLetras.textContent = window.MinigameSolver ? window.MinigameSolver.formatarPadrao(minigame.vista.letra, minigame.vista.tamanho) : `${minigame.vista.letra} (${minigame.vista.tamanho} letras)`;
+    } else {
+      elLetras.textContent = '—';
+    }
+  }
+
+  // Pista Visual
+  const elVisual = $('#mg-pista-visual');
+  if (elVisual) {
+    if (minigame.visualMatch && minigame.visualMatch.k === minigame.k) {
+      const conf = Math.round(minigame.visualMatch.confianca * 100);
+      elVisual.textContent = `${minigame.visualMatch.nome} (${conf}% certeza)`;
+    } else if (['sombra', 'zoom'].includes(minigame.tipo) && minigame.vista?.img && !emIntervalo) {
+      elVisual.textContent = 'Analisando visualmente…';
+    } else {
+      elVisual.textContent = '—';
+    }
+  }
+
+  // Candidatos
+  const elCount = $('#mg-candidatos-count');
+  if (elCount) elCount.textContent = String(minigame.candidatos.length);
+
+  const elDestaque = $('#mg-destaque-certeiro');
+  if (elDestaque) {
+    if (minigame.candidatos.length === 1 && !emIntervalo) {
+      const top = minigame.candidatos[0];
+      elDestaque.hidden = false;
+      $('#mg-certeiro-nome').textContent = top.nome;
+      $('#mg-certeiro-detalhes').textContent = `#${top.id} · ${(top.tipos || []).join('/')} · ${top.raridade || ''}`;
+      $('#mg-enviar-certeiro').onclick = () => {
+        [0, 1, 2, 3].forEach((idx) => enviarPalpiteMinigame(idx, minigame.k, top.nome));
+      };
+    } else {
+      elDestaque.hidden = true;
+    }
+  }
+
+  const elLista = $('#mg-lista-candidatos');
+  if (elLista) {
+    if (emIntervalo) {
+      elLista.replaceChildren(el('p', { class: 'nota' }, 'Rodada finalizada. Aguardando o início da próxima…'));
+    } else if (minigame.candidatos.length === 0) {
+      elLista.replaceChildren(el('p', { class: 'nota' }, 'Aguardando pistas para filtrar Pokémon…'));
+    } else {
+      const items = minigame.candidatos.slice(0, 30).map((pk) => {
+        return el('div', { class: 'mg-candidato-item' },
+          el('div', { class: 'mg-candidato-info' },
+            el('span', { class: 'mg-candidato-id' }, `#${pk.id}`),
+            el('b', {}, pk.nome),
+            el('small', { style: 'color: var(--suave); margin-left: 6px;' }, (pk.tipos || []).join('/'))
+          ),
+          el('button', {
+            class: 'discreto mg-candidato-palpitar',
+            onclick: () => {
+              [0, 1, 2, 3].forEach((idx) => enviarPalpiteMinigame(idx, minigame.k, pk.nome));
+            }
+          }, 'Palpitar')
+        );
+      });
+      if (minigame.candidatos.length > 30) {
+        items.push(el('p', { class: 'nota', style: 'text-align: center; margin-top: 6px;' }, `+ ${minigame.candidatos.length - 30} outros candidatos possíveis…`));
+      }
+      elLista.replaceChildren(...items);
+    }
+  }
+
+  desenharMinigameContas();
+}
+
+function atualizarSeloMinigame() {
+  const selo = $('#selo-minigame');
+  if (!selo) return;
+  const on = Boolean(config.minigame?.ativo);
+  selo.textContent = on ? 'on' : 'off';
+  selo.classList.toggle('on', on);
+}
+
+function montarMinigame() {
+  const mgCfg = config.minigame || { ativo: false, contas: [true, true, true, true], delayAleatorio: true, dividirDuasOpcoes: true };
+  config.minigame = mgCfg;
+
+  const chkAtivo = $('#mg-ativo');
+  if (chkAtivo) {
+    chkAtivo.checked = Boolean(mgCfg.ativo);
+    chkAtivo.addEventListener('change', async (e) => {
+      config.minigame.ativo = e.target.checked;
+      await salvar({ minigame: config.minigame });
+      atualizarSeloMinigame();
+      if (e.target.checked) {
+        garantirEntradaMinigame();
+        agendarPalpitesAutomaticos();
+      }
+    });
+  }
+
+  const chkDelay = $('#mg-delay');
+  if (chkDelay) {
+    chkDelay.checked = Boolean(mgCfg.delayAleatorio);
+    chkDelay.addEventListener('change', async (e) => {
+      config.minigame.delayAleatorio = e.target.checked;
+      await salvar({ minigame: config.minigame });
+    });
+  }
+
+  const chkDividir = $('#mg-dividir');
+  if (chkDividir) {
+    chkDividir.checked = Boolean(mgCfg.dividirDuasOpcoes);
+    chkDividir.addEventListener('change', async (e) => {
+      config.minigame.dividirDuasOpcoes = e.target.checked;
+      await salvar({ minigame: config.minigame });
+    });
+  }
+
+  carregarEspecies().then(() => {
+    atualizarCandidatosMinigame();
+    desenharMinigame();
+  });
+
+  desenharMinigame();
+  desenharMinigameContas();
+  atualizarSeloMinigame();
+  garantirEntradaMinigame();
+
+  setInterval(garantirEntradaMinigame, 30_000);
+}
+
+// ==========================================================================
+// Calculadora Pokémon & Avaliador de Capturas
+// ==========================================================================
+
+const CORES_CONTAS = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6'];
+
+const calculadora = {
+  abaAtiva: 'capturados',
+  filtros: {
+    conta: -1,
+    apenasBons: true,
+    local: 'todos',
+    ordenacao: 'notaFinalDesc',
+    busca: ''
+  },
+  simulador: {
+    speciesId: 4,
+    qualidade: 1.400,
+    potencia: 2,
+    shiny: false,
+    ivs: { hp: 25, atk: 25, def: 25, spAtk: 25, spDef: 25, speed: 25 }
+  }
+};
+
+function aoAbrirCalculadora() {
+  if (calculadora.abaAtiva === 'capturados') {
+    desenharCalculadora();
+  } else {
+    desenharSimulador();
+  }
+}
+
+function obterTodosPokemonsCapturados() {
+  if (!window.PokemonCalc) return [];
+  const lista = [];
+  contas.forEach((c, idx) => {
+    let pks = [];
+    if (c.controle?.todosPokemons && Array.isArray(c.controle.todosPokemons)) {
+      pks = c.controle.todosPokemons;
+    } else if (c.controle) {
+      const eq = Array.isArray(c.controle.equipe) ? c.controle.equipe : [];
+      const dp = Array.isArray(c.controle.deposito) ? c.controle.deposito : [];
+      pks = [...eq, ...dp];
+    } else if (c.estado?.pokemons && Array.isArray(c.estado.pokemons)) {
+      pks = c.estado.pokemons;
+    }
+
+    pks.forEach((pk) => {
+      if (!pk || pk.id == null) return;
+      const avaliado = window.PokemonCalc.avaliarPokemon({
+        ...pk,
+        contaIndex: idx,
+        contaNome: config?.contas?.[idx]?.nome || `Conta ${idx + 1}`
+      });
+      if (avaliado) lista.push(avaliado);
+    });
+  });
+  return lista;
+}
+
+function montarCardPokemon(p) {
+  const card = el('div', { class: `calc-poke-card ${p.valeAPena ? 'aprovado' : 'reprovado'}` });
+
+  // Topo: Sprite e identificação
+  const spriteBox = el('div', { class: 'calc-card-sprite-wrap' },
+    spriteDaEspecie(p.speciesId, 'calc-sprite'),
+    p.shiny ? el('span', { class: 'calc-shiny-icone', title: 'Shiny (×3 Stats)' }, '✨') : null
+  );
+
+  const corConta = CORES_CONTAS[p.contaIndex % CORES_CONTAS.length];
+  const contaNome = config?.contas?.[p.contaIndex]?.nome || `Conta ${p.contaIndex + 1}`;
+  const slotTexto = p.naEquipe ? `Time #${p.slot + 1}` : 'Depósito';
+
+  const infoBox = el('div', { class: 'calc-card-ident' },
+    el('div', { class: 'calc-card-linha-nome' },
+      el('h4', { class: 'calc-card-nome' }, `${p.nome} #${p.speciesId}`),
+      el('span', { class: 'calc-card-nivel' }, `Nv. ${p.nivel || 1}`)
+    ),
+    el('div', { class: 'calc-card-tags' },
+      el('span', { class: 'calc-tag-conta', style: `background: ${corConta}; color: #fff;` }, contaNome),
+      el('span', { class: `calc-tag-slot ${p.naEquipe ? 'equipe' : ''}` }, slotTexto)
+    ),
+    el('div', { class: 'calc-card-qual-pot' },
+      el('span', { class: 'calc-badge-q', title: 'Qualidade do Pokémon' }, `Q: ${p.qualidade.toFixed(3)}`),
+      el('span', { class: 'calc-badge-p', title: 'Potência' }, `P${p.potencia}`),
+      el('span', { class: 'calc-badge-iv-tot', title: 'Total de IVs' }, `IV: ${p.ivTotal || 0}/192`)
+    )
+  );
+
+  const topo = el('div', { class: 'calc-card-topo' }, spriteBox, infoBox);
+
+  // IVs detalhados
+  const ivs = p.ivs || {};
+  const keys = ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed'];
+  const rotulos = { hp: 'HP', atk: 'ATK', def: 'DEF', spAtk: 'SPA', spDef: 'SPD', speed: 'SPE' };
+  const ivsBox = el('div', { class: 'calc-ivs-chips' },
+    ...keys.map((k) => {
+      const val = Number(ivs[k]) || 1;
+      return el('div', { class: `calc-iv-chip ${val >= 28 ? 'top' : ''}` },
+        el('span', {}, rotulos[k]),
+        el('b', {}, String(val))
+      );
+    })
+  );
+
+  // Projeção: Forma Atual vs Final (sem contar Mega)
+  const finalForma = p.melhorFormaFinal;
+  const finalSprite = spriteDaEspecie(finalForma.speciesId, 'calc-final-sprite');
+
+  const projecaoBox = el('div', { class: 'calc-card-projecao' },
+    el('div', { class: 'calc-proj-col' },
+      el('small', {}, 'Nota Atual'),
+      el('b', {}, p.notaAtual.toFixed(3))
+    ),
+    el('span', { class: 'calc-proj-seta' }, '➔'),
+    el('div', { class: 'calc-proj-col' },
+      el('small', {}, p.ehFormaFinal ? 'Forma Final' : `Evolução (${finalForma.nome})`),
+      el('div', { class: 'calc-proj-final-destaque' },
+        finalSprite,
+        el('b', { class: `calc-nota-destaque ${finalForma.notaFinal >= 3.5 ? '' : 'reprovada'}` },
+          finalForma.notaFinal.toFixed(3)
+        )
+      )
+    )
+  );
+
+  // Bloco de Mega Evolução (se existir)
+  let megaBox = null;
+  if (p.temMega && p.megas.length > 0) {
+    megaBox = el('div', { class: 'calc-card-mega-box' },
+      el('div', { class: 'calc-mega-header' },
+        el('span', { class: 'calc-mega-icone' }, '🔮'),
+        el('span', { class: 'calc-mega-titulo' }, 'Mega Evolução:')
+      ),
+      el('div', { class: 'calc-mega-itens' },
+        ...p.megas.map((m) => el('div', { class: 'calc-mega-item' },
+          el('b', {}, m.nome),
+          el('span', { class: 'calc-mega-pedra' }, `(${m.pedra})`),
+          el('span', { class: 'calc-mega-nota-badge' }, `Nota: ${m.notaMega.toFixed(3)}`)
+        ))
+      )
+    );
+  }
+
+  // Vocação Tática (Farm vs PvP)
+  const vocacaoBox = el('div', { class: `calc-card-vocacao vocacao-${p.vocacao?.tag || 'versatil'}` },
+    el('div', { class: 'calc-vocacao-topo' },
+      el('b', {}, p.vocacao?.titulo || '⚔️ Versátil')
+    ),
+    el('span', { class: 'calc-vocacao-desc' }, p.vocacao?.desc || '')
+  );
+
+  // Veredicto
+  const veredictoTexto = p.valeAPena
+    ? `✅ VALE A PENA TREINAR (${finalForma.notaFinal.toFixed(2)})`
+    : `❌ NÃO COMPENSA (${finalForma.notaFinal.toFixed(2)} < 3.5)`;
+
+  const btnSimular = el('button', {
+    class: 'calc-btn-simular-card',
+    onclick: () => {
+      calculadora.simulador.speciesId = p.speciesId;
+      calculadora.simulador.qualidade = p.qualidade;
+      calculadora.simulador.potencia = p.potencia;
+      calculadora.simulador.shiny = p.shiny;
+      calculadora.simulador.ivs = { ...(p.ivs || { hp: 16, atk: 16, def: 16, spAtk: 16, spDef: 16, speed: 16 }) };
+      ativarAbaCalculadora('simulador');
+    }
+  }, 'Simular');
+
+  const veredictoBox = el('div', { class: `calc-card-veredicto ${p.valeAPena ? 'aprovado' : 'reprovado'}` },
+    el('span', {}, veredictoTexto),
+    btnSimular
+  );
+
+  const filhosCard = [topo, ivsBox, projecaoBox];
+  if (megaBox) filhosCard.push(megaBox);
+  filhosCard.push(vocacaoBox, veredictoBox);
+
+  card.append(...filhosCard);
+  return card;
+}
+
+function desenharCalculadora() {
+  const container = $('#calc-grade-pokemons');
+  if (!container) return;
+
+  const todos = obterTodosPokemonsCapturados();
+  const total = todos.length;
+  const aprovados = todos.filter((p) => p.valeAPena).length;
+  const reprovados = total - aprovados;
+
+  $('#calc-resumo-total').textContent = `Total: ${total} Pokémon`;
+  $('#calc-resumo-aprovados').textContent = `✅ ${aprovados} Valem a pena (≥ 3.5)`;
+  $('#calc-resumo-reprovados').textContent = `❌ ${reprovados} Abaixo de 3.5`;
+
+  // Atualiza as abas de filtro por conta dinamicamente com os nomes reais e contagens
+  const wrapContas = $('#calc-filtros-contas');
+  if (wrapContas) {
+    const btnTodas = el('button', {
+      class: `calc-filtro-conta ${calculadora.filtros.conta === -1 ? 'ativa' : ''}`,
+      'data-conta': '-1',
+      onclick: () => {
+        calculadora.filtros.conta = -1;
+        desenharCalculadora();
+      }
+    }, `Todas as Contas (${total})`);
+
+    const botoesContas = contas.map((c, idx) => {
+      const nomeConta = config?.contas?.[idx]?.nome || `Conta ${idx + 1}`;
+      const pksConta = todos.filter((p) => p.contaIndex === idx);
+      const bonsConta = pksConta.filter((p) => p.valeAPena).length;
+      const cor = CORES_CONTAS[idx % CORES_CONTAS.length];
+      return el('button', {
+        class: `calc-filtro-conta ${calculadora.filtros.conta === idx ? 'ativa' : ''}`,
+        'data-conta': String(idx),
+        onclick: () => {
+          calculadora.filtros.conta = idx;
+          desenharCalculadora();
+        }
+      },
+        el('span', { class: 'calc-dot-conta', style: `background: ${cor};` }),
+        `${nomeConta} (${pksConta.length})`
+      );
+    });
+
+    wrapContas.replaceChildren(btnTodas, ...botoesContas);
+  }
+
+  let lista = [...todos];
+
+  if (calculadora.filtros.conta >= 0) {
+    lista = lista.filter((p) => p.contaIndex === calculadora.filtros.conta);
+  }
+  if (calculadora.filtros.apenasBons) {
+    lista = lista.filter((p) => p.valeAPena);
+  }
+  if (calculadora.filtros.local === 'equipe') {
+    lista = lista.filter((p) => p.naEquipe);
+  } else if (calculadora.filtros.local === 'deposito') {
+    lista = lista.filter((p) => !p.naEquipe);
+  }
+  if (calculadora.filtros.busca) {
+    const q = calculadora.filtros.busca.toLowerCase();
+    lista = lista.filter((p) => (p.nome || '').toLowerCase().includes(q) || String(p.speciesId) === q);
+  }
+
+  const ord = calculadora.filtros.ordenacao;
+  lista.sort((a, b) => {
+    if (ord === 'notaFinalDesc') return b.notaFinal - a.notaFinal || (b.ivTotal || 0) - (a.ivTotal || 0);
+    if (ord === 'notaAtualDesc') return b.notaAtual - a.notaAtual;
+    if (ord === 'ganhoDesc') return (b.melhorFormaFinal?.ganhoNota || 0) - (a.melhorFormaFinal?.ganhoNota || 0);
+    if (ord === 'qualidadeDesc') return b.qualidade - a.qualidade;
+    if (ord === 'potenciaDesc') return b.potencia - a.potencia;
+    if (ord === 'ivDesc') return (b.ivTotal || 0) - (a.ivTotal || 0);
+    if (ord === 'nomeAsc') return (a.nome || '').localeCompare(b.nome || '');
+    return 0;
+  });
+
+  if (lista.length === 0) {
+    container.replaceChildren(
+      el('div', { class: 'nota', style: 'grid-column: 1 / -1; text-align: center; padding: 40px 20px;' },
+        total === 0
+          ? 'Nenhum Pokémon carregado ainda. Aguardando conexão das contas com o jogo…'
+          : 'Nenhum Pokémon encontrado com os filtros selecionados.'
+      )
+    );
+    return;
+  }
+
+  // Se "Todas as Contas" estiver selecionado, agrupa por seções de conta bem definidas
+  if (calculadora.filtros.conta === -1) {
+    const secoes = [];
+    contas.forEach((c, idx) => {
+      const pksConta = lista.filter((p) => p.contaIndex === idx);
+      if (!pksConta.length) return;
+      const nomeConta = config?.contas?.[idx]?.nome || `Conta ${idx + 1}`;
+      const cor = CORES_CONTAS[idx % CORES_CONTAS.length];
+      const bonsConta = pksConta.filter((p) => p.valeAPena).length;
+
+      const header = el('div', { class: 'calc-secao-conta-header', style: `border-left-color: ${cor};` },
+        el('div', { class: 'calc-secao-conta-titulo' },
+          el('span', { class: 'calc-dot-conta grande', style: `background: ${cor};` }),
+          el('h3', {}, nomeConta),
+          el('span', { class: 'calc-secao-meta' }, `${pksConta.length} exibidos · ${bonsConta} valem a pena (≥ 3.5)`)
+        ),
+        el('button', {
+          class: 'calc-btn-focar-conta',
+          onclick: () => {
+            calculadora.filtros.conta = idx;
+            desenharCalculadora();
+          }
+        }, 'Ver só esta conta')
+      );
+
+      const grade = el('div', { class: 'calc-grade-pokemons-inner' }, ...pksConta.map(montarCardPokemon));
+      secoes.push(el('div', { class: 'calc-secao-conta' }, header, grade));
+    });
+
+    container.replaceChildren(...secoes);
+  } else {
+    // Conta única selecionada: exibe barra de aviso e grade direta
+    const idxConta = calculadora.filtros.conta;
+    const nomeConta = config?.contas?.[idxConta]?.nome || `Conta ${idxConta + 1}`;
+    const cor = CORES_CONTAS[idxConta % CORES_CONTAS.length];
+
+    const avisoConta = el('div', { class: 'calc-aviso-conta-isolada', style: `border-left-color: ${cor};` },
+      el('span', { class: 'calc-dot-conta grande', style: `background: ${cor};` }),
+      el('span', {}, `Exibindo apenas: `),
+      el('b', {}, nomeConta),
+      el('span', { class: 'nota' }, `(${lista.length} Pokémon encontrados)`),
+      el('button', {
+        class: 'calc-btn-voltar-todas',
+        onclick: () => {
+          calculadora.filtros.conta = -1;
+          desenharCalculadora();
+        }
+      }, 'Ver todas as contas')
+    );
+
+    const grade = el('div', { class: 'calc-grade-pokemons-inner' }, ...lista.map(montarCardPokemon));
+    container.replaceChildren(avisoConta, grade);
+  }
+}
+
+function desenharSimulador() {
+  if (!window.PokemonCalc) return;
+  const sim = calculadora.simulador;
+  const esp = window.PokemonCalc.ESPECIES[sim.speciesId] || window.PokemonCalc.ESPECIES[4];
+  if (!esp) return;
+
+  const res = window.PokemonCalc.avaliarPokemon({
+    speciesId: esp.id,
+    nome: esp.nome,
+    quality: sim.qualidade,
+    potencia: sim.potencia,
+    shiny: sim.shiny,
+    ivs: sim.ivs
+  });
+
+  // Atualiza preview da espécie
+  $('#calc-sim-nome').textContent = `${esp.nome} #${esp.id}`;
+  const imgSim = $('#calc-sim-img');
+  if (imgSim) {
+    const spr = spriteDaEspecie(esp.id, 'calc-sim-sprite');
+    imgSim.replaceWith(spr);
+    spr.id = 'calc-sim-img';
+  }
+
+  const tiposWrap = $('#calc-sim-tipos');
+  if (tiposWrap) {
+    tiposWrap.replaceChildren(...(esp.tipos || []).map((t) => el('span', { class: `chip-tipo tipo-${t.toLowerCase()}` }, t)));
+  }
+  $('#calc-sim-bases').textContent = `Bases: HP ${esp.baseHp} · ATK ${esp.baseAtk} · DEF ${esp.baseDef} · SPA ${esp.baseSpAtk} · SPD ${esp.baseSpDef} · SPE ${esp.baseSpeed}`;
+
+  // Atualiza sliders e labels
+  $('#calc-sim-qualidade-val').textContent = sim.qualidade.toFixed(3);
+  $('#calc-sim-qualidade').value = sim.qualidade;
+
+  const bonusP = ['', '(0%)', '(+5%)', '(+10%)', '(+25%)', '(+100%)'];
+  $('#calc-sim-potencia-val').textContent = `P${sim.potencia} ${bonusP[sim.potencia] || ''}`;
+  document.querySelectorAll('#calc-sim-potencia-botoes button').forEach((b) => {
+    b.classList.toggle('ativa', Number(b.dataset.potencia) === sim.potencia);
+  });
+
+  $('#calc-sim-shiny').checked = sim.shiny;
+
+  // IVs grid
+  const keys = ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed'];
+  const rotulos = { hp: 'HP', atk: 'Ataque', def: 'Defesa', spAtk: 'Sp. Atk', spDef: 'Sp. Def', speed: 'Velocidade' };
+  const ivTotal = Object.values(sim.ivs).reduce((a, b) => a + Number(b || 0), 0);
+  $('#calc-sim-iv-total').textContent = `Total: ${ivTotal}/192`;
+
+  const ivsGrid = $('#calc-sim-ivs-grid');
+  if (ivsGrid) {
+    ivsGrid.replaceChildren(...keys.map((k) => {
+      const val = Number(sim.ivs[k]) || 1;
+      const inp = el('input', {
+        type: 'range', min: '1', max: '32', step: '1', value: String(val),
+        oninput: (e) => {
+          sim.ivs[k] = Number(e.target.value);
+          desenharSimulador();
+        }
+      });
+      return el('div', { class: 'calc-iv-item' },
+        el('div', { class: 'calc-iv-item-topo' },
+          el('span', {}, rotulos[k]),
+          el('b', {}, String(val))
+        ),
+        inp
+      );
+    }));
+  }
+
+  // Veredicto e Vocação
+  const veredictoBox = $('#calc-sim-veredicto');
+  const melhor = res.melhorFormaFinal;
+  if (res.valeAPena) {
+    veredictoBox.className = 'calc-sim-veredicto-caixa aprovado';
+    veredictoBox.innerHTML = `✅ <strong>VALE A PENA TREINAR!</strong><br><small>Atinge <strong>Nota ${melhor.notaFinal.toFixed(3)}</strong> na forma final <strong>${melhor.nome}</strong> (supera o critério mínimo de 3.5).</small><div class="calc-sim-vocacao-destaque">${res.vocacao?.titulo || ''} · <span class="nota">${res.vocacao?.desc || ''}</span></div>`;
+  } else {
+    veredictoBox.className = 'calc-sim-veredicto-caixa reprovado';
+    veredictoBox.innerHTML = `❌ <strong>NÃO COMPENSA TREINAR</strong><br><small>Atinge apenas <strong>Nota ${melhor.notaFinal.toFixed(3)}</strong> na forma final <strong>${melhor.nome}</strong> (mínimo necessário é 3.5).</small><div class="calc-sim-vocacao-destaque">${res.vocacao?.titulo || ''} · <span class="nota">${res.vocacao?.desc || ''}</span></div>`;
+  }
+
+  // Card Atual
+  const cardAtual = $('#calc-sim-card-atual');
+  const statsAtual = window.PokemonCalc.calcularStatsNivel({
+    bases: { hp: esp.baseHp, atk: esp.baseAtk, def: esp.baseDef, spAtk: esp.baseSpAtk, spDef: esp.baseSpDef, speed: esp.baseSpeed },
+    ivs: sim.ivs,
+    qualidade: sim.qualidade,
+    potencia: sim.potencia,
+    shiny: sim.shiny,
+    nivel: 100
+  });
+
+  cardAtual.replaceChildren(
+    el('div', { class: 'calc-comp-topo' },
+      spriteDaEspecie(esp.id, 'calc-comp-sprite'),
+      el('div', {},
+        el('div', { class: 'calc-comp-nome' }, `${esp.nome} #${esp.id}`),
+        el('div', { class: 'calc-comp-nota-linha' },
+          el('span', { class: 'calc-comp-nota-rotulo' }, 'Nota:'),
+          el('span', { class: 'calc-comp-nota-val' }, res.notaAtual.toFixed(3))
+        )
+      )
+    ),
+    el('div', { class: 'calc-comp-stats-lista' },
+      el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'HP:'), el('b', {}, String(statsAtual.hp))),
+      el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'ATK:'), el('b', {}, String(statsAtual.atk))),
+      el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'DEF:'), el('b', {}, String(statsAtual.def))),
+      el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPA:'), el('b', {}, String(statsAtual.spAtk))),
+      el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPD:'), el('b', {}, String(statsAtual.spDef))),
+      el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPE:'), el('b', {}, String(statsAtual.speed)))
+    )
+  );
+
+  // Card Final
+  const cardFinal = $('#calc-sim-card-final');
+  const statsFinal = melhor.stats100 || statsAtual;
+
+  cardFinal.replaceChildren(
+    el('div', { class: 'calc-comp-topo' },
+      spriteDaEspecie(melhor.speciesId, 'calc-comp-sprite'),
+      el('div', {},
+        el('div', { class: 'calc-comp-nome' }, `${melhor.nome} #${melhor.speciesId}`),
+        el('div', { class: 'calc-comp-nota-linha' },
+          el('span', { class: 'calc-comp-nota-rotulo' }, 'Nota Projetada:'),
+          el('span', { class: `calc-comp-nota-val ${melhor.notaFinal >= 3.5 ? '' : 'reprovada'}` }, melhor.notaFinal.toFixed(3))
+        )
+      )
+    ),
+    el('div', { class: 'calc-comp-stats-lista' },
+      el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'HP:'), el('b', {}, String(statsFinal.hp))),
+      el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'ATK:'), el('b', {}, String(statsFinal.atk))),
+      el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'DEF:'), el('b', {}, String(statsFinal.def))),
+      el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPA:'), el('b', {}, String(statsFinal.spAtk))),
+      el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPD:'), el('b', {}, String(statsFinal.spDef))),
+      el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPE:'), el('b', {}, String(statsFinal.speed)))
+    )
+  );
+
+  // Mega Evolução no Simulador
+  const megaSimWrap = $('#calc-sim-mega-wrap');
+  if (megaSimWrap) {
+    if (res.temMega && res.megas.length > 0) {
+      megaSimWrap.hidden = false;
+      const megaCards = res.megas.map((m) => {
+        return el('div', { class: 'calc-comp-bloco calc-mega-sim-bloco' },
+          el('div', { class: 'calc-comp-topo' },
+            spriteDaEspecie(m.id, 'calc-comp-sprite'),
+            el('div', {},
+              el('div', { class: 'calc-comp-nome' }, m.nome),
+              el('div', { class: 'calc-mega-pedra-linha' }, `Pedra: ${m.pedra}`),
+              el('div', { class: 'calc-comp-nota-linha' },
+                el('span', { class: 'calc-comp-nota-rotulo' }, 'Nota Mega:'),
+                el('span', { class: 'calc-comp-nota-val' }, m.notaMega.toFixed(3))
+              )
+            )
+          ),
+          el('div', { class: 'calc-comp-stats-lista' },
+            el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'HP:'), el('b', {}, String(m.stats100.hp))),
+            el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'ATK:'), el('b', {}, String(m.stats100.atk))),
+            el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'DEF:'), el('b', {}, String(m.stats100.def))),
+            el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPA:'), el('b', {}, String(m.stats100.spAtk))),
+            el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPD:'), el('b', {}, String(m.stats100.spDef))),
+            el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPE:'), el('b', {}, String(m.stats100.speed)))
+          )
+        );
+      });
+      $('#calc-sim-mega-grid').replaceChildren(...megaCards);
+    } else {
+      megaSimWrap.hidden = true;
+    }
+  }
+
+  // Ramificações (ex: Eevee, Gloom...)
+  const ramWrap = $('#calc-sim-ramificacoes-wrap');
+  if (res.formasFinais.length > 1) {
+    ramWrap.hidden = false;
+    const grid = $('#calc-sim-ramificacoes-grid');
+    grid.replaceChildren(...res.formasFinais.map((f) => {
+      return el('div', { class: `calc-ramificacao-item ${f.notaFinal >= 3.5 ? 'aprovado' : ''}` },
+        spriteDaEspecie(f.speciesId, ''),
+        el('b', {}, f.nome),
+        el('span', { class: `ram-nota ${f.notaFinal >= 3.5 ? '' : 'reprovada'}` }, f.notaFinal.toFixed(3)),
+        el('span', { class: 'calc-mini-vocacao' }, f.vocacao?.titulo.split(' ')[0] || '')
+      );
+    }));
+  } else {
+    ramWrap.hidden = true;
+  }
+}
+
+function ativarAbaCalculadora(aba) {
+  calculadora.abaAtiva = aba;
+  $('#calc-aba-capturados')?.classList.toggle('ativa', aba === 'capturados');
+  $('#calc-aba-simulador')?.classList.toggle('ativa', aba === 'simulador');
+  $('#calc-painel-capturados').hidden = aba !== 'capturados';
+  $('#calc-painel-simulador').hidden = aba !== 'simulador';
+  if (aba === 'capturados') desenharCalculadora();
+  else desenharSimulador();
+}
+
+function inicializarCalculadoraUI() {
+  $('#calc-aba-capturados')?.addEventListener('click', () => ativarAbaCalculadora('capturados'));
+  $('#calc-aba-simulador')?.addEventListener('click', () => ativarAbaCalculadora('simulador'));
+
+  $('#calc-filtro-apenas-bons')?.addEventListener('change', (e) => {
+    calculadora.filtros.apenasBons = e.target.checked;
+    desenharCalculadora();
+  });
+
+  $('#calc-filtro-local')?.addEventListener('change', (e) => {
+    calculadora.filtros.local = e.target.value;
+    desenharCalculadora();
+  });
+
+  $('#calc-filtro-ordenacao')?.addEventListener('change', (e) => {
+    calculadora.filtros.ordenacao = e.target.value;
+    desenharCalculadora();
+  });
+
+  $('#calc-busca-nome')?.addEventListener('input', (e) => {
+    calculadora.filtros.busca = e.target.value.trim();
+    desenharCalculadora();
+  });
+
+  $('#calc-btn-atualizar')?.addEventListener('click', () => desenharCalculadora());
+
+  // Simulador controles
+  $('#calc-sim-escolher-especie')?.addEventListener('click', () => {
+    abrirEspecies((esp) => {
+      if (esp && esp.id) {
+        calculadora.simulador.speciesId = esp.id;
+        desenharSimulador();
+      }
+    });
+  });
+
+  $('#calc-sim-qualidade')?.addEventListener('input', (e) => {
+    calculadora.simulador.qualidade = Number(e.target.value);
+    desenharSimulador();
+  });
+
+  document.querySelectorAll('.calc-presets-btn button[data-qualidade]').forEach((b) => {
+    b.addEventListener('click', (e) => {
+      calculadora.simulador.qualidade = Number(e.target.dataset.qualidade);
+      desenharSimulador();
+    });
+  });
+
+  document.querySelectorAll('#calc-sim-potencia-botoes button').forEach((b) => {
+    b.addEventListener('click', (e) => {
+      calculadora.simulador.potencia = Number(e.target.dataset.potencia);
+      desenharSimulador();
+    });
+  });
+
+  $('#calc-sim-shiny')?.addEventListener('change', (e) => {
+    calculadora.simulador.shiny = e.target.checked;
+    desenharSimulador();
+  });
+
+  $('#calc-sim-iv-min')?.addEventListener('click', () => {
+    for (const k of ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed']) calculadora.simulador.ivs[k] = 1;
+    desenharSimulador();
+  });
+
+  $('#calc-sim-iv-med')?.addEventListener('click', () => {
+    for (const k of ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed']) calculadora.simulador.ivs[k] = 16;
+    desenharSimulador();
+  });
+
+  $('#calc-sim-iv-max')?.addEventListener('click', () => {
+    for (const k of ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed']) calculadora.simulador.ivs[k] = 32;
+    desenharSimulador();
+  });
+}
+
+
 // ------------------------------------------------------------------ Início
 
 (async function iniciar() {
@@ -2925,6 +4282,7 @@ async function executarAcaoCelular(a) {
   montarPainelCelular();
   montarHunts();
   montarMercado();
+  montarMinigame();
   await carregarHistoricos();
   desenharFiltroConta();
   desenharSorteios();

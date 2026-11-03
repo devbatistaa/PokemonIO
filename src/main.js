@@ -3,6 +3,10 @@ const { app, BrowserWindow, ipcMain, shell, session, net, screen, safeStorage } 
 const path = require('path');
 const fs = require('fs');
 
+process.on('uncaughtException', (err) => {
+  console.error('[Main] Exceção não capturada:', err);
+});
+
 // A pasta de dados é sempre pokeidle-central dentro do appData (Windows: %APPDATA%; Linux: ~/.config), rodando pelo código ou pelo instalador
 // (o instalador usa o nome "PokeIdle Central", e mudar a pasta faria todas as contas caírem).
 if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.join(app.getPath('appData'), 'pokeidle-central'));
@@ -16,6 +20,8 @@ const sessaoNavegador = require('./sessao-navegador');
 const navegadores = require('./navegadores');
 const painelCelular = require('./painel-celular');
 const armazem = require('./armazem');
+const MinigameVisual = require('./minigame-visual');
+const minigameVisual = new MinigameVisual(app.getPath('userData'));
 
 const GAME_ORIGIN = 'https://pokeidle.io/';
 // Cada conta tem a sua partição: cookies do jogo, da Twitch e da Kick ficam separados por conta.
@@ -63,7 +69,14 @@ const DEFAULT_CONFIG = {
   sorteios: [],
   // Painel no celular (controle das contas pela rede local ou pelo Tailscale). Desligado por padrão. O código de acesso
   // não fica aqui: fica cifrado em painel-celular.codigo (userData) e só muda em "Gerar novo código".
-  painelCelular: { ativo: false }
+  painelCelular: { ativo: false },
+  // Mini Game: automação e adivinhação nas 4 contas.
+  minigame: {
+    ativo: false,
+    contas: [true, true, true, true],
+    delayAleatorio: true,
+    dividirDuasOpcoes: true
+  }
 };
 
 // Escala da interface: só a janela da central (os <webview> das contas têm zoom próprio).
@@ -84,10 +97,19 @@ if (!instanciaUnica) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (!win) return;
-    if (win.isMinimized()) win.restore();
-    win.show();
-    win.focus();
+    try {
+      if (win && !win.isDestroyed()) {
+        try {
+          if (win.isMinimized()) win.restore();
+          win.show();
+          win.focus();
+          return;
+        } catch {}
+      }
+      createWindow();
+    } catch (e) {
+      console.error('[Main] Erro ao reabrir janela em second-instance:', e);
+    }
   });
 }
 
@@ -122,7 +144,8 @@ function loadConfig() {
       ...DEFAULT_CONFIG, ...resto, sniper,
       escalaInterface: escalaValida(resto.escalaInterface),
       janela: janelaValida(resto.janela),
-      painelCelular: { ativo: raw.painelCelular?.ativo === true }
+      painelCelular: { ativo: raw.painelCelular?.ativo === true },
+      minigame: { ...DEFAULT_CONFIG.minigame, ...(raw.minigame || {}) }
     };
   } catch {
     return structuredClone(DEFAULT_CONFIG);
@@ -250,7 +273,7 @@ function createWindow() {
   win.once('ready-to-show', mostrar);
   setTimeout(mostrar, 3000);
   // Maximizada, a janela perde os cantos arredondados (encosta nas bordas da tela).
-  const avisarJanela = () => { if (!win.isDestroyed()) win.webContents.send('janela:estado', { maximizada: win.isMaximized() }); };
+  const avisarJanela = () => { if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('janela:estado', { maximizada: win.isMaximized() }); };
   win.on('maximize', avisarJanela);
   win.on('unmaximize', avisarJanela);
   win.webContents.on('did-finish-load', () => { aplicarEscala(); avisarJanela(); });
@@ -268,6 +291,7 @@ function createWindow() {
   win.on('maximize', agendarSalvarJanela);
   win.on('unmaximize', agendarSalvarJanela);
   win.on('close', () => { clearTimeout(timerJanela); salvarJanela(); });
+  win.on('closed', () => { win = null; });
 }
 
 // A janela transparente não redimensiona pela borda do Windows: as alças do app pedem o tamanho novo aqui.
@@ -345,6 +369,33 @@ ipcMain.handle('debug:telemetria', (_e, dados) => {
 });
 ipcMain.handle('debug:lives', (_e, dados) => {
   fs.writeFileSync(path.join(app.getPath('userData'), 'lives-debug.json'), JSON.stringify(dados, null, 2));
+});
+ipcMain.handle('debug:minigame', (_e, dados) => {
+  try {
+    const arq = path.join(app.getPath('userData'), 'minigame-debug.json');
+    let lista = [];
+    try { lista = JSON.parse(fs.readFileSync(arq, 'utf8')); } catch {}
+    if (!Array.isArray(lista)) lista = [];
+    lista.push(dados);
+    if (lista.length > 500) lista = lista.slice(-500);
+    fs.writeFileSync(arq, JSON.stringify(lista, null, 2));
+
+    // Salva especificamente os pacotes do Mini Game (mg) em arquivo dedicado
+    if (dados && dados.pacote && dados.pacote.t === 'mg') {
+      const arqMg = path.join(app.getPath('userData'), 'minigame-mg.json');
+      let listaMg = [];
+      try { listaMg = JSON.parse(fs.readFileSync(arqMg, 'utf8')); } catch {}
+      if (!Array.isArray(listaMg)) listaMg = [];
+      listaMg.push(dados);
+      if (listaMg.length > 500) listaMg = listaMg.slice(-500);
+      fs.writeFileSync(arqMg, JSON.stringify(listaMg, null, 2));
+    }
+  } catch (err) {
+    console.error('Erro ao salvar minigame-debug:', err);
+  }
+});
+ipcMain.handle('minigame:resolverVisual', async (_e, { tipo, img, candidatosIds }) => {
+  return minigameVisual.resolver(tipo, img, candidatosIds);
 });
 ipcMain.handle('navegador:listar', () => navegadores.listar());
 // Total de downloads dos instaladores nas Releases do GitHub (público, sem identificar ninguém). Cache de 6 h.
@@ -604,7 +655,7 @@ ipcMain.on('celular:detalhe', (e, dados) => {
 const acoesDoCelular = new Map(); // pedido -> quem espera a resposta
 let proximoPedidoCelular = 1;
 painelCelular.definirAcao((acao) => new Promise((resolve) => {
-  if (!win || win.isDestroyed()) return resolve({ ok: false, motivo: 'O app não está aberto.' });
+  if (!win || win.isDestroyed() || !win.webContents || win.webContents.isDestroyed()) return resolve({ ok: false, motivo: 'O app não está aberto.' });
   const pedido = proximoPedidoCelular++;
   const timer = setTimeout(() => {
     acoesDoCelular.delete(pedido);
@@ -622,7 +673,7 @@ ipcMain.on('celular:acaoResposta', (e, r) => {
 });
 
 function iniciarApp() {
-  if (win) return;
+  if (win && !win.isDestroyed()) return;
   config = loadConfig();
   historicoCompras = armazem.abrirArmazem(arquivoCache('historico-compras.json'), { limite: 2000 });
   historicoGlobal = armazem.abrirArmazem(arquivoCache('historico-global.json'), {
@@ -633,9 +684,14 @@ function iniciarApp() {
   // Monitor com outra densidade (DPI) ou resolução: a escala Automática é recalculada.
   screen.on('display-metrics-changed', () => aplicarEscala());
   sessaoNavegador.iniciar(GAME_PARTITIONS, (recebido) => {
-    if (win) win.webContents.send('navegador:sessao', recebido);
+    if (win && !win.isDestroyed() && win.webContents && !win.webContents.isDestroyed()) win.webContents.send('navegador:sessao', recebido);
   });
-  atualizador.iniciar(win);
+  if (win && !win.isDestroyed()) atualizador.iniciar(win);
+  // Carrega sprites em memória e inicia preload em segundo plano dos faltantes
+  minigameVisual.carregarCacheDisco();
+  setTimeout(() => {
+    minigameVisual.iniciarPreload(rendererDeSprites, () => janelaSprites);
+  }, 5000);
   // Se o painel estava ligado ao fechar o app, liga de novo (com um código novo). Sem rede, fica desligado.
   if (config.painelCelular && config.painelCelular.ativo) {
     painelCelular.ligar().then((r) => { if (!r.ligado) gravarPainelCelular(false); });

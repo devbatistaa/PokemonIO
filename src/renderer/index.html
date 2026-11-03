@@ -13,6 +13,8 @@
     <nav class="abas">
       <button data-vista="dashboard">Dashboard</button>
       <button data-vista="contas" class="ativa">Jogo</button>
+      <button data-vista="minigame">Mini Game <span id="selo-minigame" class="selo">off</span></button>
+      <button data-vista="calculadora">Calculadora</button>
       <button data-vista="sniper">Sniper <span id="selo-sniper" class="selo">off</span></button>
       <button data-vista="captura">Captura <span id="selo-captura" class="selo on" hidden>0</span></button>
       <button data-vista="hunts">Hunts</button>
@@ -44,6 +46,383 @@
 
     <section id="vista-contas" class="vista ativa">
       <div id="grade" class="grade"></div>
+    </section>
+
+    <section id="vista-minigame" class="vista">
+      <div class="colunas">
+        <!-- COLUNA ESQUERDA: Bot, Resposta Certeira, Solver e Feed da Sala -->
+        <div class="painel">
+          <div class="mg-topo-cabecalho">
+            <div>
+              <h2>Mini Game</h2>
+              <p class="nota">Adivinhador automático das 4 contas.</p>
+            </div>
+            <div class="mg-topo-controles">
+              <label class="mg-switch-ativo">
+                <input type="checkbox" id="mg-ativo">
+                <span class="mg-switch-slider"></span>
+                <b>Palpite Automático</b>
+              </label>
+            </div>
+          </div>
+
+          <div class="mg-opcoes-linha">
+            <label><input type="checkbox" id="mg-delay" checked> Intervalo humano (1s a 4s)</label>
+            <label><input type="checkbox" id="mg-dividir" checked> Dividir se 2 opções</label>
+          </div>
+
+          <!-- Resposta Certeira Detectada -->
+          <div id="mg-destaque-certeiro" class="mg-destaque-certeiro" hidden>
+            <div class="mg-certeiro-conteudo">
+              <span class="mg-icone-certeiro">🎯</span>
+              <div>
+                <small>RESPOSTA CERTEIRA DETECTADA</small>
+                <h3 id="mg-certeiro-nome">Pokémon</h3>
+                <span id="mg-certeiro-detalhes">-</span>
+              </div>
+              <button id="mg-enviar-certeiro" class="destaque">Palpitar Agora</button>
+            </div>
+          </div>
+
+          <!-- Candidatos (Solver) -->
+          <div class="cabecalho-log" style="margin-top: 10px;">
+            <h2>Candidatos (Solver) <small id="mg-candidatos-count" class="placar">0</small></h2>
+          </div>
+          <div id="mg-lista-candidatos" class="mg-candidatos-lista">
+            <p class="nota">Aguardando início de uma rodada com pistas para listar candidatos…</p>
+          </div>
+
+          <!-- Feed da Sala e Histórico -->
+          <div class="cabecalho-log" style="margin-top: 14px;">
+            <h2>Feed da Sala e Histórico</h2>
+          </div>
+          <div id="mg-feed-sala" class="mg-feed-sala"></div>
+        </div>
+
+        <!-- COLUNA DIREITA: Modo de Jogo, Stepper, Desafio Visual, Pistas e 4 Contas -->
+        <div class="painel">
+          <!-- Banner do Jogo da Rodada -->
+          <div class="mg-modo-banner" id="mg-modo-banner">
+            <div class="mg-modo-conteudo">
+              <div class="mg-modo-icone-box" id="mg-modo-icone">🎮</div>
+              <div class="mg-modo-textos">
+                <div class="mg-modo-tag" id="mg-modo-tag">MODO DE JOGO</div>
+                <h3 class="mg-modo-titulo" id="mg-modo-titulo">Aguardando Rodada…</h3>
+                <span class="mg-modo-desc" id="mg-modo-desc">A rodada começará automaticamente em instantes.</span>
+              </div>
+            </div>
+            <div class="mg-modo-meta">
+              <div class="mg-meta-item">
+                <span class="mg-rotulo">RODADA</span>
+                <b id="mg-rodada-num">#----</b>
+              </div>
+              <div class="mg-meta-timer">
+                <span class="mg-timer-rotulo" id="mg-timer-rotulo">TEMPO</span>
+                <span id="mg-timer" class="mg-timer">--s</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Stepper de Estágios (1 a 4 + Revelação) -->
+          <div class="mg-stepper-box">
+            <div class="mg-stepper" id="mg-stepper">
+              <div class="mg-step" id="mg-step-1" data-step="1">
+                <div class="mg-step-bolinha">1</div>
+                <div class="mg-step-info">
+                  <span class="mg-step-nome">Estágio 1</span>
+                  <span class="mg-step-pts">10 pts</span>
+                </div>
+              </div>
+              <div class="mg-step-linha" id="mg-step-linha-1"></div>
+              <div class="mg-step" id="mg-step-2" data-step="2">
+                <div class="mg-step-bolinha">2</div>
+                <div class="mg-step-info">
+                  <span class="mg-step-nome">Estágio 2</span>
+                  <span class="mg-step-pts">8 pts</span>
+                </div>
+              </div>
+              <div class="mg-step-linha" id="mg-step-linha-2"></div>
+              <div class="mg-step" id="mg-step-3" data-step="3">
+                <div class="mg-step-bolinha">3</div>
+                <div class="mg-step-info">
+                  <span class="mg-step-nome">Estágio 3</span>
+                  <span class="mg-step-pts">6 pts</span>
+                </div>
+              </div>
+              <div class="mg-step-linha" id="mg-step-linha-3"></div>
+              <div class="mg-step" id="mg-step-4" data-step="4">
+                <div class="mg-step-bolinha">4</div>
+                <div class="mg-step-info">
+                  <span class="mg-step-nome">Estágio 4</span>
+                  <span class="mg-step-pts">4 pts</span>
+                </div>
+              </div>
+              <div class="mg-step-linha" id="mg-step-linha-4"></div>
+              <div class="mg-step" id="mg-step-5" data-step="5">
+                <div class="mg-step-bolinha">🏆</div>
+                <div class="mg-step-info">
+                  <span class="mg-step-nome">Revelação</span>
+                  <span class="mg-step-pts">Resultado</span>
+                </div>
+              </div>
+            </div>
+            <div class="mg-progresso-trilho">
+              <div id="mg-barra" class="mg-progresso-barra" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <!-- Card de Intervalo / Aguardando Próxima Rodada (mostrado entre rodadas) -->
+          <div id="mg-card-intervalo" class="mg-card-intervalo" hidden>
+            <div class="mg-intervalo-topo">
+              <div class="mg-intervalo-icone">⏳</div>
+              <div class="mg-intervalo-textos">
+                <h4>Aguardando Próxima Rodada</h4>
+                <p id="mg-intervalo-sub">A próxima rodada começará automaticamente em instantes.</p>
+              </div>
+              <div class="mg-intervalo-relogio" id="mg-intervalo-contador">--s</div>
+            </div>
+            <div id="mg-revelado-anterior" class="mg-revelado-anterior" hidden>
+              <span class="mg-rotulo-ant">Último Resultado:</span>
+              <div class="mg-ant-card">
+                <div class="mg-ant-sprite-box" id="mg-ant-sprite"></div>
+                <div class="mg-ant-info">
+                  <b id="mg-ant-nome">-</b>
+                  <small id="mg-ant-detalhes">-</small>
+                </div>
+                <span id="mg-ant-resultado-tag" class="mg-badge-acerto"></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Palco Visual e Pistas -->
+          <div class="mg-palco-secao" id="mg-palco-secao">
+            <div class="mg-palco-visual">
+              <div class="mg-palco-cabecalho">
+                <span class="mg-palco-titulo" id="mg-palco-titulo">Palco do Desafio</span>
+              </div>
+              <div id="mg-imagem-container" class="mg-img-box">
+                <div id="mg-img-placeholder" class="mg-img-placeholder">
+                  <span class="mg-placeholder-ico">🎮</span>
+                  <span>Aguardando imagem…</span>
+                </div>
+                <img id="mg-img-vista" src="" alt="Desafio" hidden>
+              </div>
+            </div>
+            <div class="mg-pistas-box">
+              <div class="mg-palco-cabecalho">
+                <span class="mg-palco-titulo">Dicas Detectadas</span>
+              </div>
+              <div class="mg-pistas-lista">
+                <div class="mg-pista-card">
+                  <div class="mg-pista-rotulo"><span>🌍</span> Região</div>
+                  <b id="mg-pista-regiao" class="mg-pista-valor">—</b>
+                </div>
+                <div class="mg-pista-card">
+                  <div class="mg-pista-rotulo"><span>⚡</span> Tipos</div>
+                  <div id="mg-pista-tipos" class="mg-tipos-chips"><span>—</span></div>
+                </div>
+                <div class="mg-pista-card">
+                  <div class="mg-pista-rotulo"><span>🔤</span> Letras</div>
+                  <b id="mg-pista-letras" class="mg-letras-destaque">—</b>
+                </div>
+                <div class="mg-pista-card" id="mg-pista-visual-card">
+                  <div class="mg-pista-rotulo"><span>🎯</span> Reconhecimento Visual</div>
+                  <b id="mg-pista-visual" class="mg-visual-destaque">—</b>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="mg-secao-cabecalho">
+            <h3>Status das 4 Contas</h3>
+          </div>
+          <div id="mg-contas-grid" class="mg-contas-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="vista-calculadora" class="vista">
+      <div class="calc-container">
+        <!-- Sub-navegação interna: Meus Pokémon vs Simulador Manual -->
+        <div class="calc-subnav">
+          <div class="calc-subnav-botoes">
+            <button id="calc-aba-capturados" class="ativa">🎒 Meus Pokémon Capturados</button>
+            <button id="calc-aba-simulador">🧪 Simulador & Projeções</button>
+          </div>
+          <div class="calc-criterio-badge">
+            <span class="calc-criterio-icone">🎯</span>
+            <span>Critério: <strong>Nota Final ≥ 3.5</strong> (sem Mega) = <strong>Vale a pena treinar!</strong></span>
+          </div>
+        </div>
+
+        <!-- PAINEL 1: MEUS POKÉMON CAPTURADOS -->
+        <div id="calc-painel-capturados" class="calc-painel-conteudo">
+          <!-- Barra de Filtros e Busca -->
+          <div class="calc-filtros-bar">
+            <div class="calc-filtros-contas" id="calc-filtros-contas">
+              <button class="calc-filtro-conta ativa" data-conta="-1">Todas as Contas</button>
+              <button class="calc-filtro-conta" data-conta="0">Conta 1</button>
+              <button class="calc-filtro-conta" data-conta="1">Conta 2</button>
+              <button class="calc-filtro-conta" data-conta="2">Conta 3</button>
+              <button class="calc-filtro-conta" data-conta="3">Conta 4</button>
+            </div>
+
+            <div class="calc-filtros-meio">
+              <label class="calc-switch-vale">
+                <input type="checkbox" id="calc-filtro-apenas-bons" checked>
+                <span class="calc-switch-track"></span>
+                <span class="calc-switch-texto">Apenas os que valem a pena (≥ 3.5)</span>
+              </label>
+
+              <select id="calc-filtro-local" class="calc-select">
+                <option value="todos">Todos os locais</option>
+                <option value="equipe">Na Equipe (Time)</option>
+                <option value="deposito">No Depósito</option>
+              </select>
+
+              <select id="calc-filtro-ordenacao" class="calc-select">
+                <option value="notaFinalDesc">Maior Nota Final (Recomendado)</option>
+                <option value="notaAtualDesc">Maior Nota Atual</option>
+                <option value="ganhoDesc">Maior Ganho ao Evoluir</option>
+                <option value="qualidadeDesc">Maior Qualidade</option>
+                <option value="potenciaDesc">Maior Potência</option>
+                <option value="ivDesc">Maior Total de IVs</option>
+                <option value="nomeAsc">Nome (A - Z)</option>
+              </select>
+            </div>
+
+            <div class="calc-busca-wrap">
+              <input type="text" id="calc-busca-nome" placeholder="🔍 Buscar por nome ou ID..." autocomplete="off">
+            </div>
+          </div>
+
+          <!-- Resumo de contagens -->
+          <div class="calc-resumo-status">
+            <span id="calc-resumo-total">Total: 0 Pokémon</span>
+            <span class="sep">•</span>
+            <span id="calc-resumo-aprovados" class="tag-aprovado">✅ 0 Valem a pena (≥ 3.5)</span>
+            <span class="sep">•</span>
+            <span id="calc-resumo-reprovados" class="tag-reprovado">❌ 0 Abaixo de 3.5</span>
+            <button id="calc-btn-atualizar" class="calc-btn-reciclar" title="Reavaliar contas">🔄 Atualizar</button>
+          </div>
+
+          <!-- Grade de Cartões dos Pokémon -->
+          <div id="calc-grade-pokemons" class="calc-grade-pokemons">
+            <!-- Inserido dinamicamente por desenharCalculadora() -->
+          </div>
+        </div>
+
+        <!-- PAINEL 2: SIMULADOR MANUAL E PROJEÇÃO AVULSA -->
+        <div id="calc-painel-simulador" class="calc-painel-conteudo" hidden>
+          <div class="calc-sim-grid">
+            <!-- Coluna de Configuração -->
+            <div class="calc-sim-card painel">
+              <div class="calc-sim-header">
+                <h3>Escolher Pokémon e Parâmetros</h3>
+                <button id="calc-sim-escolher-especie" class="destaque">🔍 Escolher Espécie</button>
+              </div>
+
+              <div class="calc-sim-especie-preview" id="calc-sim-especie-preview">
+                <div class="calc-sim-sprite-box" id="calc-sim-sprite-box">
+                  <img id="calc-sim-img" class="calc-sim-sprite" alt="">
+                </div>
+                <div class="calc-sim-info">
+                  <h4 id="calc-sim-nome">Charmander #4</h4>
+                  <div id="calc-sim-tipos" class="calc-tipos-wrap"></div>
+                  <p id="calc-sim-bases" class="nota"></p>
+                </div>
+              </div>
+
+              <!-- Sliders e Controles -->
+              <div class="calc-controles-grupo">
+                <div class="calc-linha-controle">
+                  <div class="calc-label-valor">
+                    <label>Qualidade</label>
+                    <span id="calc-sim-qualidade-val" class="calc-val-destaque">1.400</span>
+                  </div>
+                  <input type="range" id="calc-sim-qualidade" min="0.800" max="1.800" step="0.005" value="1.400">
+                  <div class="calc-presets-btn">
+                    <button data-qualidade="0.800">0.800</button>
+                    <button data-qualidade="1.000">1.000</button>
+                    <button data-qualidade="1.300">1.300</button>
+                    <button data-qualidade="1.500">1.500</button>
+                    <button data-qualidade="1.800">1.800 Max</button>
+                  </div>
+                </div>
+
+                <div class="calc-linha-controle">
+                  <div class="calc-label-valor">
+                    <label>Potência</label>
+                    <span id="calc-sim-potencia-val" class="calc-val-destaque">P2 (+5%)</span>
+                  </div>
+                  <div class="calc-botoes-grupo" id="calc-sim-potencia-botoes">
+                    <button data-potencia="1">P1 (0%)</button>
+                    <button data-potencia="2" class="ativa">P2 (+5%)</button>
+                    <button data-potencia="3">P3 (+10%)</button>
+                    <button data-potencia="4">P4 (+25%)</button>
+                    <button data-potencia="5">P5 (+100%)</button>
+                  </div>
+                </div>
+
+                <div class="calc-linha-controle">
+                  <label class="calc-label-inline">
+                    <input type="checkbox" id="calc-sim-shiny">
+                    <span>✨ É Shiny (Multiplicador ×3 de stats)</span>
+                  </label>
+                </div>
+
+                <div class="calc-linha-controle">
+                  <div class="calc-label-valor">
+                    <label>IVs Individuais (1 a 32)</label>
+                    <span id="calc-sim-iv-total" class="calc-val-destaque">Total: 150/192</span>
+                  </div>
+                  <div class="calc-presets-btn">
+                    <button id="calc-sim-iv-min">Mínimo (1x6)</button>
+                    <button id="calc-sim-iv-med">Médio (16x6)</button>
+                    <button id="calc-sim-iv-max">Perfeito (32x6)</button>
+                  </div>
+                  <div class="calc-ivs-sliders" id="calc-sim-ivs-grid"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Coluna de Resultados e Projeções -->
+            <div class="calc-sim-card painel">
+              <div class="calc-sim-header">
+                <h3>Resultado & Projeção das Evoluções</h3>
+              </div>
+
+              <!-- Veredicto Principal -->
+              <div id="calc-sim-veredicto" class="calc-sim-veredicto-caixa"></div>
+
+              <!-- Comparativo Atual vs Final -->
+              <div class="calc-sim-comparativo">
+                <div class="calc-comp-bloco">
+                  <div class="calc-comp-cabecalho">Forma Selecionada</div>
+                  <div class="calc-comp-card" id="calc-sim-card-atual"></div>
+                </div>
+
+                <div class="calc-comp-bloco">
+                  <div class="calc-comp-cabecalho">Projeção na Forma Final (Sem Mega)</div>
+                  <div class="calc-comp-card" id="calc-sim-card-final"></div>
+                </div>
+              </div>
+
+              <!-- Projeção da Mega Evolução no Simulador -->
+              <div id="calc-sim-mega-wrap" class="calc-sim-ramificacoes" hidden>
+                <h4>🔮 Projeção da Mega Evolução:</h4>
+                <div id="calc-sim-mega-grid" class="calc-sim-comparativo"></div>
+              </div>
+
+              <!-- Ramificações se houver -->
+              <div id="calc-sim-ramificacoes-wrap" class="calc-sim-ramificacoes" hidden>
+                <h4>Todas as Ramificações Finais Possíveis:</h4>
+                <div id="calc-sim-ramificacoes-grid" class="calc-ramificacoes-grid"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <section id="vista-sniper" class="vista">
@@ -388,6 +767,8 @@
 
   <script src="novidades.js"></script>
   <script src="regras.js"></script>
+  <script src="minigame-solver.js"></script>
+  <script src="pokemon-calc.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
