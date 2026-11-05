@@ -48,10 +48,29 @@ const DEFAULT_CONFIG = {
   manterLives: true,
   // Aba Captura: lançar bolas nos pokémons caídos, por conta. modo 'capturar' (até capturar) ou 'sempre'.
   // reposicao: compra na loja do jogo quando a bola/poção fica abaixo de `abaixoDe` (limite 0 = sempre).
-  captura: { contas: [0, 1, 2, 3].map(() => ({ ativo: false, modo: 'capturar', ballId: 1, reposicao: {
-    bola: { ativo: false, id: 1, abaixoDe: 50, qtd: 1000, limite: 0 },
-    pocao: { ativo: false, id: 200, abaixoDe: 50, qtd: 1000, limite: 0 }
-  } })) },
+  captura: {
+    contas: [0, 1, 2, 3].map(() => ({
+      ativo: false, modo: 'capturar', ballId: 1, reposicao: {
+        bola: { ativo: false, id: 1, abaixoDe: 50, qtd: 1000, limite: 0 },
+        pocao: { ativo: false, id: 200, abaixoDe: 50, qtd: 1000, limite: 0 }
+      }
+    }))
+  },
+  // Farm Top Catch semanal (competição de espécies únicas capturadas com bola)
+  topCatch: {
+    contas: [0, 1, 2, 3].map(() => ({
+      ativo: false,
+      semanaId: '',
+      capturados: {},
+      regioes: ['kanto', 'johto', 'hoenn'],
+      ballId: 1,
+      tempoMaximoHuntMin: 10,
+      avancarAoCapturar: 'huntCompleta',
+      huntInicioEm: null,
+      huntsPularTemp: [],
+      historicoSemanas: []
+    }))
+  },
   // Última versão cujo cartão de novidades você já viu.
   novidadesVistas: null,
   // Qualidade das lives da Twitch: 'chat' (só o chat, sem vídeo), '160p30', '360p30', '480p30' ou 'auto'.
@@ -104,7 +123,7 @@ if (!instanciaUnica) {
           win.show();
           win.focus();
           return;
-        } catch {}
+        } catch { }
       }
       createWindow();
     } catch (e) {
@@ -139,9 +158,13 @@ function loadConfig() {
     sniper.contas = sniper.contas.map((c) => ({ ...c, regras: (c.regras || []).filter((r) => r && r.tipo !== 'diamante') }));
     delete sniper.ativo;
     delete sniper.regras;
+    const topCatch = { ...DEFAULT_CONFIG.topCatch, ...(raw.topCatch || {}) };
+    if (!Array.isArray(topCatch.contas) || topCatch.contas.length !== 4) {
+      topCatch.contas = structuredClone(DEFAULT_CONFIG.topCatch.contas);
+    }
     const { sniperConta, ...resto } = raw;
     return {
-      ...DEFAULT_CONFIG, ...resto, sniper,
+      ...DEFAULT_CONFIG, ...resto, sniper, topCatch,
       escalaInterface: escalaValida(resto.escalaInterface),
       janela: janelaValida(resto.janela),
       painelCelular: { ativo: raw.painelCelular?.ativo === true },
@@ -374,7 +397,7 @@ ipcMain.handle('debug:minigame', (_e, dados) => {
   try {
     const arq = path.join(app.getPath('userData'), 'minigame-debug.json');
     let lista = [];
-    try { lista = JSON.parse(fs.readFileSync(arq, 'utf8')); } catch {}
+    try { lista = JSON.parse(fs.readFileSync(arq, 'utf8')); } catch { }
     if (!Array.isArray(lista)) lista = [];
     lista.push(dados);
     if (lista.length > 500) lista = lista.slice(-500);
@@ -384,7 +407,7 @@ ipcMain.handle('debug:minigame', (_e, dados) => {
     if (dados && dados.pacote && dados.pacote.t === 'mg') {
       const arqMg = path.join(app.getPath('userData'), 'minigame-mg.json');
       let listaMg = [];
-      try { listaMg = JSON.parse(fs.readFileSync(arqMg, 'utf8')); } catch {}
+      try { listaMg = JSON.parse(fs.readFileSync(arqMg, 'utf8')); } catch { }
       if (!Array.isArray(listaMg)) listaMg = [];
       listaMg.push(dados);
       if (listaMg.length > 500) listaMg = listaMg.slice(-500);
@@ -580,12 +603,12 @@ function manterLoginAoFechar(ses) {
       httpOnly: cookie.httpOnly,
       sameSite: cookie.sameSite,
       expirationDate: Date.now() / 1000 + VALIDADE_LOGIN_S
-    }).catch(() => {});
+    }).catch(() => { });
   });
 }
 
 app.on('before-quit', () => {
-  for (const p of GAME_PARTITIONS) session.fromPartition(p).cookies.flushStore().catch(() => {});
+  for (const p of GAME_PARTITIONS) session.fromPartition(p).cookies.flushStore().catch(() => { });
   if (historicoCompras) historicoCompras.fechar();
   if (historicoGlobal) historicoGlobal.fechar();
 });

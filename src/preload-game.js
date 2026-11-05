@@ -44,12 +44,15 @@ function motor() {
   });
   const T = (S.tel = novaTelemetria());
   // evXp/evOuro: o jogo já mandou XP/ouro no evento de abate; aí o saldo do estado só serve de reserva.
-  const perfil = { nick: '', nivel: null, hunt: '', ultimoGold: null, ultimoXp: null, evXp: false, evOuro: false };
+  const perfil = { nick: '', nivel: null, hunt: '', huntSlug: '', huntNome: '', ultimoGold: null, ultimoXp: null, evXp: false, evOuro: false };
+  let trocaHuntPendente = null;
+  let timerTrocaHunt = null;
   const vistos = new Map();       // chave do pokémon/slot -> quando (evita contar o mesmo evento duas vezes)
   const diag = { estado: null, eventos: {}, amostras: {} };
   // Pokémon em campo e estoque que a hunt consome (o cartão do Dashboard).
   const ativo = { id: null, nome: '', nivel: null, hp: null, hpMax: null, looktype: null, shiny: false, especieId: null };
   const estoque = { pocao: null, bola: null, ultimaBola: null };
+  let diaSazonalAtual = null;
 
   const postar = (tipo, dados) => window.postMessage({ __pcMotor: true, tipo, dados }, '*');
   const log = (nivel, msg, extra) => postar('log', { em: Date.now(), nivel, msg, ...(extra || {}) });
@@ -144,6 +147,18 @@ function motor() {
     if (est) lerPerfil(est);
     if (est) estadoCru = { ...estadoCru, ...est };
     if (est && t !== 'welcome') mesclarEstado(est);
+
+    // O Tipo do Dia sazonal (shared/dia-sazonal.mjs): vem no estado, no welcome ou avulso
+    const saz = (est && est.diaSazonal) || p.diaSazonal || (t === 'diaSazonal' ? p : null);
+    if (saz && (saz.tipo || saz.tipoSazonal)) {
+      const tipo = String(saz.tipo || saz.tipoSazonal).toUpperCase();
+      const fim = Number(saz.fim) || 0;
+      if (!diaSazonalAtual || diaSazonalAtual.tipo !== tipo) {
+        diaSazonalAtual = { tipo, fim };
+        postar('diaSazonal', diaSazonalAtual);
+      }
+    }
+
     anotarCaidos(p.mobs || (p.campo && p.campo.mobs));
     if (t === 'batalha' && Array.isArray(p.ev)) for (const e of p.ev) if (e) aoEventoBatalha(e);
 
@@ -245,7 +260,17 @@ function motor() {
     lerEstoque(est);
     if ('outlandTier' in est) perfil.outlandTier = Number(est.outlandTier) || 0;
     if (est.noCentro === true || est.huntSlug === 'centro_pokemon') perfil.huntSlug = 'centro_pokemon';
-    else if (est.huntSlug) perfil.huntSlug = est.huntSlug;
+    else if (est.huntSlug) {
+      const eraSlug = perfil.huntSlug;
+      perfil.huntSlug = est.huntSlug;
+      if (trocaHuntPendente && trocaHuntPendente === est.huntSlug) {
+        trocaHuntPendente = null;
+        if (timerTrocaHunt) { clearInterval(timerTrocaHunt); timerTrocaHunt = null; }
+        postar('huntMudou', { slug: est.huntSlug });
+      } else if (eraSlug !== est.huntSlug) {
+        postar('huntMudou', { slug: est.huntSlug });
+      }
+    }
   }
 
   // Guarda um pedaço do formato real dos blocos usados no cartão, para calibrar os campos.
@@ -540,7 +565,7 @@ function motor() {
     return tiers[0] || { tier: 1, mult: 1, rotulo: 'Outland 1' };
   }
 
-  async function analisarHunts() {
+  async function analisarHunts(pokemonId = null) {
     const an = await import('/hunt-analyser.mjs');
     let tiersPadrao = []; let chanceOvo = () => 0;
     try { tiersPadrao = (await import('/shared/outland-tiers.mjs')).OUTLAND_TIERS || []; } catch { /* sem a tabela */ }
@@ -548,7 +573,8 @@ function motor() {
     let diagonal = {};
     try { diagonal = (await import('/shared/tipo-efetividade.mjs')).DIAGONAL_DE_TIPOS || {}; } catch { /* sem diagonal */ }
     const catalogo = await carregarTipos();
-    const eu = estadoCompleto || {};
+    const eu = { ...(estadoCompleto || {}) };
+    if (pokemonId != null) eu.activeId = pokemonId;
     const nivelTreinador = Number(eu.level ?? perfil.nivel) || 0;
     const tiers = dadosHunts.outlandTiers || tiersPadrao;
     const degrau = degrauOutland(tiers, eu);
@@ -597,10 +623,25 @@ function motor() {
         xpTrH: r.xpTreinadorH, xpPkH: r.xpPokemonH, goldH: r.goldH, killsH: r.killsH,
         fracos: r.tiposFracos || [], resiste: r.tiposResiste || [], tiposPrincipal: espPrincipal.tipos || [],
         drops, raros,
-        // As espécies da hunt com os tipos: a central calcula a vantagem do pokémon que você escolher.
+        // As espécies da hunt com os tipos e dados de combate para simulação real de farm e risco:
         especies: h.especies.map((e) => {
           const c = catalogo.get(e.pokeId) || {};
-          return { pokeId: e.pokeId, pontos: e.pontos, nome: c.nome || '', tipos: c.tipos || [] };
+          return {
+            pokeId: e.pokeId,
+            pontos: Number(e.pontos) || 1,
+            nome: c.nome || c.name || '',
+            tipos: c.tipos || [c.type1, c.type2].filter(Boolean),
+            baseHp: Number(c.baseHp) || 80,
+            baseAtk: Number(c.baseAtk) || 80,
+            baseDef: Number(c.baseDef) || 80,
+            baseSpAtk: Number(c.baseSpAtk) || 80,
+            baseSpDef: Number(c.baseSpDef) || 80,
+            baseSpeed: Number(c.baseSpeed) || 80,
+            attacks: Array.isArray(c.attacks) ? c.attacks.map((a) => ({
+              name: a.name, power: Number(a.power) || 40, type: a.type, category: a.category,
+              cooldownMs: Number(a.cooldownMs) || 2000, learnLevel: Number(a.learnLevel) || 1
+            })) : []
+          };
         }),
         atual: h.slug === perfil.huntSlug
       });
@@ -612,14 +653,56 @@ function motor() {
       const daAtual = saida.find((x) => x.atual);
       if (daAtual && daAtual.killsH) ritmo = { killsReal: Math.round(killsReal), fator: Math.round((killsReal / daAtual.killsH) * 100) / 100, slug: perfil.huntSlug };
     }
-    // Seus pokémons (equipe e depot), do mais alto para o mais baixo, para escolher qual avaliar.
+    // Seus pokémons (equipe e depot), com stats completos para a simulação de combate e trilha de up:
     const ativoId = eu.activeId ?? ativo.id;
     const pokemons = (Array.isArray(eu.pokemons) ? eu.pokemons : [])
       .filter((x) => x && x.id != null)
-      .map((x) => ({ id: x.id, nome: x.apelido || x.nome || '', speciesId: x.speciesId, nivel: Number(x.level) || 0, tipos: x.tipos || [], shiny: Boolean(x.shiny), ativo: x.id === ativoId }))
+      .map((x) => {
+        const esp = catalogo.get(x.speciesId) || {};
+        return {
+          id: x.id,
+          nome: x.apelido || x.nome || esp.nome || '',
+          speciesId: x.speciesId,
+          nivel: Number(x.level ?? x.nivel) || 0,
+          tipos: x.tipos || esp.tipos || [esp.type1, esp.type2].filter(Boolean),
+          shiny: Boolean(x.shiny || x.isShiny),
+          ativo: x.id === ativoId,
+          quality: Number(x.quality ?? x.qualidade) || 1,
+          potencia: Number(x.potencia) || 1,
+          ivs: x.ivs || null,
+          iv: primeiroNumero(x.iv, x.ivTotal) ?? (x.ivs ? Object.values(x.ivs).reduce((s, v) => s + (Number(v) || 0), 0) : null),
+          stats: x.stats || null,
+          maxHp: primeiroNumero(x.maxHp, x.hpMax, x.vidaMax, x.hpMaximo) ?? null,
+          attacks: Array.isArray(esp.attacks) ? esp.attacks : [],
+          bases: {
+            hp: esp.baseHp || 80,
+            atk: esp.baseAtk || 80,
+            def: esp.baseDef || 80,
+            spAtk: esp.baseSpAtk || 80,
+            spDef: esp.baseSpDef || 80,
+            speed: esp.baseSpeed || 80
+          }
+        };
+      })
       .sort((a, b) => Number(b.ativo) - Number(a.ativo) || b.nivel - a.nivel)
       .slice(0, 300);
-    return { hunts: saida, nivelTreinador, pokemons, ativoId, tabelaTipos: ctx.tabelaTipos, diagonal, ritmo, outland: { tier: degrau && degrau.tier, rotulo: rotuloDegrau, mult }, em: Date.now() };
+    return {
+      hunts: saida,
+      nivelTreinador,
+      pokemons,
+      ativoId,
+      tabelaTipos: ctx.tabelaTipos,
+      diagonal,
+      ritmo,
+      diaSazonal: diaSazonalAtual || (eu && eu.diaSazonal) || null,
+      tiposBoost: ctx.tiposBoost || [],
+      multXpPk: typeof an.multXpPokemon === 'function' ? an.multXpPokemon(eu, Date.now(), ctx.tiposBoost) : 1,
+      multXpTr: typeof an.multXpTreinador === 'function' ? an.multXpTreinador(eu, Date.now(), ctx.tiposBoost) : 1,
+      bonusLootPct: typeof an.bonusLootPct === 'function' ? an.bonusLootPct(eu, Date.now(), ctx.tiposBoost, ctx.farmEventoPct) : (ctx.farmEventoPct || 0),
+      farmEventoPct: ctx.farmEventoPct || 0,
+      outland: { tier: degrau && degrau.tier, rotulo: rotuloDegrau, mult },
+      em: Date.now()
+    };
   }
 
 
@@ -681,12 +764,28 @@ function motor() {
     }
     const alvo = (e.pokemon && e.pokemon.id) || e.slot || e.s || '';
 
-    if (k === 'hunt' && e.slug) { perfil.huntSlug = e.slug; perfil.huntNome = e.nome || ''; ritmoHunt = { slug: e.slug, em: Date.now(), abates: T.abates }; }
-    else if (k === 'centro') perfil.huntSlug = 'centro_pokemon';
+    if (k === 'hunt' && e.slug) {
+      perfil.huntSlug = e.slug;
+      perfil.huntNome = e.nome || '';
+      ritmoHunt = { slug: e.slug, em: Date.now(), abates: T.abates };
+      if (trocaHuntPendente && trocaHuntPendente === e.slug) {
+        trocaHuntPendente = null;
+        if (timerTrocaHunt) { clearInterval(timerTrocaHunt); timerTrocaHunt = null; }
+      }
+      postar('huntMudou', { slug: e.slug, nome: e.nome || '' });
+      status();
+    }
+    else if (k === 'centro') {
+      perfil.huntSlug = 'centro_pokemon';
+      status();
+    }
 
     // HP do nosso pokémon: o golpe do selvagem traz o HP que sobrou no alvo (o nosso).
     if (k === 'ataque' && e.por === 'selvagem' && typeof e.hpAlvo === 'number') ativo.hp = e.hpAlvo;
-    if (k === 'levelup' && e.quem === 'pokemon' && (e.id == null || e.id === ativo.id) && typeof e.level === 'number') ativo.nivel = e.level;
+    if (k === 'levelup' && e.quem === 'pokemon' && (e.id == null || e.id === ativo.id) && typeof e.level === 'number') {
+      ativo.nivel = e.level;
+      postar('levelup', { id: e.id || ativo.id, nivel: e.level, quem: e.quem });
+    }
     if (k === 'bola') {
       // Cada arremesso gasta uma bola: é o número exato do "Gastos" do jogo.
       T.gastos.bolas++;
@@ -694,7 +793,6 @@ function motor() {
     }
     if (k === 'morte' && e.quem === 'selvagem' && e.slot != null && !e.safari) anotarCaidos([{ s: e.slot, xr: 30000 }]);
     if (k === 'bola') aoResultadoBola(e);
-    if (k === 'capturado') aoCapturado(e);
     if (k === 'bola' && e.ballId != null) {
       estoque.ultimaBola = Number(e.ballId);
       if (estoque.bola && estoque.bola.id === estoque.ultimaBola && estoque.bola.qtd > 0) estoque.bola.qtd--;
@@ -702,6 +800,9 @@ function motor() {
 
     if ((k === 'morte' || k === 'kill' || k === 'derrota' || k === 'monstro_morto') && (!e.quem || e.quem === 'selvagem')) {
       T.abates++;
+      if (trocaHuntPendente && perfil.huntSlug !== trocaHuntPendente) {
+        enviar({ t: 'hunt.select', slug: trocaHuntPendente });
+      }
       const xpTr = Number(e.xpTreinador ?? e.xp ?? 0);
       const xpPk = Number(e.xpPokemon ?? e.xp ?? 0);
       if (xpTr > 0) { perfil.evXp = true; T.xpTreinador += xpTr; }
@@ -730,6 +831,7 @@ function motor() {
         T.shiniesCapturados++;
         if (T.shiniesVistos < T.shiniesCapturados) T.shiniesVistos = T.shiniesCapturados;
       }
+      aoCapturado(e);
     }
   }
 
@@ -1338,9 +1440,18 @@ function motor() {
     const pk = e.pokemon || {};
     if (CAP.ativo || CAP.desdeCaptura) {
       CAP.capturas++;
-      CAP.ultimaCaptura = { nome: pk.nome || '', shiny: Boolean(pk.shiny), bolas: CAP.desdeCaptura, em: Date.now() };
+      CAP.ultimaCaptura = { nome: pk.nome || '', shiny: Boolean(pk.shiny || pk.isShiny), bolas: CAP.desdeCaptura, em: Date.now() };
       CAP.desdeCaptura = 0;
     }
+    const pokeId = primeiroNumero(pk.speciesId, pk.especieId, pk.pokeId, pk.especie_id, e.speciesId, e.pokeId);
+    postar('capturouPokemon', {
+      pokeId,
+      nome: pk.nome || pk.name || '',
+      shiny: Boolean(pk.shiny || pk.isShiny),
+      huntSlug: perfil.huntSlug,
+      huntNome: perfil.huntNome,
+      bolasGastas: CAP.desdeCaptura
+    });
     if (CAP.ativo && CAP.modo === 'capturar') {
       CAP.ativo = false;
       CAP.fila = [];
@@ -1415,7 +1526,8 @@ function motor() {
     }));
     const equipe = pokemons.filter((x) => x.slot != null).sort((a, b) => a.slot - b.slot);
     const deposito = pokemons.filter((x) => x.slot == null)
-      .sort((a, b) => (b.nivel || 0) - (a.nivel || 0));
+      .sort((a, b) => (b.nivel || 0) - (a.nivel || 0))
+      .map((x) => ({ id: x.id, nome: x.nome, nivel: x.nivel }));
     const itens = Object.entries(quantidades(eu.items)).filter(([, q]) => q > 0)
       .map(([id, q]) => ({ id: Number(id), nome: nomeDoItemControle(Number(id)), qtd: q, tipo: 'item' }));
     const bolas = Object.entries(quantidades(eu.balls)).filter(([, q]) => q > 0)
@@ -1455,6 +1567,19 @@ function motor() {
         if (!h || h.slug === 'centro_pokemon') return falha('Essa hunt não existe nesta conta.');
         if (!huntLiberada(h)) return falha('Hunt bloqueada: o treinador ainda não chegou ao nível dela ou ao da região.');
         if (h.slug === perfil.huntSlug) return falha('A conta já está nesta hunt.');
+        trocaHuntPendente = h.slug;
+        if (timerTrocaHunt) clearInterval(timerTrocaHunt);
+        let tentativas = 0;
+        timerTrocaHunt = setInterval(() => {
+          tentativas++;
+          if (!trocaHuntPendente || perfil.huntSlug === trocaHuntPendente || tentativas > 12) {
+            trocaHuntPendente = null;
+            clearInterval(timerTrocaHunt);
+            timerTrocaHunt = null;
+            return;
+          }
+          enviar({ t: 'hunt.select', slug: h.slug });
+        }, 500);
         return mandar({ t: 'hunt.select', slug: h.slug }, `trocou para a hunt ${h.nome || h.name || h.slug}`);
       }
       case 'ativo': {
@@ -1504,6 +1629,7 @@ function motor() {
         nick: perfil.nick,
         nivel: perfil.nivel,
         hunt: descreverHunt(),
+        huntSlug: perfil.huntSlug,
         xpH: porHora('xp'),
         goldH: porHora('gold'),
         abates: T.abates,
@@ -1531,7 +1657,8 @@ function motor() {
       gemas: S.gemas,
       diamantes: S.diamantes,
       ativo: S.ativo,
-      agendados
+      agendados,
+      huntSlug: perfil.huntSlug
     });
   }
   setInterval(status, 3000);
@@ -1553,11 +1680,14 @@ function motor() {
       }
       const estava = CAP.ativo;
       CAP.ativo = Boolean(c.ativo);
-      CAP.modo = c.modo === 'sempre' ? 'sempre' : 'capturar';
+      CAP.modo = c.modo === 'sempre' ? 'sempre' : (c.modo === 'topCatch' ? 'topCatch' : 'capturar');
       CAP.ballId = Number(c.ballId) || 1;
       CAP.pausa = null;
       if (!CAP.ativo) CAP.fila = [];
-      if (CAP.ativo !== estava) log('info', CAP.ativo ? `Lançar bolas ligado (${CAP.modo === 'sempre' ? 'pra sempre' : 'até capturar'}, ${BOLAS[CAP.ballId] || 'bola ' + CAP.ballId}).` : 'Lançar bolas desligado.');
+      if (CAP.ativo !== estava) {
+        const modoDesc = CAP.modo === 'topCatch' ? 'Farm Top Catch' : CAP.modo === 'sempre' ? 'pra sempre' : 'até capturar';
+        log('info', CAP.ativo ? `Lançar bolas ligado (${modoDesc}, ${BOLAS[CAP.ballId] || 'bola ' + CAP.ballId}).` : 'Lançar bolas desligado.');
+      }
       status();
     } else if (c.tipo === 'sniper') {
       const estavaAtivo = S.ativo;
@@ -1594,7 +1724,7 @@ function motor() {
       log('info', `Aprovado: ${qtd}× ${sg.an.nome}.`, { id: c.id });
       reivindicar(sg.an, { ...sg.regra, aprovar: false, __aprovado: true }, qtd);
     } else if (c.tipo === 'analisarHunts') {
-      analisarHunts().then((r) => postar('hunts', r), (err) => postar('hunts', { erro: err.message }));
+      analisarHunts(c.pokemonId).then((r) => postar('hunts', r), (err) => postar('hunts', { erro: err.message }));
     } else if (c.tipo === 'radar') {
       S.radar = c.ativo ? {
         id: 'radar', ativa: true, tipo: 'item', alvo: '', itemId: 0, modo: 'media', aprovar: true,

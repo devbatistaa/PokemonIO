@@ -1,0 +1,150 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+// Funções puras que espelham o motor do Top Catch
+function obterSemanaBRT(timestamp = Date.now()) {
+  const msOffset = -3 * 3600 * 1000;
+  const brtDate = new Date(timestamp + msOffset);
+  const day = brtDate.getUTCDay();
+  const ano = brtDate.getUTCFullYear();
+  const mes = brtDate.getUTCMonth();
+  const dia = brtDate.getUTCDate();
+
+  const domingoUTC = Date.UTC(ano, mes, dia - day, 3, 0, 0);
+  const sabadoFimUTC = domingoUTC + (7 * 86400 * 1000) - 1;
+  const dStr = new Date(domingoUTC).toISOString().slice(0, 10);
+  return {
+    semanaId: `semana_${dStr}`,
+    rotulo: `Semana de ${dStr.split('-').reverse().join('/')}`,
+    inicioMs: domingoUTC,
+    fimMs: sabadoFimUTC,
+    diasRestantes: Math.max(0, Math.ceil((sabadoFimUTC - timestamp) / 86400000))
+  };
+}
+
+function filtrarEOrdenarHuntsTopCatch(hunts, regioesPermitidas, ordemRegiaoFn) {
+  return hunts
+    .filter((h) => {
+      if (!h || !h.slug || h.slug === 'centro_pokemon') return false;
+      if (!h.liberada) return false;
+      const reg = h.regiao || 'kanto';
+      if (!regioesPermitidas.includes(reg)) return false;
+      return Array.isArray(h.especies) && h.especies.length > 0;
+    })
+    .sort((a, b) => {
+      const regA = a.regiao || 'kanto';
+      const regB = b.regiao || 'kanto';
+      const diffReg = ordemRegiaoFn(regA) - ordemRegiaoFn(regB);
+      if (diffReg !== 0) return diffReg;
+      return (Number(a.nivel) || 0) - (Number(b.nivel) || 0);
+    });
+}
+
+function calcularStatusHunts(huntsCandidatas, capturados) {
+  return huntsCandidatas.map((h) => {
+    const faltam = (h.especies || []).filter((e) => !capturados[e.pokeId]);
+    return {
+      slug: h.slug,
+      nome: h.nome,
+      regiao: h.regiao,
+      faltam,
+      completa: faltam.length === 0
+    };
+  });
+}
+
+test('Top Catch: Cálculo de semana no Horário de Brasília (BRT, UTC-3)', async (t) => {
+  await t.test('Domingo 00:01 BRT inicia uma nova semana', () => {
+    // 2026-11-08 às 03:01 UTC = 2026-11-08 às 00:01 BRT (Domingo)
+    const sem = obterSemanaBRT(Date.UTC(2026, 10, 8, 3, 1, 0));
+    assert.equal(sem.semanaId, 'semana_2026-11-08');
+    assert.equal(new Date(sem.inicioMs).toISOString(), '2026-11-08T03:00:00.000Z');
+    assert.equal(new Date(sem.fimMs).toISOString(), '2026-11-15T02:59:59.999Z');
+  });
+
+  await t.test('Sábado 23:59 BRT ainda pertence à mesma semana', () => {
+    // 2026-11-08 às 02:59 UTC = 2026-11-07 às 23:59 BRT (Sábado)
+    const sem = obterSemanaBRT(Date.UTC(2026, 10, 8, 2, 59, 0));
+    assert.equal(sem.semanaId, 'semana_2026-11-01');
+  });
+
+  await t.test('Quarta-feira calcula o domingo anterior como início', () => {
+    // 2026-11-04 às 20:00 BRT (Quarta)
+    const sem = obterSemanaBRT(Date.UTC(2026, 10, 4, 23, 0, 0));
+    assert.equal(sem.semanaId, 'semana_2026-11-01');
+    assert.ok(sem.diasRestantes >= 3 && sem.diasRestantes <= 4);
+  });
+});
+
+test('Top Catch: Ordenação de rotas e seleção de alvos', async (t) => {
+  const REGIOES = ['kanto', 'outland', 'johto', 'hoenn', 'sinnoh'];
+  const ordemRegiao = (id) => REGIOES.indexOf(id);
+
+  const huntsExemplo = [
+    { slug: 'floresta_viridian', nome: 'Floresta de Viridian', regiao: 'kanto', nivel: 5, liberada: true, especies: [{ pokeId: 10, nome: 'Caterpie' }, { pokeId: 25, nome: 'Pikachu' }] },
+    { slug: 'rota_01', nome: 'Rota 1', regiao: 'kanto', nivel: 1, liberada: true, especies: [{ pokeId: 16, nome: 'Pidgey' }, { pokeId: 19, nome: 'Rattata' }] },
+    { slug: 'rota_29', nome: 'Rota 29', regiao: 'johto', nivel: 200, liberada: true, especies: [{ pokeId: 161, nome: 'Sentret' }] },
+    { slug: 'rota_101', nome: 'Rota 101', regiao: 'hoenn', nivel: 500, liberada: false, especies: [{ pokeId: 263, nome: 'Zigzagoon' }] },
+    { slug: 'centro_pokemon', nome: 'Centro Pokémon', regiao: 'kanto', nivel: 0, liberada: true, especies: [] }
+  ];
+
+  await t.test('Filtra hunts bloqueadas e o Centro Pokémon, ordenando Kanto -> Johto pelo nível', () => {
+    const ordenadas = filtrarEOrdenarHuntsTopCatch(huntsExemplo, ['kanto', 'johto', 'hoenn'], ordemRegiao);
+    assert.equal(ordenadas.length, 3);
+    assert.equal(ordenadas[0].slug, 'rota_01'); // Kanto Nv 1
+    assert.equal(ordenadas[1].slug, 'floresta_viridian'); // Kanto Nv 5
+    assert.equal(ordenadas[2].slug, 'rota_29'); // Johto Nv 200
+  });
+
+  await t.test('Identifica espécies faltantes e hunts completas', () => {
+    const capturados = {
+      16: { nome: 'Pidgey', pokeId: 16 },
+      19: { nome: 'Rattata', pokeId: 19 }
+    };
+    const candidatas = filtrarEOrdenarHuntsTopCatch(huntsExemplo, ['kanto', 'johto', 'hoenn'], ordemRegiao);
+    const status = calcularStatusHunts(candidatas, capturados);
+
+    assert.equal(status[0].slug, 'rota_01');
+    assert.equal(status[0].completa, true); // Rota 1 tem Pidgey e Rattata, ambos capturados!
+    assert.equal(status[0].faltam.length, 0);
+
+    assert.equal(status[1].slug, 'floresta_viridian');
+    assert.equal(status[1].completa, false);
+    assert.equal(status[1].faltam.length, 2); // Caterpie e Pikachu pendentes
+
+    assert.equal(status[2].slug, 'rota_29');
+    assert.equal(status[2].completa, false);
+    assert.equal(status[2].faltam.length, 1); // Sentret pendente
+  });
+
+  await t.test('Pula para a primeira hunt que tem espécies faltantes', () => {
+    const capturados = {
+      16: { nome: 'Pidgey', pokeId: 16 },
+      19: { nome: 'Rattata', pokeId: 19 },
+      10: { nome: 'Caterpie', pokeId: 10 },
+      25: { nome: 'Pikachu', pokeId: 25 }
+    };
+    const candidatas = filtrarEOrdenarHuntsTopCatch(huntsExemplo, ['kanto', 'johto', 'hoenn'], ordemRegiao);
+    const status = calcularStatusHunts(candidatas, capturados);
+
+    const proxima = status.find((x) => !x.completa);
+    assert.ok(proxima);
+    assert.equal(proxima.slug, 'rota_29'); // Rota 1 e Floresta concluídas, vai direto para Johto!
+  });
+
+  await t.test('Detecta conclusão quando todas as espécies dos mapas liberados forem capturadas', () => {
+    const capturados = {
+      16: { nome: 'Pidgey', pokeId: 16 },
+      19: { nome: 'Rattata', pokeId: 19 },
+      10: { nome: 'Caterpie', pokeId: 10 },
+      25: { nome: 'Pikachu', pokeId: 25 },
+      161: { nome: 'Sentret', pokeId: 161 }
+    };
+    const candidatas = filtrarEOrdenarHuntsTopCatch(huntsExemplo, ['kanto', 'johto', 'hoenn'], ordemRegiao);
+    const status = calcularStatusHunts(candidatas, capturados);
+
+    const proxima = status.find((x) => !x.completa);
+    assert.equal(proxima, undefined); // Todas completas!
+  });
+});
+

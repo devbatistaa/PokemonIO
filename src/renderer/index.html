@@ -544,29 +544,80 @@
           <h2>Onde caçar</h2>
           <div class="acoes-mercado">
             <select id="hunts-conta"></select>
-            <select id="hunts-pokemon" title="O pokémon que vai caçar: a vantagem, o risco e o caminho são calculados para ele"></select>
+            <select id="hunts-pokemon" title="O pokémon que vai caçar: a vantagem, o risco e a trilha de up são calculados para ele"></select>
             <button id="hunts-atualizar">Atualizar</button>
           </div>
         </div>
-        <p class="nota">XP/h, ouro/h e abates/h saem do Hunt Analyser do próprio jogo (o mesmo do Mapa), com os boosts
-          da conta. Escolha ao lado o pokémon que vai caçar: a <b>vantagem</b> (efetividade amplificada da hunt contra as
-          espécies dela), o <b>risco</b> (hunt acima de 125% do nível dele) e o <b>caminho de up</b> são calculados para ele.
-          Com "ajustar ao meu ritmo", os números são corrigidos pelos abates/h reais da hunt em que a conta está.
-          <b>Clique numa hunt</b> para ver a ficha: fraquezas e resistências do pokémon principal e os drops com a chance de cada um.</p>
-        <div class="barra-radar">
-          <label>Ordenar por <select id="hunts-ordem">
-            <option value="xpTrH">XP do treinador/h</option><option value="xpPkH">XP do pokémon/h</option>
-            <option value="goldH">Ouro/h</option><option value="vantagem">Vantagem de tipo</option></select></label>
-          <label>Nível <input id="hunts-nivel-min" type="number" min="1" placeholder="mín" class="nivel-hunt"> – <input id="hunts-nivel-max" type="number" min="1" placeholder="máx" class="nivel-hunt"></label>
-          <label><input type="checkbox" id="hunts-liberadas" checked> Só liberadas</label>
-          <label><input type="checkbox" id="hunts-ritmo" checked> Ajustar ao meu ritmo</label>
-          <label><input type="checkbox" id="hunts-sem-risco"> Esconder hunts com risco</label>
-          <input id="hunts-busca" placeholder="Buscar hunt…" autocomplete="off">
-          <small id="hunts-info" class="nota"></small>
+
+        <!-- Card de Destaque do Tipo do Dia -->
+        <div id="hunts-card-sazonal" class="card-sazonal"></div>
+
+        <!-- Card de Comparação da Hunt Atual -->
+        <div id="hunts-card-atual" class="card-hunt-atual" style="display: none;"></div>
+
+        <!-- Grade de Destaques: Top 3 XP vs Top 3 Ouro -->
+        <div id="hunts-destaques" class="hunts-destaques-grid">
+          <div class="destaque-coluna">
+            <div class="destaque-topo">
+              <span class="destaque-badge badge-xp">🏆 TOP 3 MELHORES PARA XP</span>
+              <small class="destaque-sub">100% seguro · sem hitkill · velocidade máxima de up</small>
+            </div>
+            <div id="hunts-top-xp" class="destaque-cards"></div>
+          </div>
+          <div class="destaque-coluna">
+            <div class="destaque-topo">
+              <span class="destaque-badge badge-ouro">💰 TOP 3 MELHORES PARA OURO</span>
+              <small class="destaque-sub">Lucro líquido real · abates rápidos · sem queimar poções</small>
+            </div>
+            <div id="hunts-top-ouro" class="destaque-cards"></div>
+          </div>
         </div>
-        <div id="hunts-regioes" class="mercado-cats regioes-hunt" role="group" aria-label="Regiões"></div>
-        <div id="hunts-caminho" class="hunts-caminho"></div>
-        <div id="hunts-tabela" class="mercado-tabela"><p class="vazio">Escolha uma conta conectada e clique em Atualizar.</p></div>
+
+        <!-- Trilha de Up Inteligente (Roadmap) -->
+        <div class="painel-trilha-box">
+          <div class="trilha-cabecalho">
+            <div class="trilha-titulo-wrap">
+              <h3>Trilha de Progressão de Nível</h3>
+              <small id="trilha-pokemon-info" class="nota">Defina sua meta para o pokémon escolhido e veja a escada de hunts seguras.</small>
+            </div>
+            <div class="trilha-controles">
+              <label>Meta de Nível <input id="trilha-meta-input" type="number" min="10" max="100000" placeholder="Ex: 1000" class="input-meta"></label>
+              <button id="trilha-gerar-btn" class="botao-secundario">Gerar Trilha</button>
+              <label class="toggle-auto-trilha" title="Troca de hunt automaticamente ao atingir o nível da etapa, passando no Centro Pokémon para curar primeiro">
+                <input type="checkbox" id="trilha-auto-check">
+                <span>🤖 Auto-Avançar Trilha</span>
+              </label>
+            </div>
+          </div>
+          <div id="hunts-caminho" class="hunts-caminho"></div>
+        </div>
+
+        <!-- Seção Expansível para Ver Todas as Hunts -->
+        <div class="hunts-todas-container">
+          <button id="hunts-toggle-todas" class="hunts-toggle-todas" type="button">
+            <span>🔍 Explorar Todas as Hunts (Filtros, busca e fichas)</span>
+            <span class="seta-toggle">▼</span>
+          </button>
+          <div id="hunts-todas-conteudo" class="hunts-todas-conteudo" hidden>
+            <div class="barra-radar">
+              <label>Ordenar por <select id="hunts-ordem">
+                <option value="xpPokemonH">XP do pokémon/h (Real)</option>
+                <option value="ouroLiquidoH">Ouro Líquido/h (Lucro real)</option>
+                <option value="ouroBrutoH">Ouro Bruto/h</option>
+                <option value="ttk">Tempo de abate (Menor TTK)</option>
+                <option value="nivel">Nível da Hunt</option>
+              </select></label>
+              <label>Nível <input id="hunts-nivel-min" type="number" min="1" placeholder="mín" class="nivel-hunt"> – <input id="hunts-nivel-max" type="number" min="1" placeholder="máx" class="nivel-hunt"></label>
+              <label><input type="checkbox" id="hunts-liberadas" checked> Só liberadas</label>
+              <label><input type="checkbox" id="hunts-sem-risco" checked> Esconder hunts com risco (1-hit)</label>
+              <label><input type="checkbox" id="hunts-evitar-sazonal" checked> Evitar Tipo do Dia</label>
+              <input id="hunts-busca" placeholder="Buscar hunt…" autocomplete="off">
+              <small id="hunts-info" class="nota"></small>
+            </div>
+            <div id="hunts-regioes" class="mercado-cats regioes-hunt" role="group" aria-label="Regiões"></div>
+            <div id="hunts-tabela" class="mercado-tabela"><p class="vazio">Escolha uma conta conectada e clique em Atualizar.</p></div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -769,6 +820,7 @@
   <script src="regras.js"></script>
   <script src="minigame-solver.js"></script>
   <script src="pokemon-calc.js"></script>
+  <script src="pokemon-hunt-calc.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
