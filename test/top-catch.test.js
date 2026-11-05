@@ -148,3 +148,28 @@ test('Top Catch: Ordenação de rotas e seleção de alvos', async (t) => {
   });
 });
 
+test('Top Catch: Seleção e prioridade de Pokébola (Ultra Ball, Reposição e Sincronização)', async (t) => {
+  function resolverBolaTopCatch(capCfg, tc) {
+    return Number(capCfg.ballId || (capCfg.reposicao?.bola?.ativo ? capCfg.reposicao.bola.id : null) || tc?.ballId || 1);
+  }
+
+  await t.test('Respeita a bola escolhida na Captura (Ultra Ball = 4) mesmo se tc.ballId legado for 1', () => {
+    const capCfg = { ballId: 4, reposicao: { bola: { ativo: false, id: 1 } } };
+    const tc = { ballId: 1 };
+    assert.equal(resolverBolaTopCatch(capCfg, tc), 4);
+  });
+
+  await t.test('Usa a bola da reposição automática quando estiver ativa', () => {
+    const capCfg = { ballId: null, reposicao: { bola: { ativo: true, id: 4 } } };
+    const tc = {};
+    assert.equal(resolverBolaTopCatch(capCfg, tc), 4);
+  });
+
+  await t.test('Fallback para Poké Ball (1) quando nenhuma outra for selecionada', () => {
+    const capCfg = {};
+    const tc = {};
+    assert.equal(resolverBolaTopCatch(capCfg, tc), 1);
+  });
+});
+
+

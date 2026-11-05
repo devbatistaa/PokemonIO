@@ -2255,7 +2255,7 @@ function desenharCaptura() {
     const nome = config.contas[i].nome;
     const bolas = cap.bolas || {};
     // As bolas que a conta tem (e a escolhida, mesmo zerada, para você ver que acabou).
-    const ids = Object.keys(NOMES_BOLA).map(Number).filter((id) => (bolas[id] || 0) > 0 || id === cfg.ballId);
+    const ids = Object.keys(NOMES_BOLA).map(Number).filter((id) => (bolas[id] || 0) > 0 || id === cfg.ballId || id === cfg.reposicao?.bola?.id);
     const status = textoCaptura(cfg, e, cap, i);
     const d = hunts.dados[i];
 
@@ -2286,7 +2286,16 @@ function desenharCaptura() {
           const q = bolas[id] || 0;
           return el('button', {
             class: 'bola' + (id === cfg.ballId ? ' on' : '') + (q ? '' : ' vazia'), title: `${NOMES_BOLA[id]}: você tem ${fmt(q)}`,
-            onclick: () => mudarCaptura(i, { ballId: id })
+            onclick: () => {
+              const parcial = { ballId: id };
+              if (cfg.reposicao && cfg.reposicao.bola) {
+                parcial.reposicao = { ...cfg.reposicao, bola: { ...cfg.reposicao.bola, id } };
+              }
+              if (config.topCatch?.contas?.[i]) {
+                config.topCatch.contas[i].ballId = id;
+              }
+              mudarCaptura(i, parcial);
+            }
           },
             el('img', { src: ICONE_BOLA[id], alt: '' }), NOMES_BOLA[id], el('small', {}, on ? fmt(q) : '—'));
         }))),
@@ -2299,7 +2308,16 @@ function desenharCaptura() {
 function linhasReposicao(i, cfg, cap, on) {
   const rep = cfg.reposicao || REPOSICAO_PADRAO();
   const st = cap.reposicao || {};
-  const mudar = (tipo, parcial) => mudarCaptura(i, { reposicao: { ...rep, [tipo]: { ...rep[tipo], ...parcial } } });
+  const mudar = (tipo, parcial) => {
+    const novaRep = { ...rep, [tipo]: { ...rep[tipo], ...parcial } };
+    const dados = { reposicao: novaRep };
+    // Se mudou a bola da reposição, alinha a bola de captura para lançar a bola que está comprando
+    if (tipo === 'bola' && parcial.id != null) {
+      dados.ballId = Number(parcial.id);
+      if (config.topCatch?.contas?.[i]) config.topCatch.contas[i].ballId = Number(parcial.id);
+    }
+    mudarCaptura(i, dados);
+  };
   const numero = (tipo, campo, min, titulo) => el('input', {
     type: 'number', min: String(min), value: String(rep[tipo][campo]), title: titulo, class: 'rep-num',
     onchange: (ev) => mudar(tipo, { [campo]: Math.max(min, Number(ev.target.value) || 0) })
@@ -2348,7 +2366,6 @@ const PADRAO_TOP_CATCH = () => ({
   semanaId: '',
   capturados: {}, // { [pokeId]: { pokeId, nome, em, huntSlug, shiny, manual } }
   regioes: ['kanto', 'johto', 'hoenn'],
-  ballId: 1,
   tempoMaximoHuntMin: 10,
   avancarAoCapturar: 'huntCompleta', // 'huntCompleta' ou 'cadaCaptura'
   huntInicioEm: null,
@@ -2410,7 +2427,8 @@ function garantirCapturaTopCatch(i, tc) {
   const c = contas[i];
   if (!c || !c.pronta || !c.estado || !c.estado.conectado) return;
   const capCfg = config.captura?.contas?.[i] || {};
-  const ballId = Number(tc.ballId || capCfg.ballId || 1);
+  // Prioridade: bola da Captura (capCfg.ballId), ou a da reposição ativa, ou tc.ballId, ou 1 (Poké Ball)
+  const ballId = Number(capCfg.ballId || (capCfg.reposicao?.bola?.ativo ? capCfg.reposicao.bola.id : null) || tc?.ballId || 1);
   const reposicao = capCfg.reposicao || REPOSICAO_PADRAO();
 
   c.webview.send('central', {
@@ -2808,6 +2826,24 @@ function renderizarConfigTopCatch(i, tc) {
           ...REGIOES_OPCOES.map(([id, nome]) => chkRegiao(id, nome)))),
 
       el('div', { class: 'tc-config-grupo linha' },
+        el('label', {}, 'Pokébola preferida: ',
+          el('select', {
+            value: String(config.captura?.contas?.[i]?.ballId || 1),
+            onchange: (e) => {
+              const bId = Number(e.target.value);
+              const capCfg = config.captura?.contas?.[i] || {};
+              const dados = { ballId: bId };
+              if (capCfg.reposicao?.bola) {
+                dados.reposicao = { ...capCfg.reposicao, bola: { ...capCfg.reposicao.bola, id: bId } };
+              }
+              if (config.topCatch?.contas?.[i]) config.topCatch.contas[i].ballId = bId;
+              mudarCaptura(i, dados);
+            }
+          },
+            ...Object.entries(NOMES_BOLA).map(([bId, nome]) =>
+              el('option', { value: String(bId), selected: Number(bId) === Number(config.captura?.contas?.[i]?.ballId || 1) }, nome))))),
+
+      el('div', { class: 'tc-config-grupo linha' },
         el('label', {}, 'Tempo máx. por rota: ',
           el('select', {
             value: String(tc.tempoMaximoHuntMin ?? 10),
@@ -3040,6 +3076,13 @@ function montarCaptura() {
   }
   for (let i = 0; i < 4; i++) {
     if (!config.topCatch.contas[i]) config.topCatch.contas[i] = PADRAO_TOP_CATCH();
+    const cap = config.captura?.contas?.[i];
+    if (cap?.reposicao?.bola?.ativo && cap.reposicao.bola.id && cap.ballId !== cap.reposicao.bola.id) {
+      cap.ballId = cap.reposicao.bola.id;
+    }
+    if (cap?.ballId && config.topCatch.contas[i].ballId !== cap.ballId) {
+      config.topCatch.contas[i].ballId = cap.ballId;
+    }
     verificarSemanaTopCatch(i);
   }
 

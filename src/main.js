@@ -63,7 +63,6 @@ const DEFAULT_CONFIG = {
       semanaId: '',
       capturados: {},
       regioes: ['kanto', 'johto', 'hoenn'],
-      ballId: 1,
       tempoMaximoHuntMin: 10,
       avancarAoCapturar: 'huntCompleta',
       huntInicioEm: null,
