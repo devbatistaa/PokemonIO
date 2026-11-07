@@ -2241,9 +2241,9 @@ function desenharCaptura() {
   $('#selo-captura').textContent = String(ligadas);
   $('#selo-captura').hidden = !ligadas;
   if (!$('#vista-captura').classList.contains('ativa')) return; // só desenha com a aba aberta
-  // Não redesenha enquanto você digita num campo da reposição (o redesenho tiraria o foco).
+  // Não redesenha enquanto você digita num campo numérico da reposição (o redesenho tiraria o foco).
   const foco = document.activeElement;
-  if (foco && grade.contains(foco) && (foco.tagName === 'INPUT' || foco.tagName === 'SELECT')) return;
+  if (foco && grade.contains(foco) && foco.classList.contains('rep-num')) return;
 
   grade.replaceChildren(...contas.map((c, i) => {
     const cfg = config.captura.contas[i];
@@ -2361,11 +2361,13 @@ function linhasReposicao(i, cfg, cap, on) {
 // TOP CATCH (FARM SEMANAL DE ESPÉCIES ÚNICAS COM BOLA)
 // ==================================================================
 
+const REGIOES_PADRAO_TOP_CATCH = ['kanto', 'outland', 'johto', 'hoenn', 'sinnoh', 'unova', 'kalos', 'alola', 'galar', 'paldea'];
+
 const PADRAO_TOP_CATCH = () => ({
   ativo: false,
   semanaId: '',
   capturados: {}, // { [pokeId]: { pokeId, nome, em, huntSlug, shiny, manual } }
-  regioes: ['kanto', 'johto', 'hoenn'],
+  regioes: [...REGIOES_PADRAO_TOP_CATCH],
   tempoMaximoHuntMin: 10,
   avancarAoCapturar: 'huntCompleta', // 'huntCompleta' ou 'cadaCaptura'
   huntInicioEm: null,
@@ -2589,7 +2591,7 @@ function executarCicloTopCatch(i) {
     return;
   }
 
-  const regioesPermitidas = Array.isArray(tc.regioes) && tc.regioes.length ? tc.regioes : ['kanto', 'johto', 'hoenn'];
+  const regioesPermitidas = Array.isArray(tc.regioes) && tc.regioes.length ? tc.regioes : REGIOES_PADRAO_TOP_CATCH;
   const ordemRegiao = (id) => {
     const idx = REGIOES_HUNT.findIndex(([rId]) => rId === id);
     return idx < 0 ? 99 : idx;
@@ -2730,7 +2732,7 @@ function renderizarCardTopCatch(i, cfg, tc, on, d) {
   }
 
   // Progresso por região liberada
-  const regioesPermitidas = Array.isArray(tc.regioes) ? tc.regioes : ['kanto', 'johto', 'hoenn'];
+  const regioesPermitidas = Array.isArray(tc.regioes) && tc.regioes.length ? tc.regioes : REGIOES_PADRAO_TOP_CATCH;
   const pilulasRegioes = [];
   if (d?.hunts) {
     for (const regId of regioesPermitidas) {
@@ -2781,9 +2783,12 @@ function renderizarCardTopCatch(i, cfg, tc, on, d) {
   );
 }
 
+const tcConfigAberto = [false, false, false, false];
+
 function renderizarConfigTopCatch(i, tc) {
   const REGIOES_OPCOES = [
     ['kanto', 'Kanto'],
+    ['outland', 'Outland'],
     ['johto', 'Johto'],
     ['hoenn', 'Hoenn'],
     ['sinnoh', 'Sinnoh'],
@@ -2791,18 +2796,18 @@ function renderizarConfigTopCatch(i, tc) {
     ['kalos', 'Kalos'],
     ['alola', 'Alola'],
     ['galar', 'Galar'],
-    ['paldea', 'Paldea'],
-    ['outland', 'Outland']
+    ['paldea', 'Paldea']
   ];
 
   const mudarTc = (parcial) => {
     config.topCatch.contas[i] = { ...config.topCatch.contas[i], ...parcial };
+    tcConfigAberto[i] = true;
     salvar({ topCatch: config.topCatch });
     desenharCaptura();
   };
 
   const chkRegiao = (id, rotulo) => {
-    const list = Array.isArray(tc.regioes) ? [...tc.regioes] : ['kanto', 'johto', 'hoenn'];
+    const list = Array.isArray(tc.regioes) && tc.regioes.length ? [...tc.regioes] : [...REGIOES_PADRAO_TOP_CATCH];
     const tem = list.includes(id);
     return el('label', { class: 'tc-label-regiao' },
       el('input', {
@@ -2817,7 +2822,17 @@ function renderizarConfigTopCatch(i, tc) {
       rotulo);
   };
 
-  return el('details', { class: 'tc-detalhes-config' },
+  // Mantém aberto se o usuário já havia aberto o painel de opções
+  const grade = $('#captura-grade');
+  const detAntes = grade?.querySelector(`.cap:nth-child(${i + 1}) .tc-detalhes-config`);
+  const aberto = detAntes ? detAntes.open : Boolean(tcConfigAberto[i]);
+  tcConfigAberto[i] = aberto;
+
+  const det = el('details', {
+    class: 'tc-detalhes-config',
+    open: aberto,
+    ontoggle: (e) => { tcConfigAberto[i] = e.target.open; }
+  },
     el('summary', { class: 'tc-summary-config' }, '⚙️ Opções do Top Catch'),
     el('div', { class: 'tc-config-corpo' },
       el('div', { class: 'tc-config-grupo' },
@@ -2837,6 +2852,7 @@ function renderizarConfigTopCatch(i, tc) {
                 dados.reposicao = { ...capCfg.reposicao, bola: { ...capCfg.reposicao.bola, id: bId } };
               }
               if (config.topCatch?.contas?.[i]) config.topCatch.contas[i].ballId = bId;
+              tcConfigAberto[i] = true;
               mudarCaptura(i, dados);
             }
           },
@@ -2870,6 +2886,9 @@ function renderizarConfigTopCatch(i, tc) {
           title: 'Zerar o placar da semana nesta conta (não altera a sua Pokedex do jogo)',
           onclick: () => zerarSemanaTopCatch(i)
         }, '🗑️ Zerar Semana'))));
+
+  if (aberto) det.open = true;
+  return det;
 }
 
 async function abrirModalTopCatch(i) {
@@ -2895,7 +2914,22 @@ async function abrirModalTopCatch(i) {
     }
   }
 
-  const listaTodas = especies.lista || [];
+  const listaTodas = [...(especies.lista || [])];
+  const idsConhecidos = new Set(listaTodas.map((p) => p.id));
+  for (const [pId, info] of mapaEspeciesHunts.entries()) {
+    if (!idsConhecidos.has(pId)) {
+      idsConhecidos.add(pId);
+      listaTodas.push({ id: pId, nome: info.nome || `Pokémon #${pId}`, regiao: info.regiao });
+    }
+  }
+  for (const [pIdStr, capInfo] of Object.entries(tc.capturados || {})) {
+    const pId = Number(pIdStr);
+    if (pId && !idsConhecidos.has(pId)) {
+      idsConhecidos.add(pId);
+      listaTodas.push({ id: pId, nome: capInfo.nome || `Pokémon #${pId}`, regiao: 'outland' });
+    }
+  }
+
   let abaAtual = 'todas';
   let filtroStatus = 'todos';
   let textoBusca = '';
@@ -2913,6 +2947,7 @@ async function abrirModalTopCatch(i) {
     const abasRegioes = [
       ['todas', 'Todas as Regiões'],
       ['kanto', 'Kanto'],
+      ['outland', 'Outland'],
       ['johto', 'Johto'],
       ['hoenn', 'Hoenn'],
       ['sinnoh', 'Sinnoh'],
@@ -3076,6 +3111,12 @@ function montarCaptura() {
   }
   for (let i = 0; i < 4; i++) {
     if (!config.topCatch.contas[i]) config.topCatch.contas[i] = PADRAO_TOP_CATCH();
+    const tc = config.topCatch.contas[i];
+    if (tc && Array.isArray(tc.regioes) && !tc.regioes.includes('outland')) {
+      const idxK = tc.regioes.indexOf('kanto');
+      if (idxK >= 0) tc.regioes.splice(idxK + 1, 0, 'outland');
+      else tc.regioes.unshift('outland');
+    }
     const cap = config.captura?.contas?.[i];
     if (cap?.reposicao?.bola?.ativo && cap.reposicao.bola.id && cap.ballId !== cap.reposicao.bola.id) {
       cap.ballId = cap.reposicao.bola.id;

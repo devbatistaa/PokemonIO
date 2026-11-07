@@ -83,17 +83,19 @@ test('Top Catch: Ordenação de rotas e seleção de alvos', async (t) => {
   const huntsExemplo = [
     { slug: 'floresta_viridian', nome: 'Floresta de Viridian', regiao: 'kanto', nivel: 5, liberada: true, especies: [{ pokeId: 10, nome: 'Caterpie' }, { pokeId: 25, nome: 'Pikachu' }] },
     { slug: 'rota_01', nome: 'Rota 1', regiao: 'kanto', nivel: 1, liberada: true, especies: [{ pokeId: 16, nome: 'Pidgey' }, { pokeId: 19, nome: 'Rattata' }] },
+    { slug: 'outland_floresta', nome: 'Outland Floresta', regiao: 'outland', nivel: 150, liberada: true, especies: [{ pokeId: 2123, nome: 'Furious Scizor' }] },
     { slug: 'rota_29', nome: 'Rota 29', regiao: 'johto', nivel: 200, liberada: true, especies: [{ pokeId: 161, nome: 'Sentret' }] },
     { slug: 'rota_101', nome: 'Rota 101', regiao: 'hoenn', nivel: 500, liberada: false, especies: [{ pokeId: 263, nome: 'Zigzagoon' }] },
     { slug: 'centro_pokemon', nome: 'Centro Pokémon', regiao: 'kanto', nivel: 0, liberada: true, especies: [] }
   ];
 
-  await t.test('Filtra hunts bloqueadas e o Centro Pokémon, ordenando Kanto -> Johto pelo nível', () => {
-    const ordenadas = filtrarEOrdenarHuntsTopCatch(huntsExemplo, ['kanto', 'johto', 'hoenn'], ordemRegiao);
-    assert.equal(ordenadas.length, 3);
+  await t.test('Filtra hunts bloqueadas e o Centro Pokémon, ordenando Kanto -> Outland -> Johto pelo nível', () => {
+    const ordenadas = filtrarEOrdenarHuntsTopCatch(huntsExemplo, ['kanto', 'outland', 'johto', 'hoenn'], ordemRegiao);
+    assert.equal(ordenadas.length, 4);
     assert.equal(ordenadas[0].slug, 'rota_01'); // Kanto Nv 1
     assert.equal(ordenadas[1].slug, 'floresta_viridian'); // Kanto Nv 5
-    assert.equal(ordenadas[2].slug, 'rota_29'); // Johto Nv 200
+    assert.equal(ordenadas[2].slug, 'outland_floresta'); // Outland Nv 150
+    assert.equal(ordenadas[3].slug, 'rota_29'); // Johto Nv 200
   });
 
   await t.test('Identifica espécies faltantes e hunts completas', () => {

@@ -62,7 +62,7 @@ const DEFAULT_CONFIG = {
       ativo: false,
       semanaId: '',
       capturados: {},
-      regioes: ['kanto', 'johto', 'hoenn'],
+      regioes: ['kanto', 'outland', 'johto', 'hoenn', 'sinnoh', 'unova', 'kalos', 'alola', 'galar', 'paldea'],
       tempoMaximoHuntMin: 10,
       avancarAoCapturar: 'huntCompleta',
       huntInicioEm: null,

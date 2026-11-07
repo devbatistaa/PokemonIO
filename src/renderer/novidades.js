@@ -2,10 +2,11 @@
 // viu (uma vez por versão). Para a próxima atualização: acrescente a versão no topo da lista.
 window.NOVIDADES = [
   {
-    versao: '0.4.0',
+    versao: '0.4.1',
     itens: [
       ['🏆 Farm Top Catch', 'Automação semanal de captura rota por rota de espécies únicas.'],
-      ['🎯 Correção da Pokébola', 'Lançamento e reposição sincronizados para Ultra Ball e outras bolas.']
+      ['🎯 Correção da Pokébola', 'Lançamento e reposição sincronizados para Ultra Ball e outras bolas.'],
+      ['🗺️ Outland no Top Catch', 'Rotas de Outland agora são incluídas no ciclo semanal após Kanto (Nv 150+).']
     ]
   },
   {
