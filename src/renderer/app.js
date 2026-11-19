@@ -36,6 +36,7 @@ const fmt = (n) => (typeof n === 'number' && n >= 0 ? n.toLocaleString('pt-BR') 
 
 async function salvar(parcial) {
   config = await window.central.setConfig(parcial);
+  window.__pcConfig = config;
 }
 
 // ------------------------------------------------------------------ Abas
@@ -114,7 +115,8 @@ function montarContas() {
       // Carregou já na tela: a verificação foi desenhada, não precisa recarregar.
       conta.carregouVisivel = contaVisivel(conta);
       webview.setZoomFactor(config.zoom[i] || 1);
-      webview.setAudioMuted(Boolean((config.mudo || [])[i]));
+      const silenciar = Boolean(config.som?.silenciarJogo);
+      webview.setAudioMuted(silenciar || Boolean((config.mudo || [])[i]));
       enviarSniper();
       enviarCaptura(i);
       webview.send('central', { tipo: 'pedirLives' });
@@ -133,26 +135,45 @@ function montarContas() {
 
 function desenharSom() {
   const mudo = config.mudo || [];
+  const silenciar = Boolean(config.som?.silenciarJogo);
   contas.forEach((c, i) => {
-    c.botaoSom.textContent = mudo[i] ? '🔇' : '🔊';
-    c.botaoSom.classList.toggle('ativa', Boolean(mudo[i]));
+    const estaMudo = silenciar || Boolean(mudo[i]);
+    c.botaoSom.textContent = estaMudo ? '🔇' : '🔊';
+    c.botaoSom.classList.toggle('ativa', Boolean(estaMudo));
   });
-  const todos = contas.length && contas.every((_, i) => mudo[i]);
+  const todos = contas.length && contas.every((_, i) => silenciar || Boolean(mudo[i]));
   $('#mutar-jogos').textContent = todos ? '🔇 Jogos mudos' : '🔊 Som dos jogos';
   $('#mutar-jogos').classList.toggle('ativa', todos);
 }
 
+function atualizarMudoJogos() {
+  const silenciar = Boolean(config.som?.silenciarJogo);
+  contas.forEach((c, i) => {
+    if (c.pronta) c.webview.setAudioMuted(silenciar || Boolean((config.mudo || [])[i]));
+  });
+  desenharSom();
+}
+
 async function definirMudo(i, valor) {
+  const silenciar = Boolean(config.som?.silenciarJogo);
   const mudo = [0, 1, 2, 3].map((j) => (j === i ? valor : Boolean((config.mudo || [])[j])));
   await salvar({ mudo });
-  if (contas[i].pronta) contas[i].webview.setAudioMuted(valor);
+  if (contas[i].pronta) contas[i].webview.setAudioMuted(silenciar || valor);
   desenharSom();
 }
 
 $('#mutar-jogos').addEventListener('click', async () => {
-  const todos = contas.every((_, i) => (config.mudo || [])[i]);
-  await salvar({ mudo: [!todos, !todos, !todos, !todos] });
-  contas.forEach((c) => c.pronta && c.webview.setAudioMuted(!todos));
+  const silenciar = Boolean(config.som?.silenciarJogo);
+  const todos = contas.every((_, i) => silenciar || Boolean((config.mudo || [])[i]));
+  const novoValor = !todos;
+  if (!novoValor && silenciar) {
+    config.som = { ...(config.som || {}), silenciarJogo: false };
+    await salvar({ som: config.som });
+    const chk = $('#som-silenciar-jogo');
+    if (chk) chk.checked = false;
+  }
+  await salvar({ mudo: [novoValor, novoValor, novoValor, novoValor] });
+  contas.forEach((c) => c.pronta && c.webview.setAudioMuted(novoValor));
   desenharSom();
 });
 
@@ -177,7 +198,34 @@ function aoMotor(i, tipo, dados) {
       desenharCaptura();
     }
   } else if (tipo === 'capturouPokemon') {
-    aoCapturarPokemonTopCatch(i, dados);
+    const novaEspecie = aoCapturarPokemonTopCatch(i, dados);
+    if (dados.shiny) {
+      window.Sons?.tocarSom('shinyCapturado');
+    } else if (novaEspecie) {
+      window.Sons?.tocarSom('topCatch');
+    } else {
+      window.Sons?.tocarSom('captura');
+    }
+  } else if (tipo === 'shinyVisto') {
+    window.Sons?.tocarSom('shinyVisto');
+    adicionarLog(i, {
+      nivel: 'comprado',
+      msg: `✨ [Shiny] Um Pokémon Shiny (${dados.nome || 'selvagem'}) foi visto em campo!`
+    });
+  } else if (tipo === 'dropRaro') {
+    window.Sons?.tocarSom('dropRaro');
+    adicionarLog(i, {
+      nivel: 'comprado',
+      msg: `💎 [Drop Raro] ${dados.qtd || 1}× ${dados.nome || dados.categoria || 'Item Raro'} obtido!`
+    });
+  } else if (tipo === 'alerta') {
+    if (dados.motivo === 'sem_bola') {
+      window.Sons?.tocarSom('alertaSemBolas');
+      adicionarLog(i, {
+        nivel: 'aviso',
+        msg: `⚠️ [Captura] Pokébolas esgotadas! Captura pausada.`
+      });
+    }
   } else if (tipo === 'controle') {
     // Lista da aba Controle do celular (hunts, time, depósito e mochila): só guarda, o snapshot leva.
     conta.controle = dados;
@@ -245,6 +293,7 @@ function aoMotor(i, tipo, dados) {
     if (!dono) reivindicados.set(dados.id, { conta: i, em: Date.now() });
     conta.webview.send('central', { tipo: 'reivindicacao', id: dados.id, ok });
   } else if (tipo === 'comprado') {
+    window.Sons?.tocarSom('sniper');
     const regras = config.sniper.contas[i].regras.map((r) =>
       r.id === dados.regraId ? { ...r, compradas: (r.compradas || 0) + (dados.qtd || 1) } : r);
     salvarConta(i, { regras }).then(() => { desenharRegras(); enviarSniper(); });
@@ -1170,6 +1219,19 @@ hunts.regiao = '';
 hunts.aberta = null;
 const pctDrop = (p) => (p >= 1 ? `${p.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%` : `${p.toLocaleString('pt-BR', { maximumSignificantDigits: 2 })}%`);
 const chanceRara = (c) => `${(c * 100).toLocaleString('pt-BR', { maximumSignificantDigits: 2 })}% · 1 em ${fmt(Math.round(1 / c))}`;
+const tempoEstimadoDrop = (kph, chanceEfetiva) => {
+  if (!kph || !chanceEfetiva || chanceEfetiva <= 0) return '—';
+  const dropsH = kph * chanceEfetiva;
+  if (dropsH >= 60) return `~${fmt(Math.round(dropsH / 60))} por minuto`;
+  if (dropsH >= 1) {
+    const min = Math.max(1, Math.round(60 / dropsH));
+    return min === 1 ? '~1 por min' : `~1 a cada ${min} min`;
+  }
+  const horas = 1 / dropsH;
+  if (horas < 24) return `~1 a cada ${horas.toFixed(1).replace('.', ',')} h`;
+  const dias = horas / 24;
+  return `~1 a cada ${dias.toFixed(1).replace('.', ',')} dias`;
+};
 const pokemonEscolhido = [null, null, null, null]; // id do pokémon avaliado em cada conta
 
 // A mesma regra do jogo (shared/tipo-efetividade.mjs): a tabela traz o resto, a diagonal mora à parte.
@@ -1369,6 +1431,14 @@ function desenharTop3Cards(topXp, topOuro, contaIdx) {
 
     const seloTtk = el('span', { class: 'badge-ttk' }, `Mata em ${h.ttk}s`);
 
+    let seloVant = null;
+    if (h.tem4x) {
+      seloVant = el('span', { class: 'badge-4x', title: h.vantagemRotulo || 'Fraqueza Dupla (4× Dano)' },
+        h.pct4x >= 0.75 ? '💥 4× Dano' : `💥 4× (${Math.round(h.pct4x * 100)}%)`);
+    } else if (h.pctSuperEfetivo >= 0.75) {
+      seloVant = el('span', { class: 'badge-super-efetivo', title: h.vantagemRotulo || 'Super Efetivo (2× Dano)' }, '⚡ 2× Dano');
+    }
+
     const kpiValor = tipoKPI === 'xp'
       ? `+${curto(h.xpPokemonH)} XP/h`
       : `${h.ouroLiquidoH >= 0 ? '+' : ''}${curtoMoeda(h.ouroLiquidoH)} Ouro/h`;
@@ -1397,7 +1467,7 @@ function desenharTop3Cards(topXp, topOuro, contaIdx) {
       el('div', { class: 'card-top3-corpo' },
         el('div', { class: 'card-top3-nome' }, h.nome, h.liberada ? null : el('small', { class: 'vant imune' }, 'bloqueada')),
         el('div', { class: 'card-top3-meta' }, `${rotuloRegiao(h)} · Nv ${fmt(h.nivel)}`),
-        el('div', { class: 'top3-selos', style: 'margin-top: 4px;' }, seloTtk, seloRisco)
+        el('div', { class: 'top3-selos', style: 'margin-top: 4px;' }, seloTtk, seloRisco, seloVant)
       ),
       el('div', { class: 'card-top3-valores' },
         el('span', { class: `top3-kpi ${tipoKPI}` }, kpiValor),
@@ -1484,6 +1554,14 @@ function desenharCardHuntAtual(d, pk, contaIdx, ctxSim, topXp = [], topOuro = []
 
   const seloTtk = el('span', { class: 'badge-ttk' }, `Mata em ${hSim.ttk}s`);
 
+  let seloVant = null;
+  if (hSim.tem4x) {
+    seloVant = el('span', { class: 'badge-4x', title: hSim.vantagemRotulo || 'Fraqueza Dupla (4× Dano)' },
+      hSim.pct4x >= 0.75 ? '💥 4× Dano' : `💥 4× (${Math.round(hSim.pct4x * 100)}%)`);
+  } else if (hSim.pctSuperEfetivo >= 0.75) {
+    seloVant = el('span', { class: 'badge-super-efetivo', title: hSim.vantagemRotulo || 'Super Efetivo (2× Dano)' }, '⚡ 2× Dano');
+  }
+
   // Comparação com Top 1 XP
   const melhorXp = topXp[0];
   let compXpEl = null;
@@ -1493,4191 +1571,4354 @@ function desenharCardHuntAtual(d, pk, contaIdx, ctxSim, topXp = [], topOuro = []
     } else {
       const diffXp = melhorXp.xpPokemonH - hSim.xpPokemonH;
       const pctDiff = hSim.xpPokemonH > 0 ? Math.round((diffXp / hSim.xpPokemonH) * 100) : 100;
-      if (diffXp > 0) {
-        compXpEl = el('div', { class: 'comparacao-item' },
-          el('span', { class: 'comp-ganho' }, `+${pctDiff}% XP (+${curto(diffXp)}/h) mudando para `),
-          el('b', {}, melhorXp.nome),
-          el('button', {
-            class: 'btn-ir-hunt pequeno',
-            onclick: () => viajarParaHuntComCura(contaIdx, melhorXp.slug)
-          }, 'Mudar para Top XP')
-        );
-      } else {
-        compXpEl = el('span', { class: 'vant boa' }, '✓ XP ideal nesta faixa');
+        if (diffXp > 0 || melhorXp.tem4x) {
+          const tag4x = melhorXp.tem4x && !hSim.tem4x ? el('span', { class: 'badge-4x', style: 'margin-right: 4px;' }, '💥 4× Fraqueza Dupla!') : null;
+          compXpEl = el('div', { class: 'comparacao-item' },
+            tag4x,
+            el('span', { class: 'comp-ganho' }, `+${pctDiff}% XP (+${curto(diffXp)}/h) mudando para `),
+            el('b', {}, melhorXp.nome),
+            el('button', {
+              class: 'btn-ir-hunt pequeno',
+              onclick: () => viajarParaHuntComCura(contaIdx, melhorXp.slug)
+            }, 'Mudar para Top XP')
+          );
+        } else {
+          compXpEl = el('span', { class: 'vant boa' }, '✓ XP ideal nesta faixa');
+        }
       }
     }
-  }
 
-  // Comparação com Top 1 Ouro
-  const melhorOuro = topOuro[0];
-  let compOuroEl = null;
-  if (melhorOuro) {
-    if (melhorOuro.slug === hSim.slug) {
-      compOuroEl = el('span', { class: 'vant forte' }, '💰 Você já está na MELHOR hunt para Lucro de Ouro!');
-    } else {
-      const diffOuro = melhorOuro.ouroLiquidoH - hSim.ouroLiquidoH;
-      if (diffOuro > 0) {
-        compOuroEl = el('div', { class: 'comparacao-item' },
-          el('span', { class: 'comp-ganho' }, `+${curtoMoeda(diffOuro)} Ouro líq/h mudando para `),
-          el('b', {}, melhorOuro.nome),
-          el('button', {
-            class: 'btn-ir-hunt pequeno',
-            onclick: () => viajarParaHuntComCura(contaIdx, melhorOuro.slug)
-          }, 'Mudar para Top Ouro')
-        );
+    // Comparação com Top 1 Ouro
+    const melhorOuro = topOuro[0];
+    let compOuroEl = null;
+    if (melhorOuro) {
+      if (melhorOuro.slug === hSim.slug) {
+        compOuroEl = el('span', { class: 'vant forte' }, '💰 Você já está na MELHOR hunt para Lucro de Ouro!');
       } else {
-        compOuroEl = el('span', { class: 'vant boa' }, '✓ Lucro ideal nesta faixa');
+        const diffOuro = melhorOuro.ouroLiquidoH - hSim.ouroLiquidoH;
+        if (diffOuro > 0) {
+          compOuroEl = el('div', { class: 'comparacao-item' },
+            el('span', { class: 'comp-ganho' }, `+${curtoMoeda(diffOuro)} Ouro líq/h mudando para `),
+            el('b', {}, melhorOuro.nome),
+            el('button', {
+              class: 'btn-ir-hunt pequeno',
+              onclick: () => viajarParaHuntComCura(contaIdx, melhorOuro.slug)
+            }, 'Mudar para Top Ouro')
+          );
+        } else {
+          compOuroEl = el('span', { class: 'vant boa' }, '✓ Lucro ideal nesta faixa');
+        }
       }
     }
-  }
 
-  // Alerta de prejuízo com poções
-  const alertaPrejuizo = hSim.ouroLiquidoH < 0
-    ? el('div', { class: 'alerta-prejuizo' }, `🚨 ATENÇÃO: Esta hunt dá PREJUÍZO (${curtoMoeda(hSim.ouroLiquidoH)} Ouro/h)! O gasto com poções é maior que o ouro ganho. Mude de hunt para não falir!`)
-    : null;
+    // Alerta de prejuízo com poções
+    const alertaPrejuizo = hSim.ouroLiquidoH < 0
+      ? el('div', { class: 'alerta-prejuizo' }, `🚨 ATENÇÃO: Esta hunt dá PREJUÍZO (${curtoMoeda(hSim.ouroLiquidoH)} Ouro/h)! O gasto com poções é maior que o ouro ganho. Mude de hunt para não falir!`)
+      : null;
 
-  container.className = `card-hunt-atual ${hSim.ouroLiquidoH < 0 || hSim.umHit ? 'alerta' : ''}`;
-  container.replaceChildren(
-    el('div', { class: 'hunt-atual-topo' },
-      el('div', { class: 'hunt-atual-info-esq' },
-        spriteDaHunt(hRaw, 'hunt-atual-sprite'),
-        el('div', {},
-          el('div', { class: 'hunt-atual-etiqueta' }, '📍 SUA HUNT ATUAL (CAÇANDO AGORA)'),
-          el('div', { class: 'hunt-atual-nome' }, `${hSim.nome} · ${rotuloRegiao(hSim)} · Nv ${fmt(hSim.nivel)}`),
-          el('div', { class: 'top3-selos' }, seloTtk, seloRisco)
+    container.className = `card-hunt-atual ${hSim.ouroLiquidoH < 0 || hSim.umHit ? 'alerta' : ''}`;
+    container.replaceChildren(
+      el('div', { class: 'hunt-atual-topo' },
+        el('div', { class: 'hunt-atual-info-esq' },
+          spriteDaHunt(hRaw, 'hunt-atual-sprite'),
+          el('div', {},
+            el('div', { class: 'hunt-atual-etiqueta' }, '📍 SUA HUNT ATUAL (CAÇANDO AGORA)'),
+            el('div', { class: 'hunt-atual-nome' }, `${hSim.nome} · ${rotuloRegiao(hSim)} · Nv ${fmt(hSim.nivel)}`),
+            el('div', { class: 'top3-selos' }, seloTtk, seloRisco, seloVant)
+          )
+        ),
+        el('div', { class: 'hunt-atual-metricas' },
+          el('div', { class: 'metrica-caixa' },
+            el('small', {}, 'XP Pokémon'),
+            el('b', { class: 'top3-kpi xp' }, `${curto(hSim.xpPokemonH)}/h`)
+          ),
+          el('div', { class: 'metrica-caixa' },
+            el('small', {}, 'Lucro Líquido'),
+            el('b', { class: hSim.ouroLiquidoH > 0 ? 'top3-kpi ouro' : 'vant fraca' }, `${curtoMoeda(hSim.ouroLiquidoH)}/h`)
+          ),
+          el('div', { class: 'metrica-caixa' },
+            el('small', {}, 'Gasto Poções'),
+            el('span', { class: 'nota' }, `${curtoMoeda(hSim.custoPocoesH)}/h`)
+          ),
+          el('div', { class: 'metrica-caixa' },
+            el('small', {}, 'Abates'),
+            el('span', { class: 'nota' }, `${fmt(hSim.kph)}/h`)
+          )
         )
       ),
-      el('div', { class: 'hunt-atual-metricas' },
-        el('div', { class: 'metrica-caixa' },
-          el('small', {}, 'XP Pokémon'),
-          el('b', { class: 'top3-kpi xp' }, `${curto(hSim.xpPokemonH)}/h`)
-        ),
-        el('div', { class: 'metrica-caixa' },
-          el('small', {}, 'Lucro Líquido'),
-          el('b', { class: hSim.ouroLiquidoH > 0 ? 'top3-kpi ouro' : 'vant fraca' }, `${curtoMoeda(hSim.ouroLiquidoH)}/h`)
-        ),
-        el('div', { class: 'metrica-caixa' },
-          el('small', {}, 'Gasto Poções'),
-          el('span', { class: 'nota' }, `${curtoMoeda(hSim.custoPocoesH)}/h`)
-        ),
-        el('div', { class: 'metrica-caixa' },
-          el('small', {}, 'Abates'),
-          el('span', { class: 'nota' }, `${fmt(hSim.kph)}/h`)
-        )
+      alertaPrejuizo,
+      el('div', { class: 'hunt-atual-comparativo' },
+        el('b', { class: 'comp-titulo' }, '⚖ Vale a pena mudar?'),
+        compXpEl,
+        compOuroEl
       )
-    ),
-    alertaPrejuizo,
-    el('div', { class: 'hunt-atual-comparativo' },
-      el('b', { class: 'comp-titulo' }, '⚖ Vale a pena mudar?'),
-      compXpEl,
-      compOuroEl
-    )
-  );
-}
-
-function desenharTrilha(todasSimuladas, d, pk, contaIdx, ctxSim) {
-  const caixa = $('#hunts-caminho');
-  const infoEl = $('#trilha-pokemon-info');
-  const inputMeta = $('#trilha-meta-input');
-  const checkAuto = $('#trilha-auto-check');
-  if (!caixa || !pk) return;
-
-  const cfg = (config.trilhaAuto && config.trilhaAuto[contaIdx]) || {};
-  if (checkAuto) checkAuto.checked = Boolean(cfg.ativa && cfg.pokemonId === pk.id);
-
-  const nivelAtual = Number(pk.nivel) || 1;
-  const metaAtual = Number(inputMeta?.value) || cfg.metaNivel || Math.min(1000, nivelAtual + 150);
-  if (inputMeta && !inputMeta.value) inputMeta.value = String(metaAtual);
-
-  if (infoEl) {
-    infoEl.textContent = `${pk.nome} Nv ${fmt(nivelAtual)} ➔ Meta: Nv ${fmt(metaAtual)} · ${cfg.ativa ? '🤖 Auto-Avanço Ligado' : 'Auto-Avanço desligado'}`;
+    );
   }
 
-  const trilha = window.PokemonHuntCalc.gerarTrilhaDeUp(pk, d.hunts, metaAtual, ctxSim);
+  function desenharTrilha(todasSimuladas, d, pk, contaIdx, ctxSim) {
+    const caixa = $('#hunts-caminho');
+    const infoEl = $('#trilha-pokemon-info');
+    const inputMeta = $('#trilha-meta-input');
+    const checkAuto = $('#trilha-auto-check');
+    if (!caixa || !pk) return;
 
-  if (trilha.jaAlcancou) {
-    caixa.replaceChildren(el('p', { class: 'vazio' }, `O Pokémon ${pk.nome} já atingiu ou superou a meta de Nv ${fmt(metaAtual)}! Escolha uma meta maior para gerar a trilha.`));
-    return;
+    const cfg = (config.trilhaAuto && config.trilhaAuto[contaIdx]) || {};
+    if (checkAuto) checkAuto.checked = Boolean(cfg.ativa && cfg.pokemonId === pk.id);
+
+    const nivelAtual = Number(pk.nivel) || 1;
+    const metaAtual = Number(inputMeta?.value) || cfg.metaNivel || Math.min(1000, nivelAtual + 150);
+    if (inputMeta && !inputMeta.value) inputMeta.value = String(metaAtual);
+
+    if (infoEl) {
+      infoEl.textContent = `${pk.nome} Nv ${fmt(nivelAtual)} ➔ Meta: Nv ${fmt(metaAtual)} · ${cfg.ativa ? '🤖 Auto-Avanço Ligado' : 'Auto-Avanço desligado'}`;
+    }
+
+    const trilha = window.PokemonHuntCalc.gerarTrilhaDeUp(pk, d.hunts, metaAtual, ctxSim);
+
+    if (trilha.jaAlcancou) {
+      caixa.replaceChildren(el('p', { class: 'vazio' }, `O Pokémon ${pk.nome} já atingiu ou superou a meta de Nv ${fmt(metaAtual)}! Escolha uma meta maior para gerar a trilha.`));
+      return;
+    }
+
+    if (!trilha.etapas.length) {
+      caixa.replaceChildren(el('p', { class: 'vazio' }, 'Nenhuma hunt encontrada para a meta informada.'));
+      return;
+    }
+
+    // Atualiza config da conta
+    config.trilhaAuto = config.trilhaAuto || {};
+    config.trilhaAuto[contaIdx] = {
+      ativa: Boolean(checkAuto?.checked),
+      pokemonId: pk.id,
+      pokemonNome: pk.nome,
+      metaNivel: metaAtual,
+      etapas: trilha.etapas
+    };
+
+    const cartaoEtapa = (e) => {
+      const ativaAgora = nivelAtual >= e.nivelInicio && nivelAtual < e.nivelFim;
+      const hReal = (d.hunts || []).find((x) => x.slug === e.huntSlug) || { slug: e.huntSlug, nome: e.huntNome, especies: [] };
+      return el('div', { class: `passo ${ativaAgora ? 'agora' : ''}` },
+        el('small', { class: 'titulo-passo' }, `Etapa ${e.etapa}: Nv ${e.nivelInicio} ➔ ${e.nivelFim}`),
+        el('div', { class: 'passo-hunt' },
+          spriteDaHunt(hReal, 'ico-passo'),
+          el('div', {},
+            el('b', {}, e.huntNome),
+            el('small', {}, `${rotuloRegiao({ regiao: e.regiao })} · Nv ${fmt(e.huntNivel)}`)
+          )
+        ),
+        el('div', { class: 'passo-num' },
+          el('span', {}, `+${curto(e.xpPokemonH)} XP/h`),
+          el('div', { style: 'display: flex; gap: 4px; align-items: center; justify-content: flex-end;' },
+            el('small', { class: 'badge-ttk' }, `Mata em ${e.ttk}s`),
+            e.tem4x ? el('small', { class: 'badge-4x' }, '💥 4×') : null
+          )
+        ),
+        el('button', {
+          class: 'btn-ir-hunt',
+          style: 'margin-top: 4px; width: 100%;',
+          onclick: () => {
+            if (confirm(`Ir agora para a hunt da Etapa ${e.etapa}: ${e.huntNome}?`)) {
+              viajarParaHuntComCura(contaIdx, e.huntSlug);
+            }
+          }
+        }, ativaAgora ? 'Você está aqui' : 'Ir para esta Etapa')
+      );
+    };
+
+    caixa.replaceChildren(
+      el('div', { class: 'passos' }, ...trilha.etapas.map(cartaoEtapa))
+    );
   }
 
-  if (!trilha.etapas.length) {
-    caixa.replaceChildren(el('p', { class: 'vazio' }, 'Nenhuma hunt encontrada para a meta informada.'));
-    return;
-  }
+  function desenharTabelaTodasHunts(simuladas, d, pk, contaIdx) {
+    const ordem = $('#hunts-ordem').value || 'xpPokemonH';
+    const regiao = hunts.regiao;
+    const nivelMin = Number($('#hunts-nivel-min').value) || 0;
+    const nivelMax = Number($('#hunts-nivel-max').value) || 0;
+    const busca = $('#hunts-busca').value.trim().toLowerCase();
+    const soLiberadas = $('#hunts-liberadas')?.checked !== false;
+    const so4x = Boolean($('#hunts-so-4x')?.checked);
+    const semRisco = $('#hunts-sem-risco')?.checked !== false;
+    const evitarSazonal = $('#hunts-evitar-sazonal')?.checked !== false;
 
-  // Atualiza config da conta
-  config.trilhaAuto = config.trilhaAuto || {};
-  config.trilhaAuto[contaIdx] = {
-    ativa: Boolean(checkAuto?.checked),
-    pokemonId: pk.id,
-    pokemonNome: pk.nome,
-    metaNivel: metaAtual,
-    etapas: trilha.etapas
-  };
+    const linhas = simuladas
+      .filter((h) => (!soLiberadas || h.liberada) &&
+        (!so4x || h.tem4x) &&
+        (!regiao || regiaoDaHunt(h) === regiao) &&
+        (!nivelMin || h.nivel >= nivelMin) &&
+        (!nivelMax || h.nivel <= nivelMax) &&
+        (!semRisco || (!h.umHit && h.hitPctMax < 0.65)) &&
+        (!evitarSazonal || !h.perigoSazonal) &&
+        (!busca || h.nome.toLowerCase().includes(busca)))
+      .sort((a, b) => {
+        if (ordem === 'ttk') return (a.ttk ?? 999) - (b.ttk ?? 999);
+        if (ordem === 'vantagem') {
+          return (b.tem4x ? 1 : 0) - (a.tem4x ? 1 : 0) ||
+            (b.pct4x ?? 0) - (a.pct4x ?? 0) ||
+            (b.vantagem ?? 0) - (a.vantagem ?? 0) ||
+            (b.scoreXp ?? 0) - (a.scoreXp ?? 0) ||
+            (b.xpPokemonH ?? 0) - (a.xpPokemonH ?? 0);
+        }
+        if (ordem === 'xpPokemonH') {
+          return (b.scoreXp ?? b.xpPokemonH) - (a.scoreXp ?? a.xpPokemonH) || (b.xpPokemonH ?? 0) - (a.xpPokemonH ?? 0);
+        }
+        return (b[ordem] ?? -1) - (a[ordem] ?? -1);
+      });
 
-  const cartaoEtapa = (e) => {
-    const ativaAgora = nivelAtual >= e.nivelInicio && nivelAtual < e.nivelFim;
-    const hReal = (d.hunts || []).find((x) => x.slug === e.huntSlug) || { slug: e.huntSlug, nome: e.huntNome, especies: [] };
-    return el('div', { class: `passo ${ativaAgora ? 'agora' : ''}` },
-      el('small', { class: 'titulo-passo' }, `Etapa ${e.etapa}: Nv ${e.nivelInicio} ➔ ${e.nivelFim}`),
-      el('div', { class: 'passo-hunt' },
-        spriteDaHunt(hReal, 'ico-passo'),
-        el('div', {},
-          el('b', {}, e.huntNome),
-          el('small', {}, `${rotuloRegiao({ regiao: e.regiao })} · Nv ${fmt(e.huntNivel)}`)
-        )
-      ),
-      el('div', { class: 'passo-num' },
-        el('span', {}, `+${curto(e.xpPokemonH)} XP/h`),
-        el('small', { class: 'badge-ttk' }, `Mata em ${e.ttk}s`)
-      ),
-      el('button', {
-        class: 'btn-ir-hunt',
-        style: 'margin-top: 4px; width: 100%;',
-        onclick: () => {
-          if (confirm(`Ir agora para a hunt da Etapa ${e.etapa}: ${e.huntNome}?`)) {
-            viajarParaHuntComCura(contaIdx, e.huntSlug);
+    $('#hunts-info').textContent = [
+      `Treinador Nv ${fmt(d.nivelTreinador)}`,
+      pk ? `avaliando ${pk.nome} Nv ${fmt(pk.nivel)} (${(pk.tipos || []).join('/')})` : null,
+      `${fmt(linhas.length)} hunts encontradas`
+    ].filter(Boolean).join(' · ');
+
+    desenharRegioesHunt(simuladas);
+
+    if (!linhas.length) {
+      $('#hunts-tabela').replaceChildren(el('p', { class: 'vazio' }, 'Nenhuma hunt com esses filtros.'));
+      return;
+    }
+
+    $('#hunts-tabela').replaceChildren(el('table', {},
+      el('thead', {}, el('tr', {},
+        el('th', {}, '#'), el('th', {}, 'Hunt'), el('th', {}, 'Região'), el('th', {}, 'Nv'),
+        el('th', {}, 'Vantagem'),
+        el('th', {}, 'XP pokémon/h'), el('th', {}, 'Ouro Líquido/h'), el('th', {}, 'Mata em (TTK)'),
+        el('th', {}, 'Abates/h'), el('th', {}, 'Risco'), el('th', {}, 'Ação'))),
+      el('tbody', {}, ...linhas.slice(0, 150).flatMap((h, n) => {
+        const pctRisco = Math.round(h.hitPctMax * 100);
+        const seloRisco = h.umHit
+          ? el('span', { class: 'badge-risco-perigo' }, '⚠ 1-Hit')
+          : pctRisco >= 50
+            ? el('span', { class: 'badge-risco-medio' }, `▲ ${pctRisco}%`)
+            : el('span', { class: 'badge-risco-seguro' }, `✓ ${pctRisco}%`);
+
+        let badgeVant = el('span', { class: 'vant neutra', title: h.vantagemRotulo || '1× Neutro' }, '1×');
+        if (h.tem4x) {
+          badgeVant = el('span', { class: 'vant quatro-x', title: h.vantagemRotulo || '4× Fraqueza Dupla' },
+            h.pct4x >= 0.75 ? '💥 4×' : `💥 4× (${Math.round(h.pct4x * 100)}%)`);
+        } else if (h.pctSuperEfetivo >= 0.75) {
+          badgeVant = el('span', { class: 'vant forte', title: h.vantagemRotulo || '2× Super Efetivo' }, '⚡ 2×');
+        } else if (h.pctSuperEfetivo > 0) {
+          badgeVant = el('span', { class: 'vant boa', title: h.vantagemRotulo || '2× Parcial' }, `⚡ 2× (${Math.round(h.pctSuperEfetivo * 100)}%)`);
+        } else if (h.vantagem > 1.2) {
+          badgeVant = el('span', { class: 'vant boa', title: h.vantagemRotulo }, `▲ ${h.vantagem}×`);
+        } else if (h.vantagem < 0.8) {
+          badgeVant = el('span', { class: 'vant fraca', title: h.vantagemRotulo }, `▼ ${h.vantagem}×`);
+        }
+
+        const btnIr = el('button', {
+          class: 'btn-ir-hunt',
+          onclick: (e) => {
+            e.stopPropagation();
+            viajarParaHuntComCura(contaIdx, h.slug);
+          }
+        }, 'Ir');
+
+        const tc = config.topCatch?.contas?.[contaIdx];
+        const capturados = tc?.capturados || {};
+        let tcBadge = null;
+        if (Array.isArray(h.especies) && h.especies.length > 0) {
+          const faltam = h.especies.filter((x) => !capturados[x.pokeId]);
+          const pegos = h.especies.length - faltam.length;
+          if (faltam.length === 0) {
+            tcBadge = el('span', { class: 'tc-badge-tabela concluida', title: 'Todos os pokémons desta hunt foram capturados no Top Catch esta semana' }, '🏆 100%');
+          } else {
+            tcBadge = el('span', { class: 'tc-badge-tabela', title: `Top Catch: faltam ${faltam.map((x) => x.nome).join(', ')}` }, `🏆 ${pegos}/${h.especies.length}`);
           }
         }
-      }, ativaAgora ? 'Você está aqui' : 'Ir para esta Etapa')
-    );
-  };
 
-  caixa.replaceChildren(
-    el('div', { class: 'passos' }, ...trilha.etapas.map(cartaoEtapa))
-  );
-}
-
-function desenharTabelaTodasHunts(simuladas, d, pk, contaIdx) {
-  const ordem = $('#hunts-ordem').value || 'xpPokemonH';
-  const regiao = hunts.regiao;
-  const nivelMin = Number($('#hunts-nivel-min').value) || 0;
-  const nivelMax = Number($('#hunts-nivel-max').value) || 0;
-  const busca = $('#hunts-busca').value.trim().toLowerCase();
-  const soLiberadas = $('#hunts-liberadas')?.checked !== false;
-  const semRisco = $('#hunts-sem-risco')?.checked !== false;
-  const evitarSazonal = $('#hunts-evitar-sazonal')?.checked !== false;
-
-  const linhas = simuladas
-    .filter((h) => (!soLiberadas || h.liberada) &&
-      (!regiao || regiaoDaHunt(h) === regiao) &&
-      (!nivelMin || h.nivel >= nivelMin) &&
-      (!nivelMax || h.nivel <= nivelMax) &&
-      (!semRisco || (!h.umHit && h.hitPctMax < 0.65)) &&
-      (!evitarSazonal || !h.perigoSazonal) &&
-      (!busca || h.nome.toLowerCase().includes(busca)))
-    .sort((a, b) => {
-      if (ordem === 'ttk') return (a.ttk ?? 999) - (b.ttk ?? 999);
-      return (b[ordem] ?? -1) - (a[ordem] ?? -1);
-    });
-
-  $('#hunts-info').textContent = [
-    `Treinador Nv ${fmt(d.nivelTreinador)}`,
-    pk ? `avaliando ${pk.nome} Nv ${fmt(pk.nivel)} (${(pk.tipos || []).join('/')})` : null,
-    `${fmt(linhas.length)} hunts encontradas`
-  ].filter(Boolean).join(' · ');
-
-  desenharRegioesHunt(simuladas);
-
-  if (!linhas.length) {
-    $('#hunts-tabela').replaceChildren(el('p', { class: 'vazio' }, 'Nenhuma hunt com esses filtros.'));
-    return;
+        return [
+          el('tr', {
+            class: (h.slug === (d.atualSlug || '') ? 'atual ' : '') + 'clicavel' + (hunts.aberta === h.slug ? ' aberta' : ''),
+            title: 'Clique para ver drops e detalhes',
+            onclick: () => { hunts.aberta = hunts.aberta === h.slug ? null : h.slug; desenharHunts(); }
+          },
+            el('td', {}, String(n + 1)),
+            el('td', { class: 'item' }, spriteDaHunt(h, 'ico-hunt'), h.nome, tcBadge, h.slug === (d.atualSlug || '') ? el('small', {}, ' · atual') : null),
+            el('td', {}, rotuloRegiao(h)),
+            el('td', {}, fmt(h.nivel)),
+            el('td', {}, badgeVant),
+            el('td', { class: 'calc' }, curto(h.xpPokemonH)),
+            el('td', { class: h.ouroLiquidoH > 0 ? 'calc' : 'vant fraca' }, curto(h.ouroLiquidoH)),
+            el('td', {}, `${h.ttk}s`),
+            el('td', {}, fmt(h.kph)),
+            el('td', {}, seloRisco),
+            el('td', {}, btnIr)
+          ),
+          hunts.aberta === h.slug ? el('tr', { class: 'ficha-linha' }, el('td', { colspan: '11' }, fichaHunt(h, d))) : null
+        ].filter(Boolean);
+      }))));
   }
 
-  $('#hunts-tabela').replaceChildren(el('table', {},
-    el('thead', {}, el('tr', {},
-      el('th', {}, '#'), el('th', {}, 'Hunt'), el('th', {}, 'Região'), el('th', {}, 'Nv'),
-      el('th', {}, 'XP pokémon/h'), el('th', {}, 'Ouro Líquido/h'), el('th', {}, 'Mata em (TTK)'),
-      el('th', {}, 'Abates/h'), el('th', {}, 'Risco'), el('th', {}, 'Ação'))),
-    el('tbody', {}, ...linhas.slice(0, 150).flatMap((h, n) => {
-      const pctRisco = Math.round(h.hitPctMax * 100);
-      const seloRisco = h.umHit
-        ? el('span', { class: 'badge-risco-perigo' }, '⚠ 1-Hit')
-        : pctRisco >= 50
-          ? el('span', { class: 'badge-risco-medio' }, `▲ ${pctRisco}%`)
-          : el('span', { class: 'badge-risco-seguro' }, `✓ ${pctRisco}%`);
+  function desenharHunts() {
+    const i = Number($('#hunts-conta').value) || 0;
+    const d = hunts.dados[i];
+    if (!d) return;
+    const pk = preencherPokemons(i, d);
+    if (!pk) return;
 
-      const btnIr = el('button', {
-        class: 'btn-ir-hunt',
-        onclick: (e) => {
-          e.stopPropagation();
-          viajarParaHuntComCura(contaIdx, h.slug);
-        }
-      }, 'Ir');
+    const ctxSim = {
+      nivelTreinador: d.nivelTreinador || 0,
+      diaSazonal: d.diaSazonal || null,
+      tabelaTipos: d.tabelaTipos || {},
+      diagonal: d.diagonal || {},
+      multXpPk: Number(d.multXpPk) || Number(d.tiposBoost?.find((b) => b.chave === 'pokexp')?.mult) || 1,
+      multXpTr: Number(d.multXpTr) || Number(d.tiposBoost?.find((b) => b.chave === 'xp')?.mult) || 1,
+      farmEventoPct: Number(d.bonusLootPct) || Number(d.farmEventoPct) || 0,
+      huntAtualSlug: (d.hunts.find((h) => h.atual) || {}).slug || ''
+    };
 
-      const tc = config.topCatch?.contas?.[contaIdx];
-      const capturados = tc?.capturados || {};
-      let tcBadge = null;
-      if (Array.isArray(h.especies) && h.especies.length > 0) {
-        const faltam = h.especies.filter((x) => !capturados[x.pokeId]);
-        const pegos = h.especies.length - faltam.length;
-        if (faltam.length === 0) {
-          tcBadge = el('span', { class: 'tc-badge-tabela concluida', title: 'Todos os pokémons desta hunt foram capturados no Top Catch esta semana' }, '🏆 100%');
-        } else {
-          tcBadge = el('span', { class: 'tc-badge-tabela', title: `Top Catch: faltam ${faltam.map((x) => x.nome).join(', ')}` }, `🏆 ${pegos}/${h.especies.length}`);
-        }
-      }
+    const simuladas = window.PokemonHuntCalc.simularTodasHunts(pk, d.hunts, ctxSim);
 
-      return [
-        el('tr', {
-          class: (h.slug === (d.atualSlug || '') ? 'atual ' : '') + 'clicavel' + (hunts.aberta === h.slug ? ' aberta' : ''),
-          title: 'Clique para ver drops e detalhes',
-          onclick: () => { hunts.aberta = hunts.aberta === h.slug ? null : h.slug; desenharHunts(); }
-        },
-          el('td', {}, String(n + 1)),
-          el('td', { class: 'item' }, spriteDaHunt(h, 'ico-hunt'), h.nome, h.slug === (d.atualSlug || '') ? el('small', {}, ' · atual') : null),
-          el('td', { class: 'item' }, spriteDaHunt(h, 'ico-hunt'), h.nome, tcBadge, h.slug === (d.atualSlug || '') ? el('small', {}, ' · atual') : null),
-          el('td', {}, rotuloRegiao(h)),
-          el('td', {}, fmt(h.nivel)),
-          el('td', { class: 'calc' }, curto(h.xpPokemonH)),
-          el('td', { class: h.ouroLiquidoH > 0 ? 'calc' : 'vant fraca' }, curto(h.ouroLiquidoH)),
-          el('td', {}, `${h.ttk}s`),
-          el('td', {}, fmt(h.kph)),
-          el('td', {}, seloRisco),
-          el('td', {}, btnIr)
-        ),
-        hunts.aberta === h.slug ? el('tr', { class: 'ficha-linha' }, el('td', { colspan: '10' }, fichaHunt(h, d))) : null
-      ].filter(Boolean);
-    }))));
-}
+    // 1. Card do Tipo do Dia
+    desenharCardSazonal(d.diaSazonal, pk);
 
-function desenharHunts() {
-  const i = Number($('#hunts-conta').value) || 0;
-  const d = hunts.dados[i];
-  if (!d) return;
-  const pk = preencherPokemons(i, d);
-  if (!pk) return;
+    // 2. Top 3 XP e Top 3 Ouro
+    const { topXp, topOuro } = window.PokemonHuntCalc.obterRecomendacoesTop(simuladas);
+    desenharTop3Cards(topXp, topOuro, i);
 
-  const ctxSim = {
-    nivelTreinador: d.nivelTreinador || 0,
-    diaSazonal: d.diaSazonal || null,
-    tabelaTipos: d.tabelaTipos || {},
-    diagonal: d.diagonal || {},
-    multXpPk: Number(d.multXpPk) || Number(d.tiposBoost?.find((b) => b.chave === 'pokexp')?.mult) || 1,
-    multXpTr: Number(d.multXpTr) || Number(d.tiposBoost?.find((b) => b.chave === 'xp')?.mult) || 1,
-    farmEventoPct: Number(d.bonusLootPct) || Number(d.farmEventoPct) || 0,
-    huntAtualSlug: (d.hunts.find((h) => h.atual) || {}).slug || ''
-  };
+    // 3. Card de Comparação da Hunt Atual
+    desenharCardHuntAtual(d, pk, i, ctxSim, topXp, topOuro);
 
-  const simuladas = window.PokemonHuntCalc.simularTodasHunts(pk, d.hunts, ctxSim);
+    // 4. Trilha de Up Inteligente
+    desenharTrilha(simuladas, d, pk, i, ctxSim);
 
-  // 1. Card do Tipo do Dia
-  desenharCardSazonal(d.diaSazonal, pk);
+    // 5. Todas as Hunts
+    desenharTabelaTodasHunts(simuladas, d, pk, i);
+  }
 
-  // 2. Top 3 XP e Top 3 Ouro
-  const { topXp, topOuro } = window.PokemonHuntCalc.obterRecomendacoesTop(simuladas);
-  desenharTop3Cards(topXp, topOuro, i);
+  // Os chips das regiões, com quantas hunts cada uma tem (contando os filtros de nível e "só liberadas").
+  function desenharRegioesHunt(todas) {
+    const conta = {};
+    for (const h of todas) { const r = regiaoDaHunt(h); conta[r] = (conta[r] || 0) + 1; }
+    $('#hunts-regioes').replaceChildren(
+      el('button', { class: 'cat' + (!hunts.regiao ? ' on' : ''), onclick: () => { hunts.regiao = ''; desenharHunts(); } }, 'Todas'),
+      ...REGIOES_HUNT.filter(([id]) => conta[id]).map(([id, nome, nivel]) =>
+        el('button', { class: 'cat' + (hunts.regiao === id ? ' on' : ''), title: `Abre no Nv ${fmt(nivel)}`, onclick: () => { hunts.regiao = id; desenharHunts(); } },
+          nome, el('small', {}, ` ${conta[id]}`))));
+  }
 
-  // 3. Card de Comparação da Hunt Atual
-  desenharCardHuntAtual(d, pk, i, ctxSim, topXp, topOuro);
+  // A ficha da hunt, como o Hunt Analyser do mapa do jogo: tipos do pokémon principal, fraquezas e
+  // resistências, os drops de cada espécie e os raros (na Outland, pela chance do seu degrau).
+  function fichaHunt(h, d) {
+    const tipos = (lista, classe) => lista.length
+      ? el('div', { class: 'ficha-tipos ' + classe }, ...lista.map((x) => el('span', { class: 'tipo-chip' }, x.tipo, el('em', {}, ` ×${String(x.mult).replace('.', ',')}`))))
+      : el('small', { class: 'nota' }, 'nenhum');
+    const raros = h.raros || [];
+    const kph = Number(h.kph || h.killsH) || 1000;
 
-  // 4. Trilha de Up Inteligente
-  desenharTrilha(simuladas, d, pk, i, ctxSim);
+    return el('div', { class: 'ficha-hunt' },
+      el('div', { class: 'ficha-col' },
+        el('b', {}, `${h.nome} · ${rotuloRegiao(h)} · Nv ${fmt(h.nivel)}`),
+        h.tiposPrincipal && h.tiposPrincipal.length ? el('small', { class: 'nota' }, `Pokémon principal: ${h.tiposPrincipal.join(' / ')}`) : null,
+        el('div', { class: 'ficha-sec' }, 'Fraco a'), tipos(h.fracos || [], 'bom'),
+        el('div', { class: 'ficha-sec' }, 'Resiste a'), tipos(h.resiste || [], 'ruim'),
+        raros.length ? el('div', { class: 'ficha-sec' }, h.area === 'outland' && d.outland ? `Raros Outland · ${d.outland.rotulo}${d.outland.mult > 1 ? ` (×${d.outland.mult})` : ''}` : 'Raros') : null,
+        raros.length ? el('ul', { class: 'ficha-drops' }, ...raros.map((r) => {
+          const tempo = tempoEstimadoDrop(kph, r.chance);
+          return el('li', {},
+            el('span', {}, r.n),
+            el('b', {}, `${chanceRara(r.chance)}${tempo !== '—' ? ` · est. ${tempo}` : ''}`)
+          );
+        })) : null
+      ),
+      el('div', { class: 'ficha-col ficha-drops-col' },
+        el('div', { class: 'ficha-sec' }, `Drops de Itens (${fmt(kph)} abates/h)`),
+        (h.drops || []).length ? el('div', { class: 'ficha-especies' }, ...(h.drops || []).map((e) => {
+          const spawnTxt = e.pctSpawn ? ` · ${e.pctSpawn}% dos monstros` : '';
+          return el('div', { class: 'ficha-especie' },
+            el('div', { class: 'ficha-especie-nome' },
+              (dexDaEspecie({ pokeId: e.pokeId, nome: e.nome }) ? spriteDaEspecie(dexDaEspecie({ pokeId: e.pokeId, nome: e.nome }), 'ico-hunt') : null),
+              el('span', {}, e.nome || `#${e.pokeId}`),
+              el('small', { class: 'nota' }, spawnTxt)
+            ),
+            el('ul', { class: 'ficha-drops' }, ...e.itens.map((x) => {
+              const chanceReal = e.pctSpawn ? (e.pctSpawn / 100) * (x.pct / 100) : (x.pct / 100);
+              const tempo = tempoEstimadoDrop(kph, chanceReal);
+              return el('li', {},
+                el('span', {}, x.n),
+                el('b', {}, x.pct > 0 ? `${pctDrop(x.pct)}${tempo !== '—' ? ` (est. ${tempo})` : ''}` : 'nunca cai')
+              );
+            }))
+          );
+        })) : el('small', { class: 'nota' }, 'Sem drops nesta hunt.')
+      )
+    );
+  }
 
-  // 5. Todas as Hunts
-  desenharTabelaTodasHunts(simuladas, d, pk, i);
-}
+  function seloVantagem(v) {
+    if (v == null) return el('span', { class: 'vant neutra' }, '—');
+    const classe = v >= 2.5 ? 'forte' : v > 1 ? 'boa' : v === 1 ? 'neutra' : v > 0 ? 'fraca' : 'imune';
+    return el('span', { class: 'vant ' + classe }, `×${String(v).replace('.', ',')}`);
+  }
 
-// Os chips das regiões, com quantas hunts cada uma tem (contando os filtros de nível e "só liberadas").
-function desenharRegioesHunt(todas) {
-  const conta = {};
-  for (const h of todas) { const r = regiaoDaHunt(h); conta[r] = (conta[r] || 0) + 1; }
-  $('#hunts-regioes').replaceChildren(
-    el('button', { class: 'cat' + (!hunts.regiao ? ' on' : ''), onclick: () => { hunts.regiao = ''; desenharHunts(); } }, 'Todas'),
-    ...REGIOES_HUNT.filter(([id]) => conta[id]).map(([id, nome, nivel]) =>
-      el('button', { class: 'cat' + (hunts.regiao === id ? ' on' : ''), title: `Abre no Nv ${fmt(nivel)}`, onclick: () => { hunts.regiao = id; desenharHunts(); } },
-        nome, el('small', {}, ` ${conta[id]}`))));
-}
-
-// A ficha da hunt, como o Hunt Analyser do mapa do jogo: tipos do pokémon principal, fraquezas e
-// resistências, os drops de cada espécie e os raros (na Outland, pela chance do seu degrau).
-function fichaHunt(h, d) {
-  const tipos = (lista, classe) => lista.length
-    ? el('div', { class: 'ficha-tipos ' + classe }, ...lista.map((x) => el('span', { class: 'tipo-chip' }, x.tipo, el('em', {}, ` ×${String(x.mult).replace('.', ',')}`))))
-    : el('small', { class: 'nota' }, 'nenhum');
-  const raros = h.raros || [];
-  return el('div', { class: 'ficha-hunt' },
-    el('div', { class: 'ficha-col' },
-      el('b', {}, `${h.nome} · ${rotuloRegiao(h)} · Nv ${fmt(h.nivel)}`),
-      h.tiposPrincipal && h.tiposPrincipal.length ? el('small', { class: 'nota' }, `Pokémon principal: ${h.tiposPrincipal.join(' / ')}`) : null,
-      el('div', { class: 'ficha-sec' }, 'Fraco a'), tipos(h.fracos || [], 'bom'),
-      el('div', { class: 'ficha-sec' }, 'Resiste a'), tipos(h.resiste || [], 'ruim'),
-      raros.length ? el('div', { class: 'ficha-sec' }, h.area === 'outland' && d.outland ? `Raros · ${d.outland.rotulo}${d.outland.mult > 1 ? ` (×${d.outland.mult})` : ''}` : 'Raros') : null,
-      raros.length ? el('ul', { class: 'ficha-drops' }, ...raros.map((r) => el('li', {}, el('span', {}, r.n), el('b', {}, chanceRara(r.chance))))) : null),
-    el('div', { class: 'ficha-col ficha-drops-col' },
-      el('div', { class: 'ficha-sec' }, 'Drops'),
-      (h.drops || []).length ? el('div', { class: 'ficha-especies' }, ...(h.drops || []).map((e) =>
-        el('div', { class: 'ficha-especie' },
-          el('div', { class: 'ficha-especie-nome' }, (dexDaEspecie({ pokeId: e.pokeId, nome: e.nome }) ? spriteDaEspecie(dexDaEspecie({ pokeId: e.pokeId, nome: e.nome }), 'ico-hunt') : null), e.nome || `#${e.pokeId}`),
-          el('ul', { class: 'ficha-drops' }, ...e.itens.map((x) => el('li', {}, el('span', {}, x.n), el('b', {}, x.pct > 0 ? pctDrop(x.pct) : 'nunca cai')))))))
-        : el('small', { class: 'nota' }, 'Sem drops nesta hunt.')));
-}
-
-function seloVantagem(v) {
-  if (v == null) return el('span', { class: 'vant neutra' }, '—');
-  const classe = v >= 2.5 ? 'forte' : v > 1 ? 'boa' : v === 1 ? 'neutra' : v > 0 ? 'fraca' : 'imune';
-  return el('span', { class: 'vant ' + classe }, `×${String(v).replace('.', ',')}`);
-}
-
-function montarHunts() {
-  const sel = $('#hunts-conta');
-  sel.replaceChildren(...config.contas.map((c, i) => el('option', { value: String(i) }, c.nome)));
-  sel.addEventListener('change', () => { if (hunts.dados[Number(sel.value)]) desenharHunts(); pedirHunts(); });
-  $('#hunts-pokemon').addEventListener('change', (e) => {
-    pokemonEscolhido[Number(sel.value) || 0] = Number(e.target.value) || e.target.value;
-    desenharHunts();
-    pedirHunts();
-  });
+  function montarHunts() {
+    const sel = $('#hunts-conta');
+    sel.replaceChildren(...config.contas.map((c, i) => el('option', { value: String(i) }, c.nome)));
+    sel.addEventListener('change', () => { if (hunts.dados[Number(sel.value)]) desenharHunts(); pedirHunts(); });
+    $('#hunts-pokemon').addEventListener('change', (e) => {
+      pokemonEscolhido[Number(sel.value) || 0] = Number(e.target.value) || e.target.value;
+      desenharHunts();
+      pedirHunts();
+    });
   $('#hunts-atualizar').addEventListener('click', pedirHunts);
-  for (const id of ['#hunts-ordem', '#hunts-liberadas', '#hunts-sem-risco', '#hunts-evitar-sazonal', '#hunts-nivel-min', '#hunts-nivel-max']) {
+  for (const id of ['#hunts-ordem', '#hunts-liberadas', '#hunts-so-4x', '#hunts-sem-risco', '#hunts-evitar-sazonal', '#hunts-nivel-min', '#hunts-nivel-max']) {
     const elId = $(id);
     if (elId) elId.addEventListener('change', desenharHunts);
   }
-  $('#hunts-busca')?.addEventListener('input', desenharHunts);
-  $('#trilha-gerar-btn')?.addEventListener('click', desenharHunts);
-  $('#trilha-meta-input')?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      desenharHunts();
+      $('#hunts-busca')?.addEventListener('input', desenharHunts);
+      $('#trilha-gerar-btn')?.addEventListener('click', desenharHunts);
+      $('#trilha-meta-input')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          desenharHunts();
+        }
+      });
+      $('#trilha-auto-check')?.addEventListener('change', (e) => {
+        const i = Number(sel.value) || 0;
+        config.trilhaAuto = config.trilhaAuto || {};
+        config.trilhaAuto[i] = config.trilhaAuto[i] || {};
+        config.trilhaAuto[i].ativa = e.target.checked;
+        salvar({ trilhaAuto: config.trilhaAuto });
+        desenharHunts();
+      });
+      $('#hunts-toggle-todas')?.addEventListener('click', () => {
+        const conteudo = $('#hunts-todas-conteudo');
+        const seta = $('#hunts-toggle-todas .seta-toggle');
+        if (!conteudo) return;
+        const aberto = !conteudo.hidden;
+        conteudo.hidden = aberto;
+        if (seta) seta.textContent = aberto ? '▼' : '▲';
+        if (!aberto) desenharHunts();
+      });
+      document.querySelector('.abas button[data-vista="hunts"]')?.addEventListener('click', pedirHunts);
     }
-  });
-  $('#trilha-auto-check')?.addEventListener('change', (e) => {
-    const i = Number(sel.value) || 0;
-    config.trilhaAuto = config.trilhaAuto || {};
-    config.trilhaAuto[i] = config.trilhaAuto[i] || {};
-    config.trilhaAuto[i].ativa = e.target.checked;
-    salvar({ trilhaAuto: config.trilhaAuto });
-    desenharHunts();
-  });
-  $('#hunts-toggle-todas')?.addEventListener('click', () => {
-    const conteudo = $('#hunts-todas-conteudo');
-    const seta = $('#hunts-toggle-todas .seta-toggle');
-    if (!conteudo) return;
-    const aberto = !conteudo.hidden;
-    conteudo.hidden = aberto;
-    if (seta) seta.textContent = aberto ? '▼' : '▲';
-    if (!aberto) desenharHunts();
-  });
-  document.querySelector('.abas button[data-vista="hunts"]')?.addEventListener('click', pedirHunts);
-}
 
-// ------------------------------------------------------------------ Mercado: preços do RMT
+    // ------------------------------------------------------------------ Mercado: preços do RMT
 
-const mercado = { lidos: new Map(), em: null, conta: 0, medias: {}, filtro: '' };
-// As mesmas categorias do Mercado da Comunidade do jogo (só as raras). Diamantes saíram do mercado do jogo.
-const CATEGORIAS_MERCADO = [
-  ['', 'Todas'], ['box', 'Boxes'], ['casa', 'Casas'], ['bicicleta', 'Bicicletas'], ['skin', 'Skins'],
-  ['fragment', 'Fragmentos'], ['boss', 'Boss Tokens'], ['ticket', 'Tickets']
-];
-const COMISSAO = 0.15;
+    const mercado = { lidos: new Map(), em: null, conta: 0, medias: {}, filtro: '' };
+    // As mesmas categorias do Mercado da Comunidade do jogo (só as raras). Diamantes saíram do mercado do jogo.
+    const CATEGORIAS_MERCADO = [
+      ['', 'Todas'], ['box', 'Boxes'], ['casa', 'Casas'], ['bicicleta', 'Bicicletas'], ['skin', 'Skins'],
+      ['fragment', 'Fragmentos'], ['boss', 'Boss Tokens'], ['ticket', 'Tickets']
+    ];
+    const COMISSAO = 0.15;
 
-function atualizarPrecos(manual) {
-  const i = Number($('#mercado-conta').value);
-  const c = contas[i];
-  if (!c || !c.pronta || !(c.estado && c.estado.conectado)) {
-    if (manual) $('#mercado-tabela').replaceChildren(el('p', { class: 'vazio' }, 'Essa conta não está conectada ao jogo.'));
-    $('#radar-status').textContent = 'Conta escolhida sem conexão com o jogo.';
-    return;
-  }
-  if (manual && !mercado.em) $('#mercado-tabela').replaceChildren(el('p', { class: 'vazio' }, 'Pedindo os preços ao jogo…'));
-  mercado.ultimaVez = Date.now();
-  c.webview.send('central', { tipo: 'varrerPrecos' });
-}
-
-// Opções do radar (aba Mercado e celular): o padrão, o que está salvo, e o que a tela mostra.
-const RADAR_PADRAO = { ativo: false, conta: 0, desconto: 30, moedaMedia: 'orb', minVendas: 5, auto: true, minutos: 2 };
-const radarAtual = () => ({ ...RADAR_PADRAO, ...(config.radar || {}) });
-function desenharRadar() {
-  const rd = radarAtual();
-  $('#mercado-conta').value = String(rd.conta);
-  $('#radar-ativo').checked = rd.ativo;
-  $('#radar-desconto').value = rd.desconto;
-  $('#radar-moeda').value = rd.moedaMedia;
-  $('#radar-vendas').value = rd.minVendas;
-  $('#radar-auto').checked = rd.auto;
-  $('#radar-minutos').value = rd.minutos;
-}
-// Salva as opções do radar e aplica na hora. Vale para a aba Mercado e para o celular (mesmo caminho).
-async function salvarRadar(parcial) {
-  await salvar({ radar: { ...radarAtual(), ...parcial } });
-  desenharRadar();
-  enviarSniper();
-  if (config.radar.ativo) atualizarPrecos(false);
-  celularSujo.mercado = true;
-}
-function lerRadarDaTela() {
-  return {
-    ativo: $('#radar-ativo').checked,
-    conta: Number($('#mercado-conta').value),
-    desconto: Math.min(95, Math.max(1, Number($('#radar-desconto').value) || 30)),
-    moedaMedia: $('#radar-moeda').value,
-    minVendas: Math.max(0, Number($('#radar-vendas').value) || 0),
-    auto: $('#radar-auto').checked,
-    minutos: Math.min(60, Math.max(1, Number($('#radar-minutos').value) || 2))
-  };
-}
-
-function montarMercado() {
-  const sel = $('#mercado-conta');
-  sel.replaceChildren(...config.contas.map((c, i) => el('option', { value: String(i) }, c.nome)));
-  desenharRadar();
-  for (const id of ['#radar-ativo', '#radar-desconto', '#radar-moeda', '#radar-vendas', '#radar-auto', '#radar-minutos', '#mercado-conta']) {
-    $(id).addEventListener('change', () => salvarRadar(lerRadarDaTela()));
-  }
-  $('#mercado-atualizar').addEventListener('click', () => atualizarPrecos(true));
-  // Os "há N min" e o "desatualizado" envelhecem sozinhos: redesenha a tabela a cada 30 s, só com a aba aberta.
-  setInterval(() => {
-    if (vistaAtiva('mercado')) { if (mercado.em) desenharMercado(); desenharHistoricoGlobal(); }
-  }, 30_000);
-  // Atualização automática: a tabela e o radar usam a mesma leitura de preços.
-  setInterval(() => {
-    const r = config.radar || {};
-    if (!(r.auto || r.ativo)) return;
-    if (Date.now() - (mercado.ultimaVez || 0) >= (Number(r.minutos) || 2) * 60_000) atualizarPrecos(false);
-  }, 15_000);
-  $('#mercado-ambas').addEventListener('change', desenharMercado);
-  // "Limpar" só esconde os sorteios da lista; o histórico de compras continua salvo.
-  $('#limpar-sorteios').addEventListener('click', async () => { await salvar({ sorteiosOcultosAte: Date.now() }); desenharSorteios(); });
-  $('#hist-mais').addEventListener('click', () => { filtroHistorico.visiveis += PAGINA_HISTORICO; desenharHistoricoCompras(); });
-  $('#limpar-sugestoes').addEventListener('click', () => { [...sugestoesPendentes].forEach((s) => resolverSugestao(s, false)); });
-}
-
-async function receberPrecos(i, dados) {
-  if (dados.erro) return $('#mercado-tabela').replaceChildren(el('p', { class: 'vazio' }, dados.erro));
-  // Cada item guarda a sua última leitura (campos, valores e hora). Item que some de uma resposta
-  // mantém a leitura antiga e vira "desatualizado" depois do limite, em vez de sumir da tabela.
-  const emItens = dados.emItens || {};
-  for (const [id, r] of Object.entries(dados.resumo || {})) {
-    if (r && typeof r === 'object') mercado.lidos.set(Number(id), leituraDe(r, emItens[id] || dados.em, (dados.categoria || {})[id]));
-  }
-  mercado.medias = dados.medias || {};
-  mercado.em = dados.em;
-  mercado.conta = i;
-  celularSujo.mercado = true;
-  const r = config.radar || {};
-  $('#radar-status').textContent = `Preços lidos às ${new Date(dados.em).toLocaleTimeString('pt-BR')}` +
-    (r.ativo ? ` · radar procurando ${r.desconto}% abaixo da média` : '') +
-    (r.auto || r.ativo ? ` · próxima leitura em ${r.minutos || 2} min` : '');
-  await carregarCatalogo();
-  desenharMercado();
-}
-
-const primeiroNum = (...v) => v.map(Number).find((n) => isFinite(n) && n > 0) ?? null;
-// Número válido (zero conta) ou nulo.
-const numeroOuNulo = (...v) => v.find((x) => typeof x === 'number' && isFinite(x) && x >= 0) ?? null;
-
-// Leitura de um item no resumo do jogo: quando chegou, se o jogo mandou cada campo de preço (mesmo
-// que nulo) e o menor valor. "anuncios" zero quer dizer que não há anúncio nenhum.
-function leituraDe(r, em, cat) {
-  const campos = { gold: ['minGold', 'gold', 'menorGold'], orb: ['minOrb', 'orb', 'minGema', 'menorOrb'] };
-  const campo = {};
-  const valor = {};
-  for (const [moeda, nomes] of Object.entries(campos)) {
-    campo[moeda] = nomes.some((n) => n in r);
-    valor[moeda] = numeroOuNulo(...nomes.map((n) => r[n]));
-  }
-  return {
-    em, cat: cat || '', nome: r.nome || r.name || '', anuncios: numeroOuNulo(r.anuncios), campo, valor,
-    qtd: primeiroNum(r.qtd, r.quantidade, r.total, r.ofertas, r.anuncios)
-  };
-}
-const SEM_LEITURA = { em: null, campo: {}, anuncios: null, valor: {} };
-
-// Estado do preço de um item numa moeda. A ordem importa: desatualizado vence os outros.
-//   disp           preço lido
-//   sem_oferta     o jogo respondeu, mas sem anúncio (anuncios 0 ou campo de preço nulo)
-//   nao_lido       o item nunca apareceu, ou o jogo não mandou o campo dessa moeda
-//   desatualizado  a última leitura é mais antiga que o limite
-function estadoDoPreco(l, moeda, agora, limiteMs) {
-  if (!l || l.em == null) return 'nao_lido';
-  if (agora - l.em > limiteMs) return 'desatualizado';
-  if (!l.campo[moeda]) return 'nao_lido';
-  if (l.anuncios === 0 || l.valor[moeda] == null) return 'sem_oferta';
-  return 'disp';
-}
-const ROTULO_ESTADO = { sem_oferta: 'sem oferta', nao_lido: 'não lido' };
-// Desatualizado: sem leitura há mais de 2 × o intervalo configurado no radar (padrão 2 min).
-const limiteDesatualizado = () => (Number((config.radar || {}).minutos) || 2) * 2 * 60_000;
-
-function tempoDesde(em) {
-  const min = Math.floor((Date.now() - em) / 60_000);
-  if (min < 1) return 'agora';
-  if (min < 60) return `há ${min} min`;
-  return `há ${Math.floor(min / 60)} h`;
-}
-
-// Categoria de um item do catálogo pelo nome (usada só para os itens ainda não lidos).
-function categoriaDoItem(nome) {
-  const n = String(nome || '').toLowerCase();
-  if (/fragment|fragmento/.test(n)) return 'fragment';
-  if (/token/.test(n)) return 'boss';
-  if (/ticket/.test(n)) return 'ticket';
-  if (/casa|house/.test(n)) return 'casa';
-  if (/bicicleta|bike/.test(n)) return 'bicicleta';
-  if (/caixa|box/.test(n)) return 'box';
-  return '';
-}
-// Itens das categorias raras que o catálogo do jogo conhece: aparecem como "não lido" até entrarem numa leitura.
-function candidatosNaoLidos() {
-  return (catalogo.lista || [])
-    .filter((it) => ['pecas', 'fragmentos', 'tickets'].includes(it.grupo))
-    .map((it) => ({ id: it.id, nome: it.name, icone: it.icone, cat: categoriaDoItem(it.name) }))
-    .filter((c) => c.cat);
-}
-
-function desenharCategoriasMercado() {
-  const contagem = {};
-  for (const l of mercado.lidos.values()) if (l.cat) contagem[l.cat] = (contagem[l.cat] || 0) + 1;
-  $('#mercado-cats').replaceChildren(...CATEGORIAS_MERCADO.map(([id, nome]) =>
-    el('button', { class: 'cat' + (mercado.filtro === id ? ' on' : ''), onclick: () => { mercado.filtro = id; desenharMercado(); } },
-      nome, id && mercado.em ? el('small', {}, ` ${contagem[id] || 0}`) : null)));
-}
-
-// Uma linha da tabela: o estado e o valor de cada moeda, e as contas que dependem dos dois preços.
-function linhaDoMercado(base, l, agora, limite) {
-  const eG = estadoDoPreco(l, 'gold', agora, limite);
-  const eO = estadoDoPreco(l, 'orb', agora, limite);
-  const gold = eG === 'disp' ? l.valor.gold : null;
-  const gema = eO === 'disp' ? l.valor.orb : null;
-  const ambos = gold != null && gema != null && gema > 0;
-  return {
-    ...base, eG, eO, gold, gema, ambos,
-    goldUlt: l.valor.gold ?? null, gemaUlt: l.valor.orb ?? null, em: l.em,
-    // Comprar em Coins e revender em Gemas: Coins gastas por Gema líquida recebida.
-    coinsPorGema: ambos ? gold / (gema * (1 - COMISSAO)) : null,
-    // Comprar em Gemas e revender em Coins: Coins líquidas recebidas por Gema gasta.
-    coinsPorGemaVendida: ambos ? (gold * (1 - COMISSAO)) / gema : null
-  };
-}
-
-// As linhas do mercado (lidas e as raras ainda não lidas), na ordem da tabela. Usada pela aba e pelo celular.
-function linhasDoMercado(filtro, soAmbas) {
-  const agora = Date.now();
-  const limite = limiteDesatualizado();
-  const linhas = [];
-  // Itens lidos (que podem já estar desatualizados) e os das categorias raras ainda não lidos.
-  const pendentes = new Map(candidatosNaoLidos().map((c) => [c.id, c]));
-  for (const id of new Set([...mercado.lidos.keys(), ...pendentes.keys()])) {
-    const l = mercado.lidos.get(id);
-    const cand = pendentes.get(id);
-    const cat = l ? l.cat : cand.cat;
-    if (filtro && cat !== filtro) continue;
-    const it = catalogo.lista.find((x) => x.id === id)
-      || [...catalogo.nossos, ...catalogo.base].filter((x) => x && x.id === id).map((x) => ({ name: x.name, icone: iconeDoItem(x.icon) }))[0];
-    const md = ((mercado.medias || {})[id] || {}).orb || {};
-    const row = linhaDoMercado({
-      id, cat, nome: (it && it.name) || (l && l.nome) || (cand && cand.nome) || `Item #${id}`, icone: it && it.icone,
-      qtd: l ? l.qtd : null, mediaGema: md.media || null, vendasGema: md.unidades || 0
-    }, l || SEM_LEITURA, agora, limite);
-    if (soAmbas && !row.ambos) continue;
-    linhas.push(row);
-  }
-  // Os mais baratos em relação à média primeiro; sem média, pelo Coins por Gema. Sem preço vai para o fim.
-  const pct = (l) => (l.mediaGema && l.gema ? l.gema / l.mediaGema : Infinity);
-  linhas.sort((a, b) => pct(a) - pct(b) || (a.coinsPorGema ?? Infinity) - (b.coinsPorGema ?? Infinity));
-  return linhas;
-}
-
-function desenharMercado() {
-  desenharCategoriasMercado();
-  if (!mercado.em) return;
-  const soAmbas = $('#mercado-ambas').checked;
-  const filtro = mercado.filtro;
-  const NOME_CAT = Object.fromEntries(CATEGORIAS_MERCADO);
-  const limite = limiteDesatualizado();
-  const linhas = linhasDoMercado(filtro, soAmbas);
-  if (!linhas.length) {
-    return $('#mercado-tabela').replaceChildren(el('p', { class: 'vazio' },
-      soAmbas ? 'Nenhum item desta categoria à venda nas duas moedas agora. Desmarque "Só itens à venda nas duas moedas" para ver todos.' : 'Nenhum anúncio nesta categoria agora.'));
-  }
-
-  const num = (n, casas = 0) => (n == null ? '—' : n.toLocaleString('pt-BR', { maximumFractionDigits: casas }));
-  const atualizado = new Date(mercado.em).toLocaleTimeString('pt-BR');
-  // Preço de uma moeda: o valor, "sem oferta", "não lido" ou o último valor marcado como desatualizado.
-  const celulaPreco = (estado, valor, ultimo) => {
-    if (estado === 'disp') return el('td', {}, num(valor));
-    if (estado === 'desatualizado') {
-      return el('td', { class: 'desatualizado', title: `sem leitura há mais de ${Math.round(limite / 60_000)} min` },
-        ultimo != null ? [num(ultimo), el('small', {}, ' · desatualizado')] : 'desatualizado');
+    function atualizarPrecos(manual) {
+      const i = Number($('#mercado-conta').value);
+      const c = contas[i];
+      if (!c || !c.pronta || !(c.estado && c.estado.conectado)) {
+        if (manual) $('#mercado-tabela').replaceChildren(el('p', { class: 'vazio' }, 'Essa conta não está conectada ao jogo.'));
+        $('#radar-status').textContent = 'Conta escolhida sem conexão com o jogo.';
+        return;
+      }
+      if (manual && !mercado.em) $('#mercado-tabela').replaceChildren(el('p', { class: 'vazio' }, 'Pedindo os preços ao jogo…'));
+      mercado.ultimaVez = Date.now();
+      c.webview.send('central', { tipo: 'varrerPrecos' });
     }
-    return el('td', { class: 'sem-dado' }, ROTULO_ESTADO[estado]);
-  };
-  const celulaLido = (em) => el('td', { class: 'quando', title: em ? new Date(em).toLocaleString('pt-BR') : 'nunca lido nesta sessão' },
-    em ? tempoDesde(em) : '—');
-  $('#mercado-tabela').replaceChildren(
-    el('p', { class: 'nota' }, `${linhas.length} ${linhas.length === 1 ? 'item' : 'itens'} · preços pela ${config.contas[mercado.conta].nome}, última leitura às ${atualizado}`),
-    el('p', { class: 'nota legenda' }, `Sem oferta: o jogo respondeu sem anúncio. Não lido: o jogo ainda não mandou o preço. Desatualizado: sem leitura há mais de ${Math.round(limite / 60_000)} min (2 × o intervalo).`),
-    el('table', {},
-      el('thead', {}, el('tr', {},
-        el('th', {}, 'Item'), el('th', {}, 'Menor em Coins'), el('th', {}, 'Menor em Gemas'),
-        el('th', { title: 'Preço médio vendido em Gemas nos últimos 7 dias (unidades vendidas)' }, 'Média 7d em Gemas'),
-        el('th', { title: 'Menor anúncio em Gemas comparado à média de 7 dias' }, '% da média'),
-        el('th', { title: 'Comprar em Coins e revender em Gemas (menor = melhor)' }, 'Coins por Gema'),
-        el('th', { title: 'Comprar em Gemas e revender em Coins (maior = melhor)' }, 'Coins por Gema vendida'),
-        el('th', { title: 'Quando o preço foi lido pela última vez' }, 'Lido'))),
-      el('tbody', {}, ...linhas.map((l, n) => el('tr', {
-        class: [n < 5 && l.mediaGema && l.gema && l.gema / l.mediaGema <= 0.85 ? 'destaque' : '', l.em == null ? 'nao-lido' : ''].filter(Boolean).join(' ')
-      },
-        el('td', { class: 'item' }, l.icone ? el('img', { src: l.icone, alt: '' }) : null, l.nome,
-          el('small', {}, [NOME_CAT[l.cat] && !filtro ? ` · ${NOME_CAT[l.cat]}` : '', l.qtd ? ` · ${num(l.qtd)} à venda` : ''].join(''))),
-        celulaPreco(l.eG, l.gold, l.goldUlt),
-        celulaPreco(l.eO, l.gema, l.gemaUlt),
-        el('td', {}, l.mediaGema ? `${num(l.mediaGema)} (${num(l.vendasGema)} un.)` : '—'),
-        el('td', { class: l.mediaGema && l.gema && l.gema / l.mediaGema <= 0.7 ? 'barato' : '' }, l.mediaGema && l.gema ? `${Math.round((l.gema / l.mediaGema) * 100)}%` : '—'),
-        el('td', { class: 'calc' }, num(l.coinsPorGema)),
-        el('td', { class: 'calc' }, num(l.coinsPorGemaVendida)),
-        celulaLido(l.em))))));
-}
 
-// ------------------------------------------------------------------ Sniper
-
-function salvarConta(i, parcial) {
-  const lista = config.sniper.contas.map((c, j) => (j === i ? { ...c, ...parcial } : c));
-  return salvar({ sniper: { ...config.sniper, contas: lista } });
-}
-
-function enviarSniper() {
-  const sn = config.sniper;
-  contas.forEach((c, i) => {
-    const meu = sn.contas[i];
-    c.el.classList.toggle('sniper', meu.ativo);
-    c.tagSniper.textContent = meu.ativo ? 'SNIPER ON' : '';
-    if (!meu.ativo) for (const [id, r] of reivindicados) if (r.conta === i) reivindicados.delete(id);
-    if (!c.pronta) return;
-    const rd = config.radar || {};
-    c.webview.send('central', {
-      tipo: 'radar',
-      ativo: Boolean(rd.ativo) && Number(rd.conta) === i,
-      desconto: rd.desconto, moedaMedia: rd.moedaMedia, minVendas: rd.minVendas
-    });
-    c.webview.send('central', {
-      tipo: 'sniper',
-      ativo: meu.ativo,
-      regras: meu.regras,
-      margemMs: sn.margemMs,
-      varreduraSeg: sn.varreduraSeg
-    });
-  });
-  const ligados = sn.contas.filter((c) => c.ativo).length;
-  const selo = $('#selo-sniper');
-  selo.textContent = ligados ? String(ligados) : 'off';
-  selo.classList.toggle('on', ligados > 0);
-}
-
-// ------------------------------------------------------------------ Captura: lançar bolas
-
-// Bolas, poções e regras do sniper/captura: o mesmo código que o painel do celular usa (regras.js).
-const { NOMES_BOLA, POCOES_LOJA } = window.Regras;
-const REPOSICAO_PADRAO = () => ({
-  bola: { ativo: false, id: 1, abaixoDe: 50, qtd: 1000, limite: 0 },
-  pocao: { ativo: false, id: 200, abaixoDe: 50, qtd: 1000, limite: 0 }
-});
-
-function enviarCaptura(i) {
-  const cfg = config.captura.contas[i];
-  const c = contas[i];
-  if (c && c.pronta) c.webview.send('central', { tipo: 'captura', ativo: cfg.ativo, modo: cfg.modo, ballId: cfg.ballId, reposicao: cfg.reposicao || REPOSICAO_PADRAO() });
-}
-
-async function mudarCaptura(i, parcial) {
-  config.captura.contas[i] = { ...config.captura.contas[i], ...parcial };
-  if ('ativo' in parcial && config.captura.contas[i].modo === 'topCatch') {
-    config.topCatch = config.topCatch || { contas: [0, 1, 2, 3].map(() => PADRAO_TOP_CATCH()) };
-    config.topCatch.contas[i] = config.topCatch.contas[i] || PADRAO_TOP_CATCH();
-    config.topCatch.contas[i].ativo = Boolean(parcial.ativo);
-    if (parcial.ativo) {
-      config.topCatch.contas[i].huntInicioEm = Date.now();
-      config.topCatch.contas[i].huntsPularTemp = [];
-      setTimeout(() => executarCicloTopCatch(i), 150);
+    // Opções do radar (aba Mercado e celular): o padrão, o que está salvo, e o que a tela mostra.
+    const RADAR_PADRAO = { ativo: false, conta: 0, desconto: 30, moedaMedia: 'orb', minVendas: 5, auto: true, minutos: 2 };
+    const radarAtual = () => ({ ...RADAR_PADRAO, ...(config.radar || {}) });
+    function desenharRadar() {
+      const rd = radarAtual();
+      $('#mercado-conta').value = String(rd.conta);
+      $('#radar-ativo').checked = rd.ativo;
+      $('#radar-desconto').value = rd.desconto;
+      $('#radar-moeda').value = rd.moedaMedia;
+      $('#radar-vendas').value = rd.minVendas;
+      $('#radar-auto').checked = rd.auto;
+      $('#radar-minutos').value = rd.minutos;
     }
-    await salvar({ topCatch: config.topCatch });
-  }
-  await salvar({ captura: config.captura });
-  enviarCaptura(i);
-  desenharCaptura();
-}
-
-const haQuanto = (ms) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`);
-
-function textoCaptura(cfg, e, cap, i = 0) {
-  const on = Boolean(e.conectado);
-  if (cfg.ativo && !on) return { classe: '', txt: ['Pausado: a conta está desconectada. Volta sozinho quando ela reconectar.'] };
-  if (!on) return { classe: '', txt: ['Conta desconectada'] };
-  if (cfg.ativo && cap.pausa === 'sem_bola') return { classe: 'alerta', txt: [`Pausado: acabou a ${NOMES_BOLA[cfg.ballId] || 'bola escolhida'}. Escolha outra bola ou compre mais.`] };
-  if (cfg.ativo) {
-    if (cfg.modo === 'topCatch') {
-      const tc = config.topCatch?.contas?.[i] || {};
-      const totalSem = Object.keys(tc.capturados || {}).length;
-      const huntAtual = e.hunt || e.huntSlug || '';
+    // Salva as opções do radar e aplica na hora. Vale para a aba Mercado e para o celular (mesmo caminho).
+    async function salvarRadar(parcial) {
+      await salvar({ radar: { ...radarAtual(), ...parcial } });
+      desenharRadar();
+      enviarSniper();
+      if (config.radar.ativo) atualizarPrecos(false);
+      celularSujo.mercado = true;
+    }
+    function lerRadarDaTela() {
       return {
-        classe: 'lancando',
-        txt: ['🏆 Farm Top Catch ativo · ', el('b', {}, `${totalSem} espécies`), ` capturadas nesta semana${huntAtual ? ` · caçando em ${huntAtual}` : ''}`]
+        ativo: $('#radar-ativo').checked,
+        conta: Number($('#mercado-conta').value),
+        desconto: Math.min(95, Math.max(1, Number($('#radar-desconto').value) || 30)),
+        moedaMedia: $('#radar-moeda').value,
+        minVendas: Math.max(0, Number($('#radar-vendas').value) || 0),
+        auto: $('#radar-auto').checked,
+        minutos: Math.min(60, Math.max(1, Number($('#radar-minutos').value) || 2))
       };
     }
-    if (!cap.lancadas) return { classe: 'lancando', txt: ['Ligado · esperando um pokémon cair'] };
-    const partes = ['Lançando · ', el('b', {}, fmt(cap.lancadas)), ' bolas nesta sessão · ', el('b', {}, fmt(cap.capturas)), cap.capturas === 1 ? ' captura' : ' capturas'];
-    if (cap.chance != null) partes.push(` · chance ${(cap.chance * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`);
-    if (cap.ultimaEm) partes.push(` · última há ${haQuanto(Date.now() - cap.ultimaEm)}`);
-    if (cap.perdidos) partes.push(' · ', el('b', { class: 'perdidos' }, fmt(cap.perdidos)), ' sem bola');
-    return { classe: 'lancando', txt: partes };
-  }
-  if (cfg.modo === 'topCatch') {
-    const totalSem = Object.keys(config.topCatch?.contas?.[i]?.capturados || {}).length;
-    return { classe: '', txt: ['Desligado · ', el('b', {}, `${totalSem} espécies`), ' no placar semanal do Top Catch'] };
-  }
-  if (cap.ultimaCaptura && cap.ultimaCaptura.nome) {
-    return {
-      classe: '', txt: ['Desligado · na última vez capturou ', el('b', {}, cap.ultimaCaptura.nome + (cap.ultimaCaptura.shiny ? ' ✨' : '')),
-        ` com ${fmt(cap.ultimaCaptura.bolas)} ${cap.ultimaCaptura.bolas === 1 ? 'bola' : 'bolas'}`]
-    };
-  }
-  return { classe: '', txt: ['Desligado'] };
-}
 
-function desenharCaptura() {
-  const grade = $('#captura-grade');
-  if (!grade || !config.captura) return;
-  const ligadas = config.captura.contas.filter((c) => c.ativo).length;
-  $('#selo-captura').textContent = String(ligadas);
-  $('#selo-captura').hidden = !ligadas;
-  if (!$('#vista-captura').classList.contains('ativa')) return; // só desenha com a aba aberta
-  // Não redesenha enquanto você digita num campo numérico da reposição (o redesenho tiraria o foco).
-  const foco = document.activeElement;
-  if (foco && grade.contains(foco) && foco.classList.contains('rep-num')) return;
+    function montarMercado() {
+      const sel = $('#mercado-conta');
+      sel.replaceChildren(...config.contas.map((c, i) => el('option', { value: String(i) }, c.nome)));
+      desenharRadar();
+      for (const id of ['#radar-ativo', '#radar-desconto', '#radar-moeda', '#radar-vendas', '#radar-auto', '#radar-minutos', '#mercado-conta']) {
+        $(id).addEventListener('change', () => salvarRadar(lerRadarDaTela()));
+      }
+      $('#mercado-atualizar').addEventListener('click', () => atualizarPrecos(true));
+      // Os "há N min" e o "desatualizado" envelhecem sozinhos: redesenha a tabela a cada 30 s, só com a aba aberta.
+      setInterval(() => {
+        if (vistaAtiva('mercado')) { if (mercado.em) desenharMercado(); desenharHistoricoGlobal(); }
+      }, 30_000);
+      // Atualização automática: a tabela e o radar usam a mesma leitura de preços.
+      setInterval(() => {
+        const r = config.radar || {};
+        if (!(r.auto || r.ativo)) return;
+        if (Date.now() - (mercado.ultimaVez || 0) >= (Number(r.minutos) || 2) * 60_000) atualizarPrecos(false);
+      }, 15_000);
+      $('#mercado-ambas').addEventListener('change', desenharMercado);
+      // "Limpar" só esconde os sorteios da lista; o histórico de compras continua salvo.
+      $('#limpar-sorteios').addEventListener('click', async () => { await salvar({ sorteiosOcultosAte: Date.now() }); desenharSorteios(); });
+      $('#hist-mais').addEventListener('click', () => { filtroHistorico.visiveis += PAGINA_HISTORICO; desenharHistoricoCompras(); });
+      $('#limpar-sugestoes').addEventListener('click', () => { [...sugestoesPendentes].forEach((s) => resolverSugestao(s, false)); });
+    }
 
-  grade.replaceChildren(...contas.map((c, i) => {
-    const cfg = config.captura.contas[i];
-    const tc = config.topCatch?.contas?.[i] || PADRAO_TOP_CATCH();
-    const e = c.estado || {};
-    const t = e.tel || {};
-    const cap = e.captura || {};
-    const on = Boolean(e.conectado);
-    const nome = config.contas[i].nome;
-    const bolas = cap.bolas || {};
-    // As bolas que a conta tem (e a escolhida, mesmo zerada, para você ver que acabou).
-    const ids = Object.keys(NOMES_BOLA).map(Number).filter((id) => (bolas[id] || 0) > 0 || id === cfg.ballId || id === cfg.reposicao?.bola?.id);
-    const status = textoCaptura(cfg, e, cap, i);
-    const d = hunts.dados[i];
+    async function receberPrecos(i, dados) {
+      if (dados.erro) return $('#mercado-tabela').replaceChildren(el('p', { class: 'vazio' }, dados.erro));
+      // Cada item guarda a sua última leitura (campos, valores e hora). Item que some de uma resposta
+      // mantém a leitura antiga e vira "desatualizado" depois do limite, em vez de sumir da tabela.
+      const emItens = dados.emItens || {};
+      for (const [id, r] of Object.entries(dados.resumo || {})) {
+        if (r && typeof r === 'object') mercado.lidos.set(Number(id), leituraDe(r, emItens[id] || dados.em, (dados.categoria || {})[id]));
+      }
+      mercado.medias = dados.medias || {};
+      mercado.em = dados.em;
+      mercado.conta = i;
+      celularSujo.mercado = true;
+      const r = config.radar || {};
+      $('#radar-status').textContent = `Preços lidos às ${new Date(dados.em).toLocaleTimeString('pt-BR')}` +
+        (r.ativo ? ` · radar procurando ${r.desconto}% abaixo da média` : '') +
+        (r.auto || r.ativo ? ` · próxima leitura em ${r.minutos || 2} min` : '');
+      await carregarCatalogo();
+      desenharMercado();
+    }
 
+    const primeiroNum = (...v) => v.map(Number).find((n) => isFinite(n) && n > 0) ?? null;
+    // Número válido (zero conta) ou nulo.
+    const numeroOuNulo = (...v) => v.find((x) => typeof x === 'number' && isFinite(x) && x >= 0) ?? null;
 
-    return el('div', { class: 'cap' + (on ? '' : ' off') + (cfg.modo === 'topCatch' ? ' modo-top-catch' : '') },
-      el('div', { class: 'cap-topo' },
-        el('div', { class: 'avatar' }, (t.nick || nome).charAt(0).toUpperCase()),
-        el('b', {}, t.nick || nome),
-        el('span', { class: 'status ' + (on ? 'on' : 'off') }, on ? 'Online' : 'Offline'),
-        el('span', { class: 'selo-nv' }, nome),
-        el('label', { class: 'direita' }, cfg.ativo ? 'Ligado' : 'Desligado',
-          el('button', {
-            class: 'chave' + (cfg.ativo ? ' on' : ''), role: 'switch', 'aria-checked': String(cfg.ativo), title: cfg.ativo ? 'Desligar nesta conta' : 'Ligar nesta conta',
-            onclick: () => mudarCaptura(i, { ativo: !cfg.ativo })
-          }))),
-      cap.vip ? el('div', { class: 'aviso-vip' }, el('b', {}, 'Esta conta tem VIP. '),
-        'Use o "Lançar até Capturar" do próprio jogo: ele roda no servidor, até com o app fechado.') : null,
-      el('div', {},
-        el('div', { class: 'rotulo' }, 'Modo'),
-        el('div', { class: 'modos' },
-          el('button', { class: cfg.modo === 'capturar' ? 'on' : '', title: 'Desliga sozinho na primeira captura', onclick: () => mudarCaptura(i, { modo: 'capturar' }) }, 'Jogar até capturar'),
-          el('button', { class: cfg.modo === 'sempre' ? 'on' : '', title: 'Continua lançando até você desligar', onclick: () => mudarCaptura(i, { modo: 'sempre' }) }, 'Jogar pra sempre'),
-          el('button', { class: 'btn-modo-tc' + (cfg.modo === 'topCatch' ? ' on' : ''), title: 'Farm automático do Top Catch: caça 1 de cada espécie rota por rota até completar os mapas', onclick: () => alternarModoTopCatch(i) }, '🏆 Farm Top Catch'))),
-      cfg.modo === 'topCatch' ? renderizarCardTopCatch(i, cfg, tc, on, d) : null,
-      el('div', {},
-        el('div', { class: 'rotulo' }, 'Bola'),
-        el('div', { class: 'bolas' }, ...(ids.length ? ids : [1]).map((id) => {
-          const q = bolas[id] || 0;
-          return el('button', {
-            class: 'bola' + (id === cfg.ballId ? ' on' : '') + (q ? '' : ' vazia'), title: `${NOMES_BOLA[id]}: você tem ${fmt(q)}`,
-            onclick: () => {
-              const parcial = { ballId: id };
-              if (cfg.reposicao && cfg.reposicao.bola) {
-                parcial.reposicao = { ...cfg.reposicao, bola: { ...cfg.reposicao.bola, id } };
-              }
-              if (config.topCatch?.contas?.[i]) {
-                config.topCatch.contas[i].ballId = id;
-              }
-              mudarCaptura(i, parcial);
-            }
+    // Leitura de um item no resumo do jogo: quando chegou, se o jogo mandou cada campo de preço (mesmo
+    // que nulo) e o menor valor. "anuncios" zero quer dizer que não há anúncio nenhum.
+    function leituraDe(r, em, cat) {
+      const campos = { gold: ['minGold', 'gold', 'menorGold'], orb: ['minOrb', 'orb', 'minGema', 'menorOrb'] };
+      const campo = {};
+      const valor = {};
+      for (const [moeda, nomes] of Object.entries(campos)) {
+        campo[moeda] = nomes.some((n) => n in r);
+        valor[moeda] = numeroOuNulo(...nomes.map((n) => r[n]));
+      }
+      return {
+        em, cat: cat || '', nome: r.nome || r.name || '', anuncios: numeroOuNulo(r.anuncios), campo, valor,
+        qtd: primeiroNum(r.qtd, r.quantidade, r.total, r.ofertas, r.anuncios)
+      };
+    }
+    const SEM_LEITURA = { em: null, campo: {}, anuncios: null, valor: {} };
+
+    // Estado do preço de um item numa moeda. A ordem importa: desatualizado vence os outros.
+    //   disp           preço lido
+    //   sem_oferta     o jogo respondeu, mas sem anúncio (anuncios 0 ou campo de preço nulo)
+    //   nao_lido       o item nunca apareceu, ou o jogo não mandou o campo dessa moeda
+    //   desatualizado  a última leitura é mais antiga que o limite
+    function estadoDoPreco(l, moeda, agora, limiteMs) {
+      if (!l || l.em == null) return 'nao_lido';
+      if (agora - l.em > limiteMs) return 'desatualizado';
+      if (!l.campo[moeda]) return 'nao_lido';
+      if (l.anuncios === 0 || l.valor[moeda] == null) return 'sem_oferta';
+      return 'disp';
+    }
+    const ROTULO_ESTADO = { sem_oferta: 'sem oferta', nao_lido: 'não lido' };
+    // Desatualizado: sem leitura há mais de 2 × o intervalo configurado no radar (padrão 2 min).
+    const limiteDesatualizado = () => (Number((config.radar || {}).minutos) || 2) * 2 * 60_000;
+
+    function tempoDesde(em) {
+      const min = Math.floor((Date.now() - em) / 60_000);
+      if (min < 1) return 'agora';
+      if (min < 60) return `há ${min} min`;
+      return `há ${Math.floor(min / 60)} h`;
+    }
+
+    // Categoria de um item do catálogo pelo nome (usada só para os itens ainda não lidos).
+    function categoriaDoItem(nome) {
+      const n = String(nome || '').toLowerCase();
+      if (/fragment|fragmento/.test(n)) return 'fragment';
+      if (/token/.test(n)) return 'boss';
+      if (/ticket/.test(n)) return 'ticket';
+      if (/casa|house/.test(n)) return 'casa';
+      if (/bicicleta|bike/.test(n)) return 'bicicleta';
+      if (/caixa|box/.test(n)) return 'box';
+      return '';
+    }
+    // Itens das categorias raras que o catálogo do jogo conhece: aparecem como "não lido" até entrarem numa leitura.
+    function candidatosNaoLidos() {
+      return (catalogo.lista || [])
+        .filter((it) => ['pecas', 'fragmentos', 'tickets'].includes(it.grupo))
+        .map((it) => ({ id: it.id, nome: it.name, icone: it.icone, cat: categoriaDoItem(it.name) }))
+        .filter((c) => c.cat);
+    }
+
+    function desenharCategoriasMercado() {
+      const contagem = {};
+      for (const l of mercado.lidos.values()) if (l.cat) contagem[l.cat] = (contagem[l.cat] || 0) + 1;
+      $('#mercado-cats').replaceChildren(...CATEGORIAS_MERCADO.map(([id, nome]) =>
+        el('button', { class: 'cat' + (mercado.filtro === id ? ' on' : ''), onclick: () => { mercado.filtro = id; desenharMercado(); } },
+          nome, id && mercado.em ? el('small', {}, ` ${contagem[id] || 0}`) : null)));
+    }
+
+    // Uma linha da tabela: o estado e o valor de cada moeda, e as contas que dependem dos dois preços.
+    function linhaDoMercado(base, l, agora, limite) {
+      const eG = estadoDoPreco(l, 'gold', agora, limite);
+      const eO = estadoDoPreco(l, 'orb', agora, limite);
+      const gold = eG === 'disp' ? l.valor.gold : null;
+      const gema = eO === 'disp' ? l.valor.orb : null;
+      const ambos = gold != null && gema != null && gema > 0;
+      return {
+        ...base, eG, eO, gold, gema, ambos,
+        goldUlt: l.valor.gold ?? null, gemaUlt: l.valor.orb ?? null, em: l.em,
+        // Comprar em Coins e revender em Gemas: Coins gastas por Gema líquida recebida.
+        coinsPorGema: ambos ? gold / (gema * (1 - COMISSAO)) : null,
+        // Comprar em Gemas e revender em Coins: Coins líquidas recebidas por Gema gasta.
+        coinsPorGemaVendida: ambos ? (gold * (1 - COMISSAO)) / gema : null
+      };
+    }
+
+    // As linhas do mercado (lidas e as raras ainda não lidas), na ordem da tabela. Usada pela aba e pelo celular.
+    function linhasDoMercado(filtro, soAmbas) {
+      const agora = Date.now();
+      const limite = limiteDesatualizado();
+      const linhas = [];
+      // Itens lidos (que podem já estar desatualizados) e os das categorias raras ainda não lidos.
+      const pendentes = new Map(candidatosNaoLidos().map((c) => [c.id, c]));
+      for (const id of new Set([...mercado.lidos.keys(), ...pendentes.keys()])) {
+        const l = mercado.lidos.get(id);
+        const cand = pendentes.get(id);
+        const cat = l ? l.cat : cand.cat;
+        if (filtro && cat !== filtro) continue;
+        const it = catalogo.lista.find((x) => x.id === id)
+          || [...catalogo.nossos, ...catalogo.base].filter((x) => x && x.id === id).map((x) => ({ name: x.name, icone: iconeDoItem(x.icon) }))[0];
+        const md = ((mercado.medias || {})[id] || {}).orb || {};
+        const row = linhaDoMercado({
+          id, cat, nome: (it && it.name) || (l && l.nome) || (cand && cand.nome) || `Item #${id}`, icone: it && it.icone,
+          qtd: l ? l.qtd : null, mediaGema: md.media || null, vendasGema: md.unidades || 0
+        }, l || SEM_LEITURA, agora, limite);
+        if (soAmbas && !row.ambos) continue;
+        linhas.push(row);
+      }
+      // Os mais baratos em relação à média primeiro; sem média, pelo Coins por Gema. Sem preço vai para o fim.
+      const pct = (l) => (l.mediaGema && l.gema ? l.gema / l.mediaGema : Infinity);
+      linhas.sort((a, b) => pct(a) - pct(b) || (a.coinsPorGema ?? Infinity) - (b.coinsPorGema ?? Infinity));
+      return linhas;
+    }
+
+    function desenharMercado() {
+      desenharCategoriasMercado();
+      if (!mercado.em) return;
+      const soAmbas = $('#mercado-ambas').checked;
+      const filtro = mercado.filtro;
+      const NOME_CAT = Object.fromEntries(CATEGORIAS_MERCADO);
+      const limite = limiteDesatualizado();
+      const linhas = linhasDoMercado(filtro, soAmbas);
+      if (!linhas.length) {
+        return $('#mercado-tabela').replaceChildren(el('p', { class: 'vazio' },
+          soAmbas ? 'Nenhum item desta categoria à venda nas duas moedas agora. Desmarque "Só itens à venda nas duas moedas" para ver todos.' : 'Nenhum anúncio nesta categoria agora.'));
+      }
+
+      const num = (n, casas = 0) => (n == null ? '—' : n.toLocaleString('pt-BR', { maximumFractionDigits: casas }));
+      const atualizado = new Date(mercado.em).toLocaleTimeString('pt-BR');
+      // Preço de uma moeda: o valor, "sem oferta", "não lido" ou o último valor marcado como desatualizado.
+      const celulaPreco = (estado, valor, ultimo) => {
+        if (estado === 'disp') return el('td', {}, num(valor));
+        if (estado === 'desatualizado') {
+          return el('td', { class: 'desatualizado', title: `sem leitura há mais de ${Math.round(limite / 60_000)} min` },
+            ultimo != null ? [num(ultimo), el('small', {}, ' · desatualizado')] : 'desatualizado');
+        }
+        return el('td', { class: 'sem-dado' }, ROTULO_ESTADO[estado]);
+      };
+      const celulaLido = (em) => el('td', { class: 'quando', title: em ? new Date(em).toLocaleString('pt-BR') : 'nunca lido nesta sessão' },
+        em ? tempoDesde(em) : '—');
+      $('#mercado-tabela').replaceChildren(
+        el('p', { class: 'nota' }, `${linhas.length} ${linhas.length === 1 ? 'item' : 'itens'} · preços pela ${config.contas[mercado.conta].nome}, última leitura às ${atualizado}`),
+        el('p', { class: 'nota legenda' }, `Sem oferta: o jogo respondeu sem anúncio. Não lido: o jogo ainda não mandou o preço. Desatualizado: sem leitura há mais de ${Math.round(limite / 60_000)} min (2 × o intervalo).`),
+        el('table', {},
+          el('thead', {}, el('tr', {},
+            el('th', {}, 'Item'), el('th', {}, 'Menor em Coins'), el('th', {}, 'Menor em Gemas'),
+            el('th', { title: 'Preço médio vendido em Gemas nos últimos 7 dias (unidades vendidas)' }, 'Média 7d em Gemas'),
+            el('th', { title: 'Menor anúncio em Gemas comparado à média de 7 dias' }, '% da média'),
+            el('th', { title: 'Comprar em Coins e revender em Gemas (menor = melhor)' }, 'Coins por Gema'),
+            el('th', { title: 'Comprar em Gemas e revender em Coins (maior = melhor)' }, 'Coins por Gema vendida'),
+            el('th', { title: 'Quando o preço foi lido pela última vez' }, 'Lido'))),
+          el('tbody', {}, ...linhas.map((l, n) => el('tr', {
+            class: [n < 5 && l.mediaGema && l.gema && l.gema / l.mediaGema <= 0.85 ? 'destaque' : '', l.em == null ? 'nao-lido' : ''].filter(Boolean).join(' ')
           },
-            el('img', { src: ICONE_BOLA[id], alt: '' }), NOMES_BOLA[id], el('small', {}, on ? fmt(q) : '—'));
-        }))),
-      linhasReposicao(i, cfg, cap, on),
-      el('div', { class: 'cap-rodape ' + status.classe }, el('span', { class: 'ponto' }), ...status.txt));
-  }));
-}
-
-// Reposição automática: uma linha para a bola e outra para a poção, com o que comprar, quando e quanto.
-function linhasReposicao(i, cfg, cap, on) {
-  const rep = cfg.reposicao || REPOSICAO_PADRAO();
-  const st = cap.reposicao || {};
-  const mudar = (tipo, parcial) => {
-    const novaRep = { ...rep, [tipo]: { ...rep[tipo], ...parcial } };
-    const dados = { reposicao: novaRep };
-    // Se mudou a bola da reposição, alinha a bola de captura para lançar a bola que está comprando
-    if (tipo === 'bola' && parcial.id != null) {
-      dados.ballId = Number(parcial.id);
-      if (config.topCatch?.contas?.[i]) config.topCatch.contas[i].ballId = Number(parcial.id);
+            el('td', { class: 'item' }, l.icone ? el('img', { src: l.icone, alt: '' }) : null, l.nome,
+              el('small', {}, [NOME_CAT[l.cat] && !filtro ? ` · ${NOME_CAT[l.cat]}` : '', l.qtd ? ` · ${num(l.qtd)} à venda` : ''].join(''))),
+            celulaPreco(l.eG, l.gold, l.goldUlt),
+            celulaPreco(l.eO, l.gema, l.gemaUlt),
+            el('td', {}, l.mediaGema ? `${num(l.mediaGema)} (${num(l.vendasGema)} un.)` : '—'),
+            el('td', { class: l.mediaGema && l.gema && l.gema / l.mediaGema <= 0.7 ? 'barato' : '' }, l.mediaGema && l.gema ? `${Math.round((l.gema / l.mediaGema) * 100)}%` : '—'),
+            el('td', { class: 'calc' }, num(l.coinsPorGema)),
+            el('td', { class: 'calc' }, num(l.coinsPorGemaVendida)),
+            celulaLido(l.em))))));
     }
-    mudarCaptura(i, dados);
-  };
-  const numero = (tipo, campo, min, titulo) => el('input', {
-    type: 'number', min: String(min), value: String(rep[tipo][campo]), title: titulo, class: 'rep-num',
-    onchange: (ev) => mudar(tipo, { [campo]: Math.max(min, Number(ev.target.value) || 0) })
-  });
-  const lojaBolas = (cap.lojaBolas && cap.lojaBolas.length) ? cap.lojaBolas : Object.entries(NOMES_BOLA).map(([id, nome]) => ({ id: Number(id), nome, preco: null }));
-  const opcoes = {
-    bola: lojaBolas.map((b) => [b.id, b.nome, b.preco]),
-    pocao: POCOES_LOJA
-  };
-  const estoque = { bola: cap.bolas || {}, pocao: cap.pocoes || {} };
-  const linha = (tipo, rotulo) => {
-    const r = rep[tipo];
-    const s = st[tipo] || {};
-    const tem = estoque[tipo][r.id];
-    const prod = opcoes[tipo].find(([id]) => id === Number(r.id));
-    const custo = prod && prod[2] ? prod[2] * r.qtd : null;
-    let info = '';
-    if (s.aviso) info = s.aviso;
-    else if (s.pendente) info = 'Comprando…';
-    else if (s.ultima) info = `Comprou ${fmt(s.ultima.qtd)} às ${new Date(s.ultima.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · ${fmt(s.compras || 0)} ${s.compras === 1 ? 'compra' : 'compras'} nesta sessão`;
-    else if (r.ativo) info = `Compra quando ficar abaixo de ${fmt(r.abaixoDe)}${custo ? ` · ${fmt(custo)} Coins por compra` : ''}`;
-    return el('div', { class: 'rep-linha' + (r.ativo ? ' on' : '') },
-      el('button', { class: 'chave mini' + (r.ativo ? ' on' : ''), role: 'switch', 'aria-checked': String(r.ativo), title: r.ativo ? 'Desligar' : 'Ligar', onclick: () => mudar(tipo, { ativo: !r.ativo }) }),
-      el('b', {}, rotulo),
-      el('select', { class: 'rep-item', title: 'O que comprar', onchange: (ev) => mudar(tipo, { id: Number(ev.target.value) }) },
-        ...opcoes[tipo].map(([id, nome, preco]) => el('option', { value: String(id), selected: id === Number(r.id) },
-          `${nome}${preco ? ` · ${fmt(preco)} Coins` : ''}`))),
-      el('span', { class: 'rep-tem' }, on && tem != null ? `tem ${fmt(tem)}` : ''),
-      el('label', {}, 'abaixo de', numero(tipo, 'abaixoDe', 1, 'Compra quando o estoque ficar abaixo deste número')),
-      el('label', {}, 'comprar', numero(tipo, 'qtd', 1, 'Quantidade de cada compra')),
-      el('label', {}, 'máx.', numero(tipo, 'limite', 0, 'Quantas compras nesta sessão (0 = sempre que precisar)'), el('small', {}, 'vezes')),
-      info ? el('small', { class: 'rep-info' + (s.aviso ? ' aviso' : '') }, info) : null);
-  };
-  return el('div', { class: 'reposicao' },
-    el('div', { class: 'rotulo' }, 'Reposição automática na loja do jogo'),
-    linha('bola', 'Bola'),
-    linha('pocao', 'Poção'));
-}
 
-// ==================================================================
-// TOP CATCH (FARM SEMANAL DE ESPÉCIES ÚNICAS COM BOLA)
-// ==================================================================
+    // ------------------------------------------------------------------ Sniper
 
-const REGIOES_PADRAO_TOP_CATCH = ['kanto', 'outland', 'johto', 'hoenn', 'sinnoh', 'unova', 'kalos', 'alola', 'galar', 'paldea'];
+    function salvarConta(i, parcial) {
+      const lista = config.sniper.contas.map((c, j) => (j === i ? { ...c, ...parcial } : c));
+      return salvar({ sniper: { ...config.sniper, contas: lista } });
+    }
 
-const PADRAO_TOP_CATCH = () => ({
-  ativo: false,
-  semanaId: '',
-  capturados: {}, // { [pokeId]: { pokeId, nome, em, huntSlug, shiny, manual } }
-  regioes: [...REGIOES_PADRAO_TOP_CATCH],
-  tempoMaximoHuntMin: 10,
-  avancarAoCapturar: 'huntCompleta', // 'huntCompleta' ou 'cadaCaptura'
-  huntInicioEm: null,
-  huntsPularTemp: [],
-  historicoSemanas: []
-});
-
-function obterSemanaBRT(timestamp = Date.now()) {
-  const msOffset = -3 * 3600 * 1000;
-  const brtDate = new Date(timestamp + msOffset);
-  const day = brtDate.getUTCDay(); // 0 = Domingo, 1 = Segunda, ... 6 = Sábado
-  const ano = brtDate.getUTCFullYear();
-  const mes = brtDate.getUTCMonth();
-  const dia = brtDate.getUTCDate();
-
-  // Domingo 00:00:00 BRT
-  const domingoUTC = Date.UTC(ano, mes, dia - day, 3, 0, 0);
-  const sabadoFimUTC = domingoUTC + (7 * 86400 * 1000) - 1;
-  const dStr = new Date(domingoUTC).toISOString().slice(0, 10);
-  return {
-    semanaId: `semana_${dStr}`,
-    rotulo: `Semana de ${dStr.split('-').reverse().join('/')}`,
-    inicioMs: domingoUTC,
-    fimMs: sabadoFimUTC,
-    diasRestantes: Math.max(0, Math.ceil((sabadoFimUTC - timestamp) / 86400000))
-  };
-}
-
-function verificarSemanaTopCatch(i) {
-  if (!config.topCatch || !config.topCatch.contas) return;
-  const tc = config.topCatch.contas[i];
-  if (!tc) return;
-  const semana = obterSemanaBRT();
-  if (tc.semanaId && tc.semanaId !== semana.semanaId) {
-    // Nova semana começou: arquiva anterior se tinha capturas
-    const anteriores = Object.keys(tc.capturados || {}).length;
-    if (anteriores > 0) {
-      tc.historicoSemanas = tc.historicoSemanas || [];
-      tc.historicoSemanas.unshift({
-        semanaId: tc.semanaId,
-        total: anteriores,
-        capturados: tc.capturados,
-        em: Date.now()
+    function enviarSniper() {
+      const sn = config.sniper;
+      contas.forEach((c, i) => {
+        const meu = sn.contas[i];
+        c.el.classList.toggle('sniper', meu.ativo);
+        c.tagSniper.textContent = meu.ativo ? 'SNIPER ON' : '';
+        if (!meu.ativo) for (const [id, r] of reivindicados) if (r.conta === i) reivindicados.delete(id);
+        if (!c.pronta) return;
+        const rd = config.radar || {};
+        c.webview.send('central', {
+          tipo: 'radar',
+          ativo: Boolean(rd.ativo) && Number(rd.conta) === i,
+          desconto: rd.desconto, moedaMedia: rd.moedaMedia, minVendas: rd.minVendas
+        });
+        c.webview.send('central', {
+          tipo: 'sniper',
+          ativo: meu.ativo,
+          regras: meu.regras,
+          margemMs: sn.margemMs,
+          varreduraSeg: sn.varreduraSeg
+        });
       });
-      if (tc.historicoSemanas.length > 8) tc.historicoSemanas = tc.historicoSemanas.slice(0, 8);
-      adicionarLog(i, {
-        nivel: 'info',
-        msg: `🔄 [Top Catch] Virada de semana BRT! A semana anterior fechou com ${anteriores} espécies. O placar zerou conforme as regras do jogo.`
-      });
+      const ligados = sn.contas.filter((c) => c.ativo).length;
+      const selo = $('#selo-sniper');
+      selo.textContent = ligados ? String(ligados) : 'off';
+      selo.classList.toggle('on', ligados > 0);
     }
-    tc.capturados = {};
-    tc.huntsPularTemp = [];
-    tc.huntInicioEm = Date.now();
-  }
-  tc.semanaId = semana.semanaId;
-}
 
-function garantirCapturaTopCatch(i, tc) {
-  const c = contas[i];
-  if (!c || !c.pronta || !c.estado || !c.estado.conectado) return;
-  const capCfg = config.captura?.contas?.[i] || {};
-  // Prioridade: bola da Captura (capCfg.ballId), ou a da reposição ativa, ou tc.ballId, ou 1 (Poké Ball)
-  const ballId = Number(capCfg.ballId || (capCfg.reposicao?.bola?.ativo ? capCfg.reposicao.bola.id : null) || tc?.ballId || 1);
-  const reposicao = capCfg.reposicao || REPOSICAO_PADRAO();
+    // ------------------------------------------------------------------ Captura: lançar bolas
 
-  c.webview.send('central', {
-    tipo: 'captura',
-    ativo: true,
-    modo: 'topCatch',
-    ballId,
-    reposicao
-  });
-}
-
-function desligarCapturaTopCatch(i) {
-  const c = contas[i];
-  if (!c || !c.pronta || !c.estado || !c.estado.conectado) return;
-  const capCfg = config.captura?.contas?.[i] || {};
-  c.webview.send('central', {
-    tipo: 'captura',
-    ativo: false,
-    modo: capCfg.modo || 'capturar',
-    ballId: capCfg.ballId || 1,
-    reposicao: capCfg.reposicao || REPOSICAO_PADRAO()
-  });
-}
-
-async function alternarModoTopCatch(i) {
-  const cap = config.captura.contas[i];
-  const eraTc = cap.modo === 'topCatch';
-  const novoModo = eraTc ? 'capturar' : 'topCatch';
-  config.topCatch = config.topCatch || { contas: [0, 1, 2, 3].map(() => PADRAO_TOP_CATCH()) };
-  config.topCatch.contas[i] = config.topCatch.contas[i] || PADRAO_TOP_CATCH();
-  config.topCatch.contas[i].ativo = cap.ativo && novoModo === 'topCatch';
-  if (novoModo === 'topCatch') {
-    verificarSemanaTopCatch(i);
-    pedirHunts(i);
-    if (cap.ativo) {
-      config.topCatch.contas[i].huntInicioEm = Date.now();
-      config.topCatch.contas[i].huntsPularTemp = [];
-      setTimeout(() => executarCicloTopCatch(i), 200);
-    }
-  }
-  await salvar({ topCatch: config.topCatch });
-  await mudarCaptura(i, { modo: novoModo });
-}
-
-function pularHuntTopCatch(i) {
-  const c = contas[i];
-  const tc = config.topCatch?.contas?.[i];
-  if (!tc) return;
-  const slug = c?.estado?.huntSlug || c?.estado?.hunt;
-  if (slug) {
-    tc.huntsPularTemp = tc.huntsPularTemp || [];
-    if (!tc.huntsPularTemp.includes(slug)) tc.huntsPularTemp.push(slug);
-    adicionarLog(i, { nivel: 'aviso', msg: `⏭️ [Top Catch] Hunt ${slug} pulada pelo treinador. Avançando para a próxima...` });
-  }
-  tc.huntInicioEm = Date.now();
-  salvar({ topCatch: config.topCatch });
-  executarCicloTopCatch(i);
-  desenharCaptura();
-}
-
-async function zerarSemanaTopCatch(i) {
-  const tc = config.topCatch?.contas?.[i];
-  if (!tc) return;
-  const ok = confirm(`Deseja realmente zerar o placar da semana do Top Catch para a Conta ${i + 1}?\nIsso apenas zera o registro semanal deste app para você refazer o farm; não altera seus pokémons nem sua Pokédex no jogo.`);
-  if (!ok) return;
-  tc.capturados = {};
-  tc.huntsPularTemp = [];
-  tc.huntInicioEm = Date.now();
-  await salvar({ topCatch: config.topCatch });
-  adicionarLog(i, { nivel: 'aviso', msg: '🗑️ [Top Catch] Placar semanal do Top Catch zerado manualmente.' });
-  desenharCaptura();
-}
-
-function aoCapturarPokemonTopCatch(i, dados) {
-  let tc = config.topCatch?.contas?.[i];
-  if (!tc) return;
-
-  verificarSemanaTopCatch(i);
-  tc = config.topCatch.contas[i];
-
-  let pokeId = Number(dados.pokeId);
-  let nome = dados.nome || '';
-  if (!pokeId && nome && especies.pronto && Array.isArray(especies.lista)) {
-    const achado = especies.lista.find((x) => x.nome.trim().toLowerCase() === nome.trim().toLowerCase());
-    if (achado) pokeId = achado.id;
-  }
-  if (!nome && pokeId && especies.pronto && Array.isArray(especies.lista)) {
-    const achado = especies.lista.find((x) => x.id === pokeId);
-    if (achado) nome = achado.nome;
-  }
-  if (!nome) nome = `Pokémon #${pokeId || '?'}`;
-
-  tc.capturados = tc.capturados || {};
-  const jaTinha = Boolean(pokeId && tc.capturados[pokeId]);
-
-  if (pokeId && !jaTinha) {
-    tc.capturados[pokeId] = {
-      pokeId,
-      nome,
-      em: Date.now(),
-      huntSlug: dados.huntSlug || '',
-      huntNome: dados.huntNome || '',
-      shiny: Boolean(dados.shiny)
-    };
-    salvar({ topCatch: config.topCatch });
-
-    const total = Object.keys(tc.capturados).length;
-    adicionarLog(i, {
-      nivel: 'comprado',
-      msg: `🎯 [Top Catch] ${nome} capturado! (+1 ponto no placar semanal, total: ${total} espécies)`
+    // Bolas, poções e regras do sniper/captura: o mesmo código que o painel do celular usa (regras.js).
+    const { NOMES_BOLA, POCOES_LOJA } = window.Regras;
+    const REPOSICAO_PADRAO = () => ({
+      bola: { ativo: false, id: 1, abaixoDe: 50, qtd: 1000, limite: 0 },
+      pocao: { ativo: false, id: 200, abaixoDe: 50, qtd: 1000, limite: 0 }
     });
 
-    desenharCaptura();
-    if ($('#vista-dashboard')?.classList.contains('ativa')) desenharDashboard();
-    if ($('#vista-hunts')?.classList.contains('ativa')) desenharHunts();
+    function enviarCaptura(i) {
+      const cfg = config.captura.contas[i];
+      const c = contas[i];
+      if (c && c.pronta) c.webview.send('central', { tipo: 'captura', ativo: cfg.ativo, modo: cfg.modo, ballId: cfg.ballId, reposicao: cfg.reposicao || REPOSICAO_PADRAO() });
+    }
 
-    // Se o farm Top Catch está ativo, confere progresso da rota atual
-    const cap = config.captura?.contas?.[i];
-    if (tc.ativo && cap && cap.ativo && cap.modo === 'topCatch') {
-      if (tc.avancarAoCapturar === 'cadaCaptura') {
-        adicionarLog(i, { nivel: 'info', msg: '⏩ [Top Catch] Captura efetuada! Avançando para a próxima hunt...' });
-        executarCicloTopCatch(i);
-      } else {
+    async function mudarCaptura(i, parcial) {
+      config.captura.contas[i] = { ...config.captura.contas[i], ...parcial };
+      if ('ativo' in parcial && config.captura.contas[i].modo === 'topCatch') {
+        config.topCatch = config.topCatch || { contas: [0, 1, 2, 3].map(() => PADRAO_TOP_CATCH()) };
+        config.topCatch.contas[i] = config.topCatch.contas[i] || PADRAO_TOP_CATCH();
+        config.topCatch.contas[i].ativo = Boolean(parcial.ativo);
+        if (parcial.ativo) {
+          config.topCatch.contas[i].huntInicioEm = Date.now();
+          config.topCatch.contas[i].huntsPularTemp = [];
+          setTimeout(() => executarCicloTopCatch(i), 150);
+        }
+        await salvar({ topCatch: config.topCatch });
+      }
+      await salvar({ captura: config.captura });
+      enviarCaptura(i);
+      desenharCaptura();
+    }
+
+    const haQuanto = (ms) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`);
+
+    function textoCaptura(cfg, e, cap, i = 0) {
+      const on = Boolean(e.conectado);
+      if (cfg.ativo && !on) return { classe: '', txt: ['Pausado: a conta está desconectada. Volta sozinho quando ela reconectar.'] };
+      if (!on) return { classe: '', txt: ['Conta desconectada'] };
+      if (cfg.ativo && cap.pausa === 'sem_bola') return { classe: 'alerta', txt: [`Pausado: acabou a ${NOMES_BOLA[cfg.ballId] || 'bola escolhida'}. Escolha outra bola ou compre mais.`] };
+      if (cfg.ativo) {
+        if (cfg.modo === 'topCatch') {
+          const tc = config.topCatch?.contas?.[i] || {};
+          const totalSem = Object.keys(tc.capturados || {}).length;
+          const huntAtual = e.hunt || e.huntSlug || '';
+          return {
+            classe: 'lancando',
+            txt: ['🏆 Farm Top Catch ativo · ', el('b', {}, `${totalSem} espécies`), ` capturadas nesta semana${huntAtual ? ` · caçando em ${huntAtual}` : ''}`]
+          };
+        }
+        if (!cap.lancadas) return { classe: 'lancando', txt: ['Ligado · esperando um pokémon cair'] };
+        const partes = ['Lançando · ', el('b', {}, fmt(cap.lancadas)), ' bolas nesta sessão · ', el('b', {}, fmt(cap.capturas)), cap.capturas === 1 ? ' captura' : ' capturas'];
+        if (cap.chance != null) partes.push(` · chance ${(cap.chance * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`);
+        if (cap.ultimaEm) partes.push(` · última há ${haQuanto(Date.now() - cap.ultimaEm)}`);
+        if (cap.perdidos) partes.push(' · ', el('b', { class: 'perdidos' }, fmt(cap.perdidos)), ' sem bola');
+        return { classe: 'lancando', txt: partes };
+      }
+      if (cfg.modo === 'topCatch') {
+        const totalSem = Object.keys(config.topCatch?.contas?.[i]?.capturados || {}).length;
+        return { classe: '', txt: ['Desligado · ', el('b', {}, `${totalSem} espécies`), ' no placar semanal do Top Catch'] };
+      }
+      if (cap.ultimaCaptura && cap.ultimaCaptura.nome) {
+        return {
+          classe: '', txt: ['Desligado · na última vez capturou ', el('b', {}, cap.ultimaCaptura.nome + (cap.ultimaCaptura.shiny ? ' ✨' : '')),
+            ` com ${fmt(cap.ultimaCaptura.bolas)} ${cap.ultimaCaptura.bolas === 1 ? 'bola' : 'bolas'}`]
+        };
+      }
+      return { classe: '', txt: ['Desligado'] };
+    }
+
+    function desenharCaptura() {
+      const grade = $('#captura-grade');
+      if (!grade || !config.captura) return;
+      const ligadas = config.captura.contas.filter((c) => c.ativo).length;
+      $('#selo-captura').textContent = String(ligadas);
+      $('#selo-captura').hidden = !ligadas;
+      if (!$('#vista-captura').classList.contains('ativa')) return; // só desenha com a aba aberta
+      // Não redesenha enquanto você digita num campo numérico da reposição (o redesenho tiraria o foco).
+      const foco = document.activeElement;
+      if (foco && grade.contains(foco) && foco.classList.contains('rep-num')) return;
+
+      grade.replaceChildren(...contas.map((c, i) => {
+        const cfg = config.captura.contas[i];
+        const tc = config.topCatch?.contas?.[i] || PADRAO_TOP_CATCH();
+        const e = c.estado || {};
+        const t = e.tel || {};
+        const cap = e.captura || {};
+        const on = Boolean(e.conectado);
+        const nome = config.contas[i].nome;
+        const bolas = cap.bolas || {};
+        // As bolas que a conta tem (e a escolhida, mesmo zerada, para você ver que acabou).
+        const ids = Object.keys(NOMES_BOLA).map(Number).filter((id) => (bolas[id] || 0) > 0 || id === cfg.ballId || id === cfg.reposicao?.bola?.id);
+        const status = textoCaptura(cfg, e, cap, i);
         const d = hunts.dados[i];
-        const huntAtual = d?.hunts?.find((h) => h.slug === dados.huntSlug);
-        if (huntAtual && Array.isArray(huntAtual.especies)) {
-          const restantes = huntAtual.especies.filter((e) => !tc.capturados[e.pokeId]);
-          if (restantes.length === 0) {
-            adicionarLog(i, {
-              nivel: 'sucesso',
-              msg: `✅ [Top Catch] ${huntAtual.nome || huntAtual.slug} 100% concluída! Todas as espécies desta rota foram capturadas esta semana. Avançando...`
-            });
+
+
+        return el('div', { class: 'cap' + (on ? '' : ' off') + (cfg.modo === 'topCatch' ? ' modo-top-catch' : '') },
+          el('div', { class: 'cap-topo' },
+            el('div', { class: 'avatar' }, (t.nick || nome).charAt(0).toUpperCase()),
+            el('b', {}, t.nick || nome),
+            el('span', { class: 'status ' + (on ? 'on' : 'off') }, on ? 'Online' : 'Offline'),
+            el('span', { class: 'selo-nv' }, nome),
+            el('label', { class: 'direita' }, cfg.ativo ? 'Ligado' : 'Desligado',
+              el('button', {
+                class: 'chave' + (cfg.ativo ? ' on' : ''), role: 'switch', 'aria-checked': String(cfg.ativo), title: cfg.ativo ? 'Desligar nesta conta' : 'Ligar nesta conta',
+                onclick: () => mudarCaptura(i, { ativo: !cfg.ativo })
+              }))),
+          cap.vip ? el('div', { class: 'aviso-vip' }, el('b', {}, 'Esta conta tem VIP. '),
+            'Use o "Lançar até Capturar" do próprio jogo: ele roda no servidor, até com o app fechado.') : null,
+          el('div', {},
+            el('div', { class: 'rotulo' }, 'Modo'),
+            el('div', { class: 'modos' },
+              el('button', { class: cfg.modo === 'capturar' ? 'on' : '', title: 'Desliga sozinho na primeira captura', onclick: () => mudarCaptura(i, { modo: 'capturar' }) }, 'Jogar até capturar'),
+              el('button', { class: cfg.modo === 'sempre' ? 'on' : '', title: 'Continua lançando até você desligar', onclick: () => mudarCaptura(i, { modo: 'sempre' }) }, 'Jogar pra sempre'),
+              el('button', { class: 'btn-modo-tc' + (cfg.modo === 'topCatch' ? ' on' : ''), title: 'Farm automático do Top Catch: caça 1 de cada espécie rota por rota até completar os mapas', onclick: () => alternarModoTopCatch(i) }, '🏆 Farm Top Catch'))),
+          cfg.modo === 'topCatch' ? renderizarCardTopCatch(i, cfg, tc, on, d) : null,
+          el('div', {},
+            el('div', { class: 'rotulo' }, 'Bola'),
+            el('div', { class: 'bolas' }, ...(ids.length ? ids : [1]).map((id) => {
+              const q = bolas[id] || 0;
+              return el('button', {
+                class: 'bola' + (id === cfg.ballId ? ' on' : '') + (q ? '' : ' vazia'), title: `${NOMES_BOLA[id]}: você tem ${fmt(q)}`,
+                onclick: () => {
+                  const parcial = { ballId: id };
+                  if (cfg.reposicao && cfg.reposicao.bola) {
+                    parcial.reposicao = { ...cfg.reposicao, bola: { ...cfg.reposicao.bola, id } };
+                  }
+                  if (config.topCatch?.contas?.[i]) {
+                    config.topCatch.contas[i].ballId = id;
+                  }
+                  mudarCaptura(i, parcial);
+                }
+              },
+                el('img', { src: ICONE_BOLA[id], alt: '' }), NOMES_BOLA[id], el('small', {}, on ? fmt(q) : '—'));
+            }))),
+          linhasReposicao(i, cfg, cap, on),
+          el('div', { class: 'cap-rodape ' + status.classe }, el('span', { class: 'ponto' }), ...status.txt));
+      }));
+    }
+
+    // Reposição automática: uma linha para a bola e outra para a poção, com o que comprar, quando e quanto.
+    function linhasReposicao(i, cfg, cap, on) {
+      const rep = cfg.reposicao || REPOSICAO_PADRAO();
+      const st = cap.reposicao || {};
+      const mudar = (tipo, parcial) => {
+        const novaRep = { ...rep, [tipo]: { ...rep[tipo], ...parcial } };
+        const dados = { reposicao: novaRep };
+        // Se mudou a bola da reposição, alinha a bola de captura para lançar a bola que está comprando
+        if (tipo === 'bola' && parcial.id != null) {
+          dados.ballId = Number(parcial.id);
+          if (config.topCatch?.contas?.[i]) config.topCatch.contas[i].ballId = Number(parcial.id);
+        }
+        mudarCaptura(i, dados);
+      };
+      const numero = (tipo, campo, min, titulo) => el('input', {
+        type: 'number', min: String(min), value: String(rep[tipo][campo]), title: titulo, class: 'rep-num',
+        onchange: (ev) => mudar(tipo, { [campo]: Math.max(min, Number(ev.target.value) || 0) })
+      });
+      const lojaBolas = (cap.lojaBolas && cap.lojaBolas.length) ? cap.lojaBolas : Object.entries(NOMES_BOLA).map(([id, nome]) => ({ id: Number(id), nome, preco: null }));
+      const opcoes = {
+        bola: lojaBolas.map((b) => [b.id, b.nome, b.preco]),
+        pocao: POCOES_LOJA
+      };
+      const estoque = { bola: cap.bolas || {}, pocao: cap.pocoes || {} };
+      const linha = (tipo, rotulo) => {
+        const r = rep[tipo];
+        const s = st[tipo] || {};
+        const tem = estoque[tipo][r.id];
+        const prod = opcoes[tipo].find(([id]) => id === Number(r.id));
+        const custo = prod && prod[2] ? prod[2] * r.qtd : null;
+        let info = '';
+        if (s.aviso) info = s.aviso;
+        else if (s.pendente) info = 'Comprando…';
+        else if (s.ultima) info = `Comprou ${fmt(s.ultima.qtd)} às ${new Date(s.ultima.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · ${fmt(s.compras || 0)} ${s.compras === 1 ? 'compra' : 'compras'} nesta sessão`;
+        else if (r.ativo) info = `Compra quando ficar abaixo de ${fmt(r.abaixoDe)}${custo ? ` · ${fmt(custo)} Coins por compra` : ''}`;
+        return el('div', { class: 'rep-linha' + (r.ativo ? ' on' : '') },
+          el('button', { class: 'chave mini' + (r.ativo ? ' on' : ''), role: 'switch', 'aria-checked': String(r.ativo), title: r.ativo ? 'Desligar' : 'Ligar', onclick: () => mudar(tipo, { ativo: !r.ativo }) }),
+          el('b', {}, rotulo),
+          el('select', { class: 'rep-item', title: 'O que comprar', onchange: (ev) => mudar(tipo, { id: Number(ev.target.value) }) },
+            ...opcoes[tipo].map(([id, nome, preco]) => el('option', { value: String(id), selected: id === Number(r.id) },
+              `${nome}${preco ? ` · ${fmt(preco)} Coins` : ''}`))),
+          el('span', { class: 'rep-tem' }, on && tem != null ? `tem ${fmt(tem)}` : ''),
+          el('label', {}, 'abaixo de', numero(tipo, 'abaixoDe', 1, 'Compra quando o estoque ficar abaixo deste número')),
+          el('label', {}, 'comprar', numero(tipo, 'qtd', 1, 'Quantidade de cada compra')),
+          el('label', {}, 'máx.', numero(tipo, 'limite', 0, 'Quantas compras nesta sessão (0 = sempre que precisar)'), el('small', {}, 'vezes')),
+          info ? el('small', { class: 'rep-info' + (s.aviso ? ' aviso' : '') }, info) : null);
+      };
+      return el('div', { class: 'reposicao' },
+        el('div', { class: 'rotulo' }, 'Reposição automática na loja do jogo'),
+        linha('bola', 'Bola'),
+        linha('pocao', 'Poção'));
+    }
+
+    // ==================================================================
+    // TOP CATCH (FARM SEMANAL DE ESPÉCIES ÚNICAS COM BOLA)
+    // ==================================================================
+
+    const REGIOES_PADRAO_TOP_CATCH = ['kanto', 'outland', 'johto', 'hoenn', 'sinnoh', 'unova', 'kalos', 'alola', 'galar', 'paldea'];
+
+    const PADRAO_TOP_CATCH = () => ({
+      ativo: false,
+      semanaId: '',
+      capturados: {}, // { [pokeId]: { pokeId, nome, em, huntSlug, shiny, manual } }
+      regioes: [...REGIOES_PADRAO_TOP_CATCH],
+      tempoMaximoHuntMin: 10,
+      avancarAoCapturar: 'huntCompleta', // 'huntCompleta' ou 'cadaCaptura'
+      huntInicioEm: null,
+      huntsPularTemp: [],
+      historicoSemanas: []
+    });
+
+    function obterSemanaBRT(timestamp = Date.now()) {
+      const msOffset = -3 * 3600 * 1000;
+      const brtDate = new Date(timestamp + msOffset);
+      const day = brtDate.getUTCDay(); // 0 = Domingo, 1 = Segunda, ... 6 = Sábado
+      const ano = brtDate.getUTCFullYear();
+      const mes = brtDate.getUTCMonth();
+      const dia = brtDate.getUTCDate();
+
+      // Domingo 00:00:00 BRT
+      const domingoUTC = Date.UTC(ano, mes, dia - day, 3, 0, 0);
+      const sabadoFimUTC = domingoUTC + (7 * 86400 * 1000) - 1;
+      const dStr = new Date(domingoUTC).toISOString().slice(0, 10);
+      return {
+        semanaId: `semana_${dStr}`,
+        rotulo: `Semana de ${dStr.split('-').reverse().join('/')}`,
+        inicioMs: domingoUTC,
+        fimMs: sabadoFimUTC,
+        diasRestantes: Math.max(0, Math.ceil((sabadoFimUTC - timestamp) / 86400000))
+      };
+    }
+
+    function verificarSemanaTopCatch(i) {
+      if (!config.topCatch || !config.topCatch.contas) return;
+      const tc = config.topCatch.contas[i];
+      if (!tc) return;
+      const semana = obterSemanaBRT();
+      if (tc.semanaId && tc.semanaId !== semana.semanaId) {
+        // Nova semana começou: arquiva anterior se tinha capturas
+        const anteriores = Object.keys(tc.capturados || {}).length;
+        if (anteriores > 0) {
+          tc.historicoSemanas = tc.historicoSemanas || [];
+          tc.historicoSemanas.unshift({
+            semanaId: tc.semanaId,
+            total: anteriores,
+            capturados: tc.capturados,
+            em: Date.now()
+          });
+          if (tc.historicoSemanas.length > 8) tc.historicoSemanas = tc.historicoSemanas.slice(0, 8);
+          adicionarLog(i, {
+            nivel: 'info',
+            msg: `🔄 [Top Catch] Virada de semana BRT! A semana anterior fechou com ${anteriores} espécies. O placar zerou conforme as regras do jogo.`
+          });
+        }
+        tc.capturados = {};
+        tc.huntsPularTemp = [];
+        tc.huntInicioEm = Date.now();
+      }
+      tc.semanaId = semana.semanaId;
+    }
+
+    function garantirCapturaTopCatch(i, tc) {
+      const c = contas[i];
+      if (!c || !c.pronta || !c.estado || !c.estado.conectado) return;
+      const capCfg = config.captura?.contas?.[i] || {};
+      // Prioridade: bola da Captura (capCfg.ballId), ou a da reposição ativa, ou tc.ballId, ou 1 (Poké Ball)
+      const ballId = Number(capCfg.ballId || (capCfg.reposicao?.bola?.ativo ? capCfg.reposicao.bola.id : null) || tc?.ballId || 1);
+      const reposicao = capCfg.reposicao || REPOSICAO_PADRAO();
+
+      c.webview.send('central', {
+        tipo: 'captura',
+        ativo: true,
+        modo: 'topCatch',
+        ballId,
+        reposicao
+      });
+    }
+
+    function desligarCapturaTopCatch(i) {
+      const c = contas[i];
+      if (!c || !c.pronta || !c.estado || !c.estado.conectado) return;
+      const capCfg = config.captura?.contas?.[i] || {};
+      c.webview.send('central', {
+        tipo: 'captura',
+        ativo: false,
+        modo: capCfg.modo || 'capturar',
+        ballId: capCfg.ballId || 1,
+        reposicao: capCfg.reposicao || REPOSICAO_PADRAO()
+      });
+    }
+
+    async function alternarModoTopCatch(i) {
+      const cap = config.captura.contas[i];
+      const eraTc = cap.modo === 'topCatch';
+      const novoModo = eraTc ? 'capturar' : 'topCatch';
+      config.topCatch = config.topCatch || { contas: [0, 1, 2, 3].map(() => PADRAO_TOP_CATCH()) };
+      config.topCatch.contas[i] = config.topCatch.contas[i] || PADRAO_TOP_CATCH();
+      config.topCatch.contas[i].ativo = cap.ativo && novoModo === 'topCatch';
+      if (novoModo === 'topCatch') {
+        verificarSemanaTopCatch(i);
+        pedirHunts(i);
+        if (cap.ativo) {
+          config.topCatch.contas[i].huntInicioEm = Date.now();
+          config.topCatch.contas[i].huntsPularTemp = [];
+          setTimeout(() => executarCicloTopCatch(i), 200);
+        }
+      }
+      await salvar({ topCatch: config.topCatch });
+      await mudarCaptura(i, { modo: novoModo });
+    }
+
+    function pularHuntTopCatch(i) {
+      const c = contas[i];
+      const tc = config.topCatch?.contas?.[i];
+      if (!tc) return;
+      const slug = c?.estado?.huntSlug || c?.estado?.hunt;
+      if (slug) {
+        tc.huntsPularTemp = tc.huntsPularTemp || [];
+        if (!tc.huntsPularTemp.includes(slug)) tc.huntsPularTemp.push(slug);
+        adicionarLog(i, { nivel: 'aviso', msg: `⏭️ [Top Catch] Hunt ${slug} pulada pelo treinador. Avançando para a próxima...` });
+      }
+      tc.huntInicioEm = Date.now();
+      salvar({ topCatch: config.topCatch });
+      executarCicloTopCatch(i);
+      desenharCaptura();
+    }
+
+    async function zerarSemanaTopCatch(i) {
+      const tc = config.topCatch?.contas?.[i];
+      if (!tc) return;
+      const ok = confirm(`Deseja realmente zerar o placar da semana do Top Catch para a Conta ${i + 1}?\nIsso apenas zera o registro semanal deste app para você refazer o farm; não altera seus pokémons nem sua Pokédex no jogo.`);
+      if (!ok) return;
+      tc.capturados = {};
+      tc.huntsPularTemp = [];
+      tc.huntInicioEm = Date.now();
+      await salvar({ topCatch: config.topCatch });
+      adicionarLog(i, { nivel: 'aviso', msg: '🗑️ [Top Catch] Placar semanal do Top Catch zerado manualmente.' });
+      desenharCaptura();
+    }
+
+    function aoCapturarPokemonTopCatch(i, dados) {
+      let tc = config.topCatch?.contas?.[i];
+      if (!tc) return;
+
+      verificarSemanaTopCatch(i);
+      tc = config.topCatch.contas[i];
+
+      let pokeId = Number(dados.pokeId);
+      let nome = dados.nome || '';
+      if (!pokeId && nome && especies.pronto && Array.isArray(especies.lista)) {
+        const achado = especies.lista.find((x) => x.nome.trim().toLowerCase() === nome.trim().toLowerCase());
+        if (achado) pokeId = achado.id;
+      }
+      if (!nome && pokeId && especies.pronto && Array.isArray(especies.lista)) {
+        const achado = especies.lista.find((x) => x.id === pokeId);
+        if (achado) nome = achado.nome;
+      }
+      if (!nome) nome = `Pokémon #${pokeId || '?'}`;
+
+      tc.capturados = tc.capturados || {};
+      const jaTinha = Boolean(pokeId && tc.capturados[pokeId]);
+      const ehNova = Boolean(pokeId && !jaTinha);
+
+      if (ehNova) {
+        tc.capturados[pokeId] = {
+          pokeId,
+          nome,
+          em: Date.now(),
+          huntSlug: dados.huntSlug || '',
+          huntNome: dados.huntNome || '',
+          shiny: Boolean(dados.shiny)
+        };
+        salvar({ topCatch: config.topCatch });
+
+        const total = Object.keys(tc.capturados).length;
+        adicionarLog(i, {
+          nivel: 'comprado',
+          msg: `🎯 [Top Catch] ${nome} capturado! (+1 ponto no placar semanal, total: ${total} espécies)`
+        });
+
+        desenharCaptura();
+        if ($('#vista-dashboard')?.classList.contains('ativa')) desenharDashboard();
+        if ($('#vista-hunts')?.classList.contains('ativa')) desenharHunts();
+
+        // Se o farm Top Catch está ativo, confere progresso da rota atual
+        const cap = config.captura?.contas?.[i];
+        if (tc.ativo && cap && cap.ativo && cap.modo === 'topCatch') {
+          if (tc.avancarAoCapturar === 'cadaCaptura') {
+            adicionarLog(i, { nivel: 'info', msg: '⏩ [Top Catch] Captura efetuada! Avançando para a próxima hunt...' });
             executarCicloTopCatch(i);
           } else {
+            const d = hunts.dados[i];
+            const huntAtual = d?.hunts?.find((h) => h.slug === dados.huntSlug);
+            if (huntAtual && Array.isArray(huntAtual.especies)) {
+              const restantes = huntAtual.especies.filter((e) => !tc.capturados[e.pokeId]);
+              if (restantes.length === 0) {
+                adicionarLog(i, {
+                  nivel: 'sucesso',
+                  msg: `✅ [Top Catch] ${huntAtual.nome || huntAtual.slug} 100% concluída! Todas as espécies desta rota foram capturadas esta semana. Avançando...`
+                });
+                executarCicloTopCatch(i);
+              } else {
+                adicionarLog(i, {
+                  nivel: 'info',
+                  msg: `📍 [Top Catch] ${huntAtual.nome || huntAtual.slug}: ainda faltam ${restantes.length} (${restantes.map((x) => x.nome).join(', ')}) nesta rota.`
+                });
+              }
+            }
+          }
+        }
+      }
+      return ehNova;
+    }
+
+    function executarCicloTopCatch(i) {
+      const c = contas[i];
+      if (!c || !c.pronta || !c.estado || !c.estado.conectado) return;
+      const cap = config.captura?.contas?.[i];
+      const tc = config.topCatch?.contas?.[i];
+      if (!cap || !cap.ativo || cap.modo !== 'topCatch' || !tc || !tc.ativo) return;
+
+      verificarSemanaTopCatch(i);
+
+      const d = hunts.dados[i];
+      if (!d || !Array.isArray(d.hunts) || !d.hunts.length) {
+        pedirHunts(i);
+        return;
+      }
+
+      const regioesPermitidas = Array.isArray(tc.regioes) && tc.regioes.length ? tc.regioes : REGIOES_PADRAO_TOP_CATCH;
+      const ordemRegiao = (id) => {
+        const idx = REGIOES_HUNT.findIndex(([rId]) => rId === id);
+        return idx < 0 ? 99 : idx;
+      };
+
+      const huntsCandidatas = d.hunts
+        .filter((h) => {
+          if (!h || !h.slug || h.slug === 'centro_pokemon') return false;
+          if (!h.liberada) return false;
+          const reg = h.regiao || regiaoDaHunt(h);
+          if (!regioesPermitidas.includes(reg)) return false;
+          return Array.isArray(h.especies) && h.especies.length > 0;
+        })
+        .sort((a, b) => {
+          const regA = a.regiao || regiaoDaHunt(a);
+          const regB = b.regiao || regiaoDaHunt(b);
+          const diffReg = ordemRegiao(regA) - ordemRegiao(regB);
+          if (diffReg !== 0) return diffReg;
+          return (Number(a.nivel) || 0) - (Number(b.nivel) || 0);
+        });
+
+      if (!huntsCandidatas.length) {
+        return;
+      }
+
+      const capturados = tc.capturados || {};
+      const huntsComStatus = huntsCandidatas.map((h) => {
+        const faltam = (h.especies || []).filter((e) => !capturados[e.pokeId]);
+        return {
+          hunt: h,
+          slug: h.slug,
+          nome: h.nome || h.slug,
+          regiao: h.regiao || regiaoDaHunt(h),
+          nivel: h.nivel,
+          especies: h.especies || [],
+          faltam,
+          completa: faltam.length === 0
+        };
+      });
+
+      const huntAtualSlug = c.estado.huntSlug || c.estado.hunt;
+      const infoAtual = huntsComStatus.find((x) => x.slug === huntAtualSlug);
+
+      const agora = Date.now();
+      const tempoMaxMs = (Number(tc.tempoMaximoHuntMin) || 0) * 60_000;
+      const pularTemp = Array.isArray(tc.huntsPularTemp) ? tc.huntsPularTemp : [];
+      let estourouTempo = false;
+
+      if (infoAtual && !infoAtual.completa && tempoMaxMs > 0 && tc.huntInicioEm) {
+        if (agora - tc.huntInicioEm >= tempoMaxMs) {
+          estourouTempo = true;
+          if (!pularTemp.includes(infoAtual.slug)) {
+            pularTemp.push(infoAtual.slug);
+            tc.huntsPularTemp = pularTemp;
+            salvar({ topCatch: config.topCatch });
             adicionarLog(i, {
-              nivel: 'info',
-              msg: `📍 [Top Catch] ${huntAtual.nome || huntAtual.slug}: ainda faltam ${restantes.length} (${restantes.map((x) => x.nome).join(', ')}) nesta rota.`
+              nivel: 'aviso',
+              msg: `⏱️ [Top Catch] Tempo limite (${tc.tempoMaximoHuntMin} min) atingido na rota ${infoAtual.nome} (faltando: ${infoAtual.faltam.map((x) => x.nome).join(', ')}). Pulando temporariamente para a próxima...`
             });
           }
         }
       }
-    }
-  }
-}
 
-function executarCicloTopCatch(i) {
-  const c = contas[i];
-  if (!c || !c.pronta || !c.estado || !c.estado.conectado) return;
-  const cap = config.captura?.contas?.[i];
-  const tc = config.topCatch?.contas?.[i];
-  if (!cap || !cap.ativo || cap.modo !== 'topCatch' || !tc || !tc.ativo) return;
-
-  verificarSemanaTopCatch(i);
-
-  const d = hunts.dados[i];
-  if (!d || !Array.isArray(d.hunts) || !d.hunts.length) {
-    pedirHunts(i);
-    return;
-  }
-
-  const regioesPermitidas = Array.isArray(tc.regioes) && tc.regioes.length ? tc.regioes : REGIOES_PADRAO_TOP_CATCH;
-  const ordemRegiao = (id) => {
-    const idx = REGIOES_HUNT.findIndex(([rId]) => rId === id);
-    return idx < 0 ? 99 : idx;
-  };
-
-  const huntsCandidatas = d.hunts
-    .filter((h) => {
-      if (!h || !h.slug || h.slug === 'centro_pokemon') return false;
-      if (!h.liberada) return false;
-      const reg = h.regiao || regiaoDaHunt(h);
-      if (!regioesPermitidas.includes(reg)) return false;
-      return Array.isArray(h.especies) && h.especies.length > 0;
-    })
-    .sort((a, b) => {
-      const regA = a.regiao || regiaoDaHunt(a);
-      const regB = b.regiao || regiaoDaHunt(b);
-      const diffReg = ordemRegiao(regA) - ordemRegiao(regB);
-      if (diffReg !== 0) return diffReg;
-      return (Number(a.nivel) || 0) - (Number(b.nivel) || 0);
-    });
-
-  if (!huntsCandidatas.length) {
-    return;
-  }
-
-  const capturados = tc.capturados || {};
-  const huntsComStatus = huntsCandidatas.map((h) => {
-    const faltam = (h.especies || []).filter((e) => !capturados[e.pokeId]);
-    return {
-      hunt: h,
-      slug: h.slug,
-      nome: h.nome || h.slug,
-      regiao: h.regiao || regiaoDaHunt(h),
-      nivel: h.nivel,
-      especies: h.especies || [],
-      faltam,
-      completa: faltam.length === 0
-    };
-  });
-
-  const huntAtualSlug = c.estado.huntSlug || c.estado.hunt;
-  const infoAtual = huntsComStatus.find((x) => x.slug === huntAtualSlug);
-
-  const agora = Date.now();
-  const tempoMaxMs = (Number(tc.tempoMaximoHuntMin) || 0) * 60_000;
-  const pularTemp = Array.isArray(tc.huntsPularTemp) ? tc.huntsPularTemp : [];
-  let estourouTempo = false;
-
-  if (infoAtual && !infoAtual.completa && tempoMaxMs > 0 && tc.huntInicioEm) {
-    if (agora - tc.huntInicioEm >= tempoMaxMs) {
-      estourouTempo = true;
-      if (!pularTemp.includes(infoAtual.slug)) {
-        pularTemp.push(infoAtual.slug);
-        tc.huntsPularTemp = pularTemp;
-        salvar({ topCatch: config.topCatch });
-        adicionarLog(i, {
-          nivel: 'aviso',
-          msg: `⏱️ [Top Catch] Tempo limite (${tc.tempoMaximoHuntMin} min) atingido na rota ${infoAtual.nome} (faltando: ${infoAtual.faltam.map((x) => x.nome).join(', ')}). Pulando temporariamente para a próxima...`
-        });
+      // Se a hunt atual ainda tem pendências e não estourou tempo:
+      if (infoAtual && !infoAtual.completa && !estourouTempo) {
+        garantirCapturaTopCatch(i, tc);
+        return;
       }
-    }
-  }
 
-  // Se a hunt atual ainda tem pendências e não estourou tempo:
-  if (infoAtual && !infoAtual.completa && !estourouTempo) {
-    garantirCapturaTopCatch(i, tc);
-    return;
-  }
+      // Busca próxima hunt pendente
+      let proxima = huntsComStatus.find((x) => !x.completa && !pularTemp.includes(x.slug));
 
-  // Busca próxima hunt pendente
-  let proxima = huntsComStatus.find((x) => !x.completa && !pularTemp.includes(x.slug));
+      // Se não achou nenhuma, mas há hunts puladas por timeout: limpa e recomeça segunda rodada nelas
+      if (!proxima && pularTemp.length > 0) {
+        tc.huntsPularTemp = [];
+        salvar({ topCatch: config.topCatch });
+        proxima = huntsComStatus.find((x) => !x.completa);
+        if (proxima) {
+          adicionarLog(i, { nivel: 'info', msg: '🔄 [Top Catch] Iniciando nova rodada para as rotas que estavam pendentes...' });
+        }
+      }
 
-  // Se não achou nenhuma, mas há hunts puladas por timeout: limpa e recomeça segunda rodada nelas
-  if (!proxima && pularTemp.length > 0) {
-    tc.huntsPularTemp = [];
-    salvar({ topCatch: config.topCatch });
-    proxima = huntsComStatus.find((x) => !x.completa);
-    if (proxima) {
-      adicionarLog(i, { nivel: 'info', msg: '🔄 [Top Catch] Iniciando nova rodada para as rotas que estavam pendentes...' });
-    }
-  }
+      // Todas as rotas liberadas estão completas!
+      if (!proxima) {
+        const totalPcs = Object.keys(capturados).length;
+        adicionarLog(i, {
+          nivel: 'sucesso',
+          msg: `🏆 [Top Catch] Parabéns! Todos os pokémons dos seus mapas liberados (${regioesPermitidas.map((r) => NOME_REGIAO[r] || r).join(', ')}) foram capturados esta semana! Placar total: ${totalPcs} espécies.`
+        });
+        tc.ativo = false;
+        tc.huntInicioEm = null;
+        salvar({ topCatch: config.topCatch });
+        mudarCaptura(i, { ativo: false });
+        return;
+      }
 
-  // Todas as rotas liberadas estão completas!
-  if (!proxima) {
-    const totalPcs = Object.keys(capturados).length;
-    adicionarLog(i, {
-      nivel: 'sucesso',
-      msg: `🏆 [Top Catch] Parabéns! Todos os pokémons dos seus mapas liberados (${regioesPermitidas.map((r) => NOME_REGIAO[r] || r).join(', ')}) foram capturados esta semana! Placar total: ${totalPcs} espécies.`
-    });
-    tc.ativo = false;
-    tc.huntInicioEm = null;
-    salvar({ topCatch: config.topCatch });
-    mudarCaptura(i, { ativo: false });
-    return;
-  }
+      if (huntAtualSlug === proxima.slug) {
+        if (tc.huntInicioEm == null) {
+          tc.huntInicioEm = agora;
+          salvar({ topCatch: config.topCatch });
+        }
+        garantirCapturaTopCatch(i, tc);
+        return;
+      }
 
-  if (huntAtualSlug === proxima.slug) {
-    if (tc.huntInicioEm == null) {
+      // Viaja para a próxima hunt
       tc.huntInicioEm = agora;
       salvar({ topCatch: config.topCatch });
-    }
-    garantirCapturaTopCatch(i, tc);
-    return;
-  }
-
-  // Viaja para a próxima hunt
-  tc.huntInicioEm = agora;
-  salvar({ topCatch: config.topCatch });
-  const nomesFaltam = proxima.faltam.map((x) => x.nome).join(', ');
-  adicionarLog(i, {
-    nivel: 'info',
-    msg: `🧭 [Top Catch] Indo para ${proxima.nome} (${NOME_REGIAO[proxima.regiao] || proxima.regiao}) — Faltam ${proxima.faltam.length}: ${nomesFaltam}`
-  });
-
-  viajarParaHuntComCura(i, proxima.slug).then(() => {
-    garantirCapturaTopCatch(i, tc);
-    desenharCaptura();
-  });
-}
-
-function renderizarCardTopCatch(i, cfg, tc, on, d) {
-  const capturados = tc.capturados || {};
-  const totalCapturados = Object.keys(capturados).length;
-  const semana = obterSemanaBRT();
-  const c = contas[i];
-  const huntAtualSlug = c?.estado?.huntSlug || c?.estado?.hunt;
-  const huntObj = d?.hunts?.find((h) => h.slug === huntAtualSlug);
-
-  // Calcula faltantes na hunt atual
-  let faltantesHuntTexto = '';
-  if (huntObj && Array.isArray(huntObj.especies)) {
-    const faltam = huntObj.especies.filter((e) => !capturados[e.pokeId]);
-    if (faltam.length === 0) {
-      faltantesHuntTexto = '✅ Todos os desta rota capturados!';
-    } else {
-      faltantesHuntTexto = `Faltam ${faltam.length}: ${faltam.map((x) => x.nome).join(', ')}`;
-    }
-  }
-
-  // Progresso por região liberada
-  const regioesPermitidas = Array.isArray(tc.regioes) && tc.regioes.length ? tc.regioes : REGIOES_PADRAO_TOP_CATCH;
-  const pilulasRegioes = [];
-  if (d?.hunts) {
-    for (const regId of regioesPermitidas) {
-      const huntsDaRegiao = d.hunts.filter((h) => (h.regiao || regiaoDaHunt(h)) === regId && h.liberada && h.slug !== 'centro_pokemon');
-      if (!huntsDaRegiao.length) continue;
-      const todasEspecies = new Set();
-      for (const h of huntsDaRegiao) for (const e of (h.especies || [])) if (e && e.pokeId) todasEspecies.add(e.pokeId);
-      const totalRegiao = todasEspecies.size;
-      let pegosRegiao = 0;
-      for (const id of todasEspecies) if (capturados[id]) pegosRegiao++;
-      const concluido = pegosRegiao >= totalRegiao && totalRegiao > 0;
-      pilulasRegioes.push(
-        el('span', { class: 'tc-pilula-regiao' + (concluido ? ' concluida' : '') },
-          `${NOME_REGIAO[regId] || regId}: ${pegosRegiao}/${totalRegiao}`)
-      );
-    }
-  }
-
-  // Tempo decorrido na hunt atual
-  let tempoHuntStr = '';
-  if (tc.huntInicioEm && cfg.ativo) {
-    const decorridoMs = Date.now() - tc.huntInicioEm;
-    const min = Math.floor(decorridoMs / 60000);
-    const seg = Math.floor((decorridoMs % 60000) / 1000);
-    tempoHuntStr = `⏱️ ${min}:${seg < 10 ? '0' : ''}${seg}`;
-    if (tc.tempoMaximoHuntMin > 0) tempoHuntStr += ` / ${tc.tempoMaximoHuntMin}m`;
-  }
-
-  return el('div', { class: 'tc-painel-conta' },
-    el('div', { class: 'tc-topo-bloco' },
-      el('div', { class: 'tc-placar-box' },
-        el('span', { class: 'tc-icone-trofeu' }, '🏆'),
-        el('div', {},
-          el('div', { class: 'tc-placar-numero' }, `${totalCapturados} espécies`),
-          el('small', { class: 'tc-placar-dias' }, `${semana.diasRestantes}d até a virada (dom 00:00 BRT)`))),
-      el('div', { class: 'tc-acoes-topo' },
-        el('button', { class: 'tc-btn-acao', title: 'Pula imediatamente para a próxima rota com pokémons faltantes', onclick: () => pularHuntTopCatch(i) }, '⏭️ Pular Rota'),
-        el('button', { class: 'tc-btn-acao destaque', title: 'Ver lista completa de pokémons capturados e pendentes por mapa', onclick: () => abrirModalTopCatch(i) }, '📋 Pokédex da Semana'))),
-
-    el('div', { class: 'tc-hunt-info' },
-      el('span', { class: 'tc-hunt-nome' }, huntObj ? `📍 ${huntObj.nome || huntAtualSlug}` : `📍 ${huntAtualSlug || 'Sem hunt'}`),
-      tempoHuntStr ? el('span', { class: 'tc-hunt-tempo' }, tempoHuntStr) : null,
-      faltantesHuntTexto ? el('div', { class: 'tc-hunt-faltantes' }, faltantesHuntTexto) : null),
-
-    pilulasRegioes.length ? el('div', { class: 'tc-regioes-linha' }, ...pilulasRegioes) : null,
-
-    renderizarConfigTopCatch(i, tc)
-  );
-}
-
-const tcConfigAberto = [false, false, false, false];
-
-function renderizarConfigTopCatch(i, tc) {
-  const REGIOES_OPCOES = [
-    ['kanto', 'Kanto'],
-    ['outland', 'Outland'],
-    ['johto', 'Johto'],
-    ['hoenn', 'Hoenn'],
-    ['sinnoh', 'Sinnoh'],
-    ['unova', 'Unova'],
-    ['kalos', 'Kalos'],
-    ['alola', 'Alola'],
-    ['galar', 'Galar'],
-    ['paldea', 'Paldea']
-  ];
-
-  const mudarTc = (parcial) => {
-    config.topCatch.contas[i] = { ...config.topCatch.contas[i], ...parcial };
-    tcConfigAberto[i] = true;
-    salvar({ topCatch: config.topCatch });
-    desenharCaptura();
-  };
-
-  const chkRegiao = (id, rotulo) => {
-    const list = Array.isArray(tc.regioes) && tc.regioes.length ? [...tc.regioes] : [...REGIOES_PADRAO_TOP_CATCH];
-    const tem = list.includes(id);
-    return el('label', { class: 'tc-label-regiao' },
-      el('input', {
-        type: 'checkbox',
-        checked: tem,
-        onchange: (e) => {
-          let nova = e.target.checked ? [...list, id] : list.filter((x) => x !== id);
-          if (!nova.length) nova = ['kanto'];
-          mudarTc({ regioes: nova });
-        }
-      }),
-      rotulo);
-  };
-
-  // Mantém aberto se o usuário já havia aberto o painel de opções
-  const grade = $('#captura-grade');
-  const detAntes = grade?.querySelector(`.cap:nth-child(${i + 1}) .tc-detalhes-config`);
-  const aberto = detAntes ? detAntes.open : Boolean(tcConfigAberto[i]);
-  tcConfigAberto[i] = aberto;
-
-  const det = el('details', {
-    class: 'tc-detalhes-config',
-    open: aberto,
-    ontoggle: (e) => { tcConfigAberto[i] = e.target.open; }
-  },
-    el('summary', { class: 'tc-summary-config' }, '⚙️ Opções do Top Catch'),
-    el('div', { class: 'tc-config-corpo' },
-      el('div', { class: 'tc-config-grupo' },
-        el('b', {}, 'Regiões para Farmar:'),
-        el('div', { class: 'tc-grid-regioes' },
-          ...REGIOES_OPCOES.map(([id, nome]) => chkRegiao(id, nome)))),
-
-      el('div', { class: 'tc-config-grupo linha' },
-        el('label', {}, 'Pokébola preferida: ',
-          el('select', {
-            value: String(config.captura?.contas?.[i]?.ballId || 1),
-            onchange: (e) => {
-              const bId = Number(e.target.value);
-              const capCfg = config.captura?.contas?.[i] || {};
-              const dados = { ballId: bId };
-              if (capCfg.reposicao?.bola) {
-                dados.reposicao = { ...capCfg.reposicao, bola: { ...capCfg.reposicao.bola, id: bId } };
-              }
-              if (config.topCatch?.contas?.[i]) config.topCatch.contas[i].ballId = bId;
-              tcConfigAberto[i] = true;
-              mudarCaptura(i, dados);
-            }
-          },
-            ...Object.entries(NOMES_BOLA).map(([bId, nome]) =>
-              el('option', { value: String(bId), selected: Number(bId) === Number(config.captura?.contas?.[i]?.ballId || 1) }, nome))))),
-
-      el('div', { class: 'tc-config-grupo linha' },
-        el('label', {}, 'Tempo máx. por rota: ',
-          el('select', {
-            value: String(tc.tempoMaximoHuntMin ?? 10),
-            onchange: (e) => mudarTc({ tempoMaximoHuntMin: Number(e.target.value) })
-          },
-            el('option', { value: '5' }, '5 minutos'),
-            el('option', { value: '10' }, '10 minutos'),
-            el('option', { value: '15' }, '15 minutos'),
-            el('option', { value: '30' }, '30 minutos'),
-            el('option', { value: '0' }, 'Sem limite (até pegar todos)')))),
-
-      el('div', { class: 'tc-config-grupo linha' },
-        el('label', {}, 'Avançar rota: ',
-          el('select', {
-            value: tc.avancarAoCapturar || 'huntCompleta',
-            onchange: (e) => mudarTc({ avancarAoCapturar: e.target.value })
-          },
-            el('option', { value: 'huntCompleta' }, 'Quando pegar todos da rota'),
-            el('option', { value: 'cadaCaptura' }, 'A cada 1 captura nova (rodadas rápidas)')))),
-
-      el('div', { class: 'tc-config-grupo rodape-config' },
-        el('button', {
-          class: 'tc-btn-zerar',
-          title: 'Zerar o placar da semana nesta conta (não altera a sua Pokedex do jogo)',
-          onclick: () => zerarSemanaTopCatch(i)
-        }, '🗑️ Zerar Semana'))));
-
-  if (aberto) det.open = true;
-  return det;
-}
-
-async function abrirModalTopCatch(i) {
-  await carregarEspecies();
-  verificarSemanaTopCatch(i);
-  const tc = config.topCatch?.contas?.[i] || PADRAO_TOP_CATCH();
-  const d = hunts.dados[i];
-  const nomeConta = config.contas[i]?.nome || `Conta ${i + 1}`;
-  const semana = obterSemanaBRT();
-
-  // Mapeia onde cada espécie aparece nas hunts liberadas da conta
-  const mapaEspeciesHunts = new Map();
-  if (d?.hunts) {
-    for (const h of d.hunts) {
-      if (!h.liberada || h.slug === 'centro_pokemon') continue;
-      const reg = h.regiao || regiaoDaHunt(h);
-      for (const esp of (h.especies || [])) {
-        if (!esp.pokeId) continue;
-        const regInfo = mapaEspeciesHunts.get(esp.pokeId) || { hunts: [], regiao: reg, nome: esp.nome };
-        if (!regInfo.hunts.includes(h.nome || h.slug)) regInfo.hunts.push(h.nome || h.slug);
-        mapaEspeciesHunts.set(esp.pokeId, regInfo);
-      }
-    }
-  }
-
-  const listaTodas = [...(especies.lista || [])];
-  const idsConhecidos = new Set(listaTodas.map((p) => p.id));
-  for (const [pId, info] of mapaEspeciesHunts.entries()) {
-    if (!idsConhecidos.has(pId)) {
-      idsConhecidos.add(pId);
-      listaTodas.push({ id: pId, nome: info.nome || `Pokémon #${pId}`, regiao: info.regiao });
-    }
-  }
-  for (const [pIdStr, capInfo] of Object.entries(tc.capturados || {})) {
-    const pId = Number(pIdStr);
-    if (pId && !idsConhecidos.has(pId)) {
-      idsConhecidos.add(pId);
-      listaTodas.push({ id: pId, nome: capInfo.nome || `Pokémon #${pId}`, regiao: 'outland' });
-    }
-  }
-
-  let abaAtual = 'todas';
-  let filtroStatus = 'todos';
-  let textoBusca = '';
-
-  const fechar = () => fundo.remove();
-  const fundo = el('div', { class: 'tc-modal-fundo', onclick: (ev) => { if (ev.target === fundo) fechar(); } });
-  const modal = el('div', { class: 'tc-modal', role: 'dialog', 'aria-label': 'Pokédex Top Catch' });
-  fundo.append(modal);
-
-  function desenharCorpoModal() {
-    const totalCaps = Object.keys(tc.capturados || {}).length;
-    const totalLiberados = mapaEspeciesHunts.size;
-    const pct = totalLiberados > 0 ? Math.min(100, Math.round((totalCaps / totalLiberados) * 100)) : 0;
-
-    const abasRegioes = [
-      ['todas', 'Todas as Regiões'],
-      ['kanto', 'Kanto'],
-      ['outland', 'Outland'],
-      ['johto', 'Johto'],
-      ['hoenn', 'Hoenn'],
-      ['sinnoh', 'Sinnoh'],
-      ['unova', 'Unova'],
-      ['kalos', 'Kalos'],
-      ['alola', 'Alola'],
-      ['galar', 'Galar'],
-      ['paldea', 'Paldea']
-    ];
-
-    modal.replaceChildren(
-      el('div', { class: 'tc-modal-cabecalho' },
-        el('div', {},
-          el('h2', {}, `🏆 Pokédex Top Catch — ${nomeConta}`),
-          el('p', { class: 'tc-modal-sub' },
-            `Semana atual: ${semana.rotulo} · `,
-            el('b', {}, `${totalCaps} espécies capturadas`),
-            ` · Encerra sábado 23:59 BRT (virada no domingo 00:00)`)),
-        el('button', { class: 'tc-modal-fechar', onclick: fechar, title: 'Fechar' }, '✕')),
-
-      el('div', { class: 'tc-modal-barra-progresso-wrap' },
-        el('div', { class: 'tc-modal-progresso-info' },
-          el('span', {}, `Progresso nos mapas liberados: ${totalCaps} / ${totalLiberados} (${pct}%)`),
-          el('span', {}, `${semana.diasRestantes} dias restantes`)),
-        el('div', { class: 'tc-barra-trilha' },
-          el('div', { class: 'tc-barra-preenchida', style: `width: ${pct}%;` }))),
-
-      el('div', { class: 'tc-modal-controles' },
-        el('input', {
-          type: 'search',
-          class: 'tc-modal-busca',
-          placeholder: 'Buscar por nome ou número (ex: Bulbasaur ou 1)...',
-          value: textoBusca,
-          oninput: (e) => { textoBusca = e.target.value; desenharGrade(); }
-        }),
-        el('div', { class: 'tc-filtros-status' },
-          el('button', { class: filtroStatus === 'todos' ? 'ativa' : '', onclick: () => { filtroStatus = 'todos'; desenharCorpoModal(); } }, 'Todos'),
-          el('button', { class: filtroStatus === 'faltam' ? 'ativa' : '', onclick: () => { filtroStatus = 'faltam'; desenharCorpoModal(); } }, 'Só Faltantes'),
-          el('button', { class: filtroStatus === 'capturados' ? 'ativa' : '', onclick: () => { filtroStatus = 'capturados'; desenharCorpoModal(); } }, 'Só Capturados'))),
-
-      el('div', { class: 'tc-modal-abas' },
-        ...abasRegioes.map(([id, rotulo]) =>
-          el('button', { class: abaAtual === id ? 'ativa' : '', onclick: () => { abaAtual = id; desenharCorpoModal(); } }, rotulo))),
-
-      el('div', { id: 'tc-modal-grade', class: 'tc-modal-grade' }),
-
-      el('div', { class: 'tc-modal-rodape' },
-        el('span', { id: 'tc-modal-contador' }, `Mostrando ${listaTodas.length} pokémons`),
-        el('small', { class: 'nota' }, 'Dica: você também pode marcar ou desmarcar manualmente se capturou fora do app.'),
-        el('button', { class: 'btn-fechar-modal', onclick: fechar }, 'Fechar'))
-    );
-
-    desenharGrade();
-  }
-
-  function desenharGrade() {
-    const grade = modal.querySelector('#tc-modal-grade');
-    if (!grade) return;
-
-    const filtrada = listaTodas.filter((pk) => {
-      const capInfo = tc.capturados?.[pk.id];
-      const ehCap = Boolean(capInfo);
-      const huntInfo = mapaEspeciesHunts.get(pk.id);
-      const regiao = huntInfo?.regiao || geracaoDe(pk.id);
-
-      if (abaAtual !== 'todas' && regiao !== abaAtual) return false;
-      if (filtroStatus === 'faltam' && ehCap) return false;
-      if (filtroStatus === 'capturados' && !ehCap) return false;
-      if (textoBusca) {
-        const busca = textoBusca.toLowerCase().trim();
-        const bateNome = pk.nome.toLowerCase().includes(busca);
-        const bateNum = String(pk.id) === busca.replace('#', '');
-        if (!bateNome && !bateNum) return false;
-      }
-      return true;
-    });
-
-    const cont = modal.querySelector('#tc-modal-contador');
-    if (cont) cont.textContent = `Mostrando ${filtrada.length} pokémons`;
-
-    if (!filtrada.length) {
-      grade.replaceChildren(el('p', { class: 'vazio' }, 'Nenhum pokémon encontrado com os filtros selecionados.'));
-      return;
-    }
-
-    grade.replaceChildren(...filtrada.slice(0, 300).map((pk) => {
-      const capInfo = tc.capturados?.[pk.id];
-      const ehCap = Boolean(capInfo);
-      const huntInfo = mapaEspeciesHunts.get(pk.id);
-
-      const chk = el('input', {
-        type: 'checkbox',
-        checked: ehCap,
-        title: ehCap ? 'Desmarcar do Top Catch' : 'Marcar como capturado no Top Catch',
-        onchange: async (ev) => {
-          tc.capturados = tc.capturados || {};
-          if (ev.target.checked) {
-            tc.capturados[pk.id] = {
-              pokeId: pk.id,
-              nome: pk.nome,
-              em: Date.now(),
-              manual: true
-            };
-          } else {
-            delete tc.capturados[pk.id];
-          }
-          await salvar({ topCatch: config.topCatch });
-          desenharCaptura();
-          desenharCorpoModal();
-        }
+      const nomesFaltam = proxima.faltam.map((x) => x.nome).join(', ');
+      adicionarLog(i, {
+        nivel: 'info',
+        msg: `🧭 [Top Catch] Indo para ${proxima.nome} (${NOME_REGIAO[proxima.regiao] || proxima.regiao}) — Faltam ${proxima.faltam.length}: ${nomesFaltam}`
       });
 
-      let statusBadge = null;
-      if (ehCap) {
-        const dataStr = capInfo.em ? new Date(capInfo.em).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : '';
-        statusBadge = el('span', { class: 'tc-pk-tag capturado' }, `✅ Capturado${dataStr ? ` (${dataStr})` : ''}`);
-      } else if (huntInfo && huntInfo.hunts.length) {
-        statusBadge = el('span', { class: 'tc-pk-tag pendente', title: `Rotas: ${huntInfo.hunts.join(', ')}` }, `⏳ ${huntInfo.hunts[0]}${huntInfo.hunts.length > 1 ? ` +${huntInfo.hunts.length - 1}` : ''}`);
-      } else {
-        statusBadge = el('span', { class: 'tc-pk-tag bloqueado' }, '🔒 Não disponível');
+      viajarParaHuntComCura(i, proxima.slug).then(() => {
+        garantirCapturaTopCatch(i, tc);
+        desenharCaptura();
+      });
+    }
+
+    function renderizarCardTopCatch(i, cfg, tc, on, d) {
+      const capturados = tc.capturados || {};
+      const totalCapturados = Object.keys(capturados).length;
+      const semana = obterSemanaBRT();
+      const c = contas[i];
+      const huntAtualSlug = c?.estado?.huntSlug || c?.estado?.hunt;
+      const huntObj = d?.hunts?.find((h) => h.slug === huntAtualSlug);
+
+      // Calcula faltantes na hunt atual
+      let faltantesHuntTexto = '';
+      if (huntObj && Array.isArray(huntObj.especies)) {
+        const faltam = huntObj.especies.filter((e) => !capturados[e.pokeId]);
+        if (faltam.length === 0) {
+          faltantesHuntTexto = '✅ Todos os desta rota capturados!';
+        } else {
+          faltantesHuntTexto = `Faltam ${faltam.length}: ${faltam.map((x) => x.nome).join(', ')}`;
+        }
       }
 
-      return el('div', { class: 'tc-pk-card' + (ehCap ? ' capturado' : '') },
-        el('div', { class: 'tc-pk-topo' },
-          el('span', { class: 'tc-pk-dex' }, `#${pk.id}`),
-          chk),
-        spriteDaEspecie(pk.id, 'tc-pk-sprite'),
-        el('b', { class: 'tc-pk-nome' }, pk.nome),
-        statusBadge);
-    }));
-  }
-
-  document.body.append(fundo);
-  desenharCorpoModal();
-}
-
-let timerTopCatch = null;
-function iniciarLoopTopCatch() {
-  if (timerTopCatch) clearInterval(timerTopCatch);
-  timerTopCatch = setInterval(() => {
-    for (let i = 0; i < 4; i++) {
-      const tc = config.topCatch?.contas?.[i];
-      const cap = config.captura?.contas?.[i];
-      if (tc && tc.ativo && cap && cap.ativo && cap.modo === 'topCatch') {
-        executarCicloTopCatch(i);
+      // Progresso por região liberada
+      const regioesPermitidas = Array.isArray(tc.regioes) && tc.regioes.length ? tc.regioes : REGIOES_PADRAO_TOP_CATCH;
+      const pilulasRegioes = [];
+      if (d?.hunts) {
+        for (const regId of regioesPermitidas) {
+          const huntsDaRegiao = d.hunts.filter((h) => (h.regiao || regiaoDaHunt(h)) === regId && h.liberada && h.slug !== 'centro_pokemon');
+          if (!huntsDaRegiao.length) continue;
+          const todasEspecies = new Set();
+          for (const h of huntsDaRegiao) for (const e of (h.especies || [])) if (e && e.pokeId) todasEspecies.add(e.pokeId);
+          const totalRegiao = todasEspecies.size;
+          let pegosRegiao = 0;
+          for (const id of todasEspecies) if (capturados[id]) pegosRegiao++;
+          const concluido = pegosRegiao >= totalRegiao && totalRegiao > 0;
+          pilulasRegioes.push(
+            el('span', { class: 'tc-pilula-regiao' + (concluido ? ' concluida' : '') },
+              `${NOME_REGIAO[regId] || regId}: ${pegosRegiao}/${totalRegiao}`)
+          );
+        }
       }
+
+      // Tempo decorrido na hunt atual
+      let tempoHuntStr = '';
+      if (tc.huntInicioEm && cfg.ativo) {
+        const decorridoMs = Date.now() - tc.huntInicioEm;
+        const min = Math.floor(decorridoMs / 60000);
+        const seg = Math.floor((decorridoMs % 60000) / 1000);
+        tempoHuntStr = `⏱️ ${min}:${seg < 10 ? '0' : ''}${seg}`;
+        if (tc.tempoMaximoHuntMin > 0) tempoHuntStr += ` / ${tc.tempoMaximoHuntMin}m`;
+      }
+
+      return el('div', { class: 'tc-painel-conta' },
+        el('div', { class: 'tc-topo-bloco' },
+          el('div', { class: 'tc-placar-box' },
+            el('span', { class: 'tc-icone-trofeu' }, '🏆'),
+            el('div', {},
+              el('div', { class: 'tc-placar-numero' }, `${totalCapturados} espécies`),
+              el('small', { class: 'tc-placar-dias' }, `${semana.diasRestantes}d até a virada (dom 00:00 BRT)`))),
+          el('div', { class: 'tc-acoes-topo' },
+            el('button', { class: 'tc-btn-acao', title: 'Pula imediatamente para a próxima rota com pokémons faltantes', onclick: () => pularHuntTopCatch(i) }, '⏭️ Pular Rota'),
+            el('button', { class: 'tc-btn-acao destaque', title: 'Ver lista completa de pokémons capturados e pendentes por mapa', onclick: () => abrirModalTopCatch(i) }, '📋 Pokédex da Semana'))),
+
+        el('div', { class: 'tc-hunt-info' },
+          el('span', { class: 'tc-hunt-nome' }, huntObj ? `📍 ${huntObj.nome || huntAtualSlug}` : `📍 ${huntAtualSlug || 'Sem hunt'}`),
+          tempoHuntStr ? el('span', { class: 'tc-hunt-tempo' }, tempoHuntStr) : null,
+          faltantesHuntTexto ? el('div', { class: 'tc-hunt-faltantes' }, faltantesHuntTexto) : null),
+
+        pilulasRegioes.length ? el('div', { class: 'tc-regioes-linha' }, ...pilulasRegioes) : null,
+
+        renderizarConfigTopCatch(i, tc)
+      );
     }
-  }, 4000);
-}
 
-function montarCaptura() {
-  // Configs antigas (sem a aba Captura) ganham o padrão desligado.
-  if (!config.captura || !Array.isArray(config.captura.contas) || config.captura.contas.length !== 4) {
-    config.captura = { contas: [0, 1, 2, 3].map(() => ({ ativo: false, modo: 'capturar', ballId: 1 })) };
-  }
-  // Configs da 0.2.2 (sem reposição) ganham o padrão desligado.
-  for (const c of config.captura.contas) if (!c.reposicao) c.reposicao = REPOSICAO_PADRAO();
+    const tcConfigAberto = [false, false, false, false];
 
-  if (!config.topCatch || !Array.isArray(config.topCatch.contas) || config.topCatch.contas.length !== 4) {
-    config.topCatch = { contas: [0, 1, 2, 3].map(() => PADRAO_TOP_CATCH()) };
-  }
-  for (let i = 0; i < 4; i++) {
-    if (!config.topCatch.contas[i]) config.topCatch.contas[i] = PADRAO_TOP_CATCH();
-    const tc = config.topCatch.contas[i];
-    if (tc && Array.isArray(tc.regioes) && !tc.regioes.includes('outland')) {
-      const idxK = tc.regioes.indexOf('kanto');
-      if (idxK >= 0) tc.regioes.splice(idxK + 1, 0, 'outland');
-      else tc.regioes.unshift('outland');
-    }
-    const cap = config.captura?.contas?.[i];
-    if (cap?.reposicao?.bola?.ativo && cap.reposicao.bola.id && cap.ballId !== cap.reposicao.bola.id) {
-      cap.ballId = cap.reposicao.bola.id;
-    }
-    if (cap?.ballId && config.topCatch.contas[i].ballId !== cap.ballId) {
-      config.topCatch.contas[i].ballId = cap.ballId;
-    }
-    verificarSemanaTopCatch(i);
-  }
+    function renderizarConfigTopCatch(i, tc) {
+      const REGIOES_OPCOES = [
+        ['kanto', 'Kanto'],
+        ['outland', 'Outland'],
+        ['johto', 'Johto'],
+        ['hoenn', 'Hoenn'],
+        ['sinnoh', 'Sinnoh'],
+        ['unova', 'Unova'],
+        ['kalos', 'Kalos'],
+        ['alola', 'Alola'],
+        ['galar', 'Galar'],
+        ['paldea', 'Paldea']
+      ];
 
-  document.querySelector('.abas button[data-vista="captura"]').addEventListener('click', () => setTimeout(desenharCaptura, 0));
-  desenharCaptura();
-  iniciarLoopTopCatch();
-}
-
-// ------------------------------------------------------------------ Novidades (depois de atualizar)
-
-const versaoMaior = (a, b) => {
-  const pa = String(a).split('.').map(Number); const pb = String(b).split('.').map(Number);
-  for (let k = 0; k < 3; k++) if ((pa[k] || 0) !== (pb[k] || 0)) return (pa[k] || 0) > (pb[k] || 0);
-  return false;
-};
-
-async function mostrarNovidades() {
-  const lista = window.NOVIDADES || [];
-  const { versao } = await window.central.infoAtualizacao();
-  const vista = config.novidadesVistas;
-  if (!versao || vista === versao) return;
-  // Instalação do zero não é atualização: só guarda a versão, sem cartão.
-  if (!vista && (await window.central.configNova())) { salvar({ novidadesVistas: versao }); return; }
-  // As versões novas desde a última vista; na primeira vez, só a atual.
-  const novas = vista ? lista.filter((n) => versaoMaior(n.versao, vista) && !versaoMaior(n.versao, versao)) : lista.filter((n) => n.versao === versao);
-  if (!novas.length) { salvar({ novidadesVistas: versao }); return; }
-  // Aparece uma vez só por versão: fica marcada como vista já ao abrir (fechar o app sem clicar não traz de volta).
-  salvar({ novidadesVistas: versao });
-  const fechar = () => fundo.remove();
-  const fundo = el('div', { class: 'novidades-fundo', onclick: (ev) => { if (ev.target === fundo) fechar(); } },
-    el('div', { class: 'novidades', role: 'dialog', 'aria-label': 'Novidades' },
-      el('div', { class: 'novidades-topo' },
-        el('span', { class: 'novidades-versao' }, `Versão ${versao}`),
-        el('h2', {}, 'O que mudou')),
-      ...novas.map((n) => el('section', {},
-        novas.length > 1 ? el('h3', {}, `Versão ${n.versao}`) : null,
-        el('ul', {}, ...n.itens.map(([titulo, texto]) => el('li', {}, el('b', {}, titulo), el('span', {}, texto)))))),
-      el('button', { class: 'novidades-ok', onclick: fechar }, 'Entendi')));
-  document.body.append(fundo);
-  fundo.querySelector('.novidades-ok').focus();
-}
-
-function atualizarSeletorConta() {
-  const sel = $('#sn-conta');
-  sel.replaceChildren(...config.contas.map((c, i) =>
-    el('option', { value: String(i) }, `${c.nome}${config.sniper.contas[i].ativo ? ' (ligado)' : ''}`)));
-  sel.value = String(editando);
-  $('#sn-ativo').checked = config.sniper.contas[editando].ativo;
-}
-
-function montarSniper() {
-  atualizarSeletorConta();
-  const sn = config.sniper;
-  $('#sn-margem').value = sn.margemMs;
-  $('#sn-varredura').value = sn.varreduraSeg;
-  $('#sn-mesmo').checked = Boolean(sn.mesmoSorteio);
-  $('#sn-mesmo').addEventListener('change', (e) => aplicar({ mesmoSorteio: e.target.checked }));
-
-  const aplicar = async (parcial) => {
-    await salvar({ sniper: { ...config.sniper, ...parcial } });
-    enviarSniper();
-  };
-  $('#sn-conta').addEventListener('change', (e) => {
-    if (regraEmEdicao) $('#cancelar-edicao').click();
-    editando = Number(e.target.value);
-    definirFiltroConta(editando);
-    atualizarSeletorConta();
-    desenharRegras();
-  });
-  $('#sn-ativo').addEventListener('change', async (e) => {
-    await salvarConta(editando, { ativo: e.target.checked });
-    enviarSniper();
-    atualizarSeletorConta();
-  });
-  $('#sn-margem').addEventListener('change', (e) =>
-    aplicar({ margemMs: Math.min(2500, Math.max(0, Number(e.target.value) || 800)) }));
-  $('#sn-varredura').addEventListener('change', (e) =>
-    aplicar({ varreduraSeg: Math.min(120, Math.max(10, Number(e.target.value) || 20)) }));
-
-  const form = $('#form-regra');
-  const sincronizarTipo = () => {
-    form.classList.toggle('tipo-item', form.tipo.value === 'item');
-    form.classList.toggle('tipo-pokemon', form.tipo.value === 'pokemon');
-    form.maxGold.placeholder = 'Teto em Coins (0 = não compra)';
-    form.maxGemas.placeholder = 'Teto em Gemas (0 = não compra)';
-    form.maxQtd.placeholder = 'Limite de unidades (0 = sem limite)';
-    const media = form.tipo.value === 'item' && form.modo.value === 'media';
-    form.classList.toggle('modo-media', media);
-    if (!form.itemId.value && !form.alvo.value) {
-      $('#item-escolhido').textContent = media ? 'qualquer item do RMT' : 'nenhum item escolhido';
-    }
-  };
-  form.tipo.addEventListener('change', sincronizarTipo);
-  form.querySelectorAll('input[name="modo"]').forEach((r) => r.addEventListener('change', sincronizarTipo));
-  sincronizarTipo();
-
-  const mostrarEscolhido = (it) => {
-    $('#item-escolhido').replaceChildren(it
-      ? el('span', { class: 'chip-item' }, it.icone ? el('img', { src: it.icone, alt: '' }) : null, `${it.name} · id ${it.id}`)
-      : 'nenhum item escolhido');
-  };
-  $('#abrir-catalogo').addEventListener('click', () => abrirCatalogo((it) => {
-    form.alvo.value = it.name;
-    form.itemId.value = it.id;
-    mostrarEscolhido(it);
-  }));
-  form.addEventListener('reset', () => setTimeout(() => mostrarEscolhido(null)));
-
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const f = new FormData(form);
-    const tipo = f.get('tipo');
-    const anterior = regraEmEdicao && config.sniper.contas[editando].regras.find((x) => x.id === regraEmEdicao);
-    const modo = tipo === 'item' ? f.get('modo') || 'fixo' : 'fixo';
-    let regra;
-    if (tipo === 'item') {
-      // Regra de item: a mesma montagem e validação que o celular usa (regras.js).
-      const r = Regras.regraDeItem({
-        alvo: String(f.get('alvo') || '').trim(),
-        itemId: Number(f.get('itemId')) || 0,
-        modo,
-        desconto: Number(f.get('desconto')) || 30,
-        moedaMedia: f.get('moedaMedia') || 'orb',
-        minVendas: Number(f.get('minVendas')) || 0,
-        aprovar: f.get('aprovar') === 'on',
-        maxGold: Number(f.get('maxGold')) || 0,
-        maxGemas: Number(f.get('maxGemas')) || 0,
-        maxQtd: Number(f.get('maxQtd')) || 0
-      }, anterior);
-      if (r.erro) return alert(r.erro);
-      regra = r.valor;
-    } else {
-      regra = {
-        id: anterior ? anterior.id : crypto.randomUUID(),
-        ativa: anterior ? anterior.ativa : true,
-        tipo,
-        alvo: String(f.get('alvo') || '').trim(),
-        itemId: 0,
-        ...lerFiltrosPokemon(f),
-        modo: 'fixo',
-        maxGold: Number(f.get('maxGold')) || 0,
-        maxGemas: Number(f.get('maxGemas')) || 0,
-        maxQtd: Number(f.get('maxQtd')) || 0,
-        compradas: anterior ? anterior.compradas || 0 : 0
+      const mudarTc = (parcial) => {
+        config.topCatch.contas[i] = { ...config.topCatch.contas[i], ...parcial };
+        tcConfigAberto[i] = true;
+        salvar({ topCatch: config.topCatch });
+        desenharCaptura();
       };
-      if (!regra.alvo && !regra.especieId && !temFiltroPokemon(regra)) {
-        return alert('Escolha a espécie ou ao menos um filtro (raridade ou faixa).');
-      }
-      const motivo = Regras.erroTetos('fixo', regra);
-      if (motivo) return alert(motivo);
-    }
-    const atuais = config.sniper.contas[editando].regras;
-    const regras = anterior ? atuais.map((x) => (x.id === anterior.id ? regra : x)) : [...atuais, regra];
-    await salvarConta(editando, { regras });
-    enviarSniper();
-    sairDaEdicao();
-    desenharRegras();
-  });
 
-  // Editar: a regra volta ao formulário; salvar troca a antiga (mantém o id, o liga/desliga e as compradas).
-  const sairDaEdicao = () => {
-    regraEmEdicao = null;
-    form.reset();
-    form.semOutland.checked = true;
-    $('#salvar-regra').textContent = 'Adicionar regra';
-    $('#cancelar-edicao').hidden = true;
-    sincronizarTipo();
-    desenharRegras();
-  };
-  $('#cancelar-edicao').addEventListener('click', sairDaEdicao);
-  editarRegra = (r) => {
-    regraEmEdicao = r.id;
-    form.reset();
-    setTimeout(() => {
-      form.tipo.value = r.tipo;
-      form.alvo.value = r.alvo || '';
-      form.itemId.value = r.itemId || '';
-      form.especieId.value = r.especieId || '';
-      for (const k of ['soShiny', 'soP5', 'soMega', 'soLendario', 'soTmElemental', 'soTmAoe']) form[k].checked = Boolean(r[k]);
-      form.semOutland.checked = r.semOutland !== false;
-      for (const [, a, b] of FAIXAS_REGRA) { form[a].value = r[a] ?? ''; form[b].value = r[b] ?? ''; }
-      form.querySelector(`input[name="modo"][value="${r.modo === 'media' ? 'media' : 'fixo'}"]`).checked = true;
-      form.desconto.value = r.desconto || 30;
-      form.moedaMedia.value = r.moedaMedia || 'orb';
-      form.minVendas.value = r.minVendas ?? 5;
-      form.aprovar.checked = r.modo === 'media' ? r.aprovar !== false : true;
-      form.maxGold.value = r.maxGold || '';
-      form.maxGemas.value = r.maxGemas || '';
-      form.maxQtd.value = r.maxQtd || '';
+      const chkRegiao = (id, rotulo) => {
+        const list = Array.isArray(tc.regioes) && tc.regioes.length ? [...tc.regioes] : [...REGIOES_PADRAO_TOP_CATCH];
+        const tem = list.includes(id);
+        return el('label', { class: 'tc-label-regiao' },
+          el('input', {
+            type: 'checkbox',
+            checked: tem,
+            onchange: (e) => {
+              let nova = e.target.checked ? [...list, id] : list.filter((x) => x !== id);
+              if (!nova.length) nova = ['kanto'];
+              mudarTc({ regioes: nova });
+            }
+          }),
+          rotulo);
+      };
+
+      // Mantém aberto se o usuário já havia aberto o painel de opções
+      const grade = $('#captura-grade');
+      const detAntes = grade?.querySelector(`.cap:nth-child(${i + 1}) .tc-detalhes-config`);
+      const aberto = detAntes ? detAntes.open : Boolean(tcConfigAberto[i]);
+      tcConfigAberto[i] = aberto;
+
+      const det = el('details', {
+        class: 'tc-detalhes-config',
+        open: aberto,
+        ontoggle: (e) => { tcConfigAberto[i] = e.target.open; }
+      },
+        el('summary', { class: 'tc-summary-config' }, '⚙️ Opções do Top Catch'),
+        el('div', { class: 'tc-config-corpo' },
+          el('div', { class: 'tc-config-grupo' },
+            el('b', {}, 'Regiões para Farmar:'),
+            el('div', { class: 'tc-grid-regioes' },
+              ...REGIOES_OPCOES.map(([id, nome]) => chkRegiao(id, nome)))),
+
+          el('div', { class: 'tc-config-grupo linha' },
+            el('label', {}, 'Pokébola preferida: ',
+              el('select', {
+                value: String(config.captura?.contas?.[i]?.ballId || 1),
+                onchange: (e) => {
+                  const bId = Number(e.target.value);
+                  const capCfg = config.captura?.contas?.[i] || {};
+                  const dados = { ballId: bId };
+                  if (capCfg.reposicao?.bola) {
+                    dados.reposicao = { ...capCfg.reposicao, bola: { ...capCfg.reposicao.bola, id: bId } };
+                  }
+                  if (config.topCatch?.contas?.[i]) config.topCatch.contas[i].ballId = bId;
+                  tcConfigAberto[i] = true;
+                  mudarCaptura(i, dados);
+                }
+              },
+                ...Object.entries(NOMES_BOLA).map(([bId, nome]) =>
+                  el('option', { value: String(bId), selected: Number(bId) === Number(config.captura?.contas?.[i]?.ballId || 1) }, nome))))),
+
+          el('div', { class: 'tc-config-grupo linha' },
+            el('label', {}, 'Tempo máx. por rota: ',
+              el('select', {
+                value: String(tc.tempoMaximoHuntMin ?? 10),
+                onchange: (e) => mudarTc({ tempoMaximoHuntMin: Number(e.target.value) })
+              },
+                el('option', { value: '5' }, '5 minutos'),
+                el('option', { value: '10' }, '10 minutos'),
+                el('option', { value: '15' }, '15 minutos'),
+                el('option', { value: '30' }, '30 minutos'),
+                el('option', { value: '0' }, 'Sem limite (até pegar todos)')))),
+
+          el('div', { class: 'tc-config-grupo linha' },
+            el('label', {}, 'Avançar rota: ',
+              el('select', {
+                value: tc.avancarAoCapturar || 'huntCompleta',
+                onchange: (e) => mudarTc({ avancarAoCapturar: e.target.value })
+              },
+                el('option', { value: 'huntCompleta' }, 'Quando pegar todos da rota'),
+                el('option', { value: 'cadaCaptura' }, 'A cada 1 captura nova (rodadas rápidas)')))),
+
+          el('div', { class: 'tc-config-grupo rodape-config' },
+            el('button', {
+              class: 'tc-btn-zerar',
+              title: 'Zerar o placar da semana nesta conta (não altera a sua Pokedex do jogo)',
+              onclick: () => zerarSemanaTopCatch(i)
+            }, '🗑️ Zerar Semana'))));
+
+      if (aberto) det.open = true;
+      return det;
+    }
+
+    async function abrirModalTopCatch(i) {
+      await carregarEspecies();
+      verificarSemanaTopCatch(i);
+      const tc = config.topCatch?.contas?.[i] || PADRAO_TOP_CATCH();
+      const d = hunts.dados[i];
+      const nomeConta = config.contas[i]?.nome || `Conta ${i + 1}`;
+      const semana = obterSemanaBRT();
+
+      // Mapeia onde cada espécie aparece nas hunts liberadas da conta
+      const mapaEspeciesHunts = new Map();
+      if (d?.hunts) {
+        for (const h of d.hunts) {
+          if (!h.liberada || h.slug === 'centro_pokemon') continue;
+          const reg = h.regiao || regiaoDaHunt(h);
+          for (const esp of (h.especies || [])) {
+            if (!esp.pokeId) continue;
+            const regInfo = mapaEspeciesHunts.get(esp.pokeId) || { hunts: [], regiao: reg, nome: esp.nome };
+            if (!regInfo.hunts.includes(h.nome || h.slug)) regInfo.hunts.push(h.nome || h.slug);
+            mapaEspeciesHunts.set(esp.pokeId, regInfo);
+          }
+        }
+      }
+
+      const listaTodas = [...(especies.lista || [])];
+      const idsConhecidos = new Set(listaTodas.map((p) => p.id));
+      for (const [pId, info] of mapaEspeciesHunts.entries()) {
+        if (!idsConhecidos.has(pId)) {
+          idsConhecidos.add(pId);
+          listaTodas.push({ id: pId, nome: info.nome || `Pokémon #${pId}`, regiao: info.regiao });
+        }
+      }
+      for (const [pIdStr, capInfo] of Object.entries(tc.capturados || {})) {
+        const pId = Number(pIdStr);
+        if (pId && !idsConhecidos.has(pId)) {
+          idsConhecidos.add(pId);
+          listaTodas.push({ id: pId, nome: capInfo.nome || `Pokémon #${pId}`, regiao: 'outland' });
+        }
+      }
+
+      let abaAtual = 'todas';
+      let filtroStatus = 'todos';
+      let textoBusca = '';
+
+      const fechar = () => fundo.remove();
+      const fundo = el('div', { class: 'tc-modal-fundo', onclick: (ev) => { if (ev.target === fundo) fechar(); } });
+      const modal = el('div', { class: 'tc-modal', role: 'dialog', 'aria-label': 'Pokédex Top Catch' });
+      fundo.append(modal);
+
+      function desenharCorpoModal() {
+        const totalCaps = Object.keys(tc.capturados || {}).length;
+        const totalLiberados = mapaEspeciesHunts.size;
+        const pct = totalLiberados > 0 ? Math.min(100, Math.round((totalCaps / totalLiberados) * 100)) : 0;
+
+        const abasRegioes = [
+          ['todas', 'Todas as Regiões'],
+          ['kanto', 'Kanto'],
+          ['outland', 'Outland'],
+          ['johto', 'Johto'],
+          ['hoenn', 'Hoenn'],
+          ['sinnoh', 'Sinnoh'],
+          ['unova', 'Unova'],
+          ['kalos', 'Kalos'],
+          ['alola', 'Alola'],
+          ['galar', 'Galar'],
+          ['paldea', 'Paldea']
+        ];
+
+        modal.replaceChildren(
+          el('div', { class: 'tc-modal-cabecalho' },
+            el('div', {},
+              el('h2', {}, `🏆 Pokédex Top Catch — ${nomeConta}`),
+              el('p', { class: 'tc-modal-sub' },
+                `Semana atual: ${semana.rotulo} · `,
+                el('b', {}, `${totalCaps} espécies capturadas`),
+                ` · Encerra sábado 23:59 BRT (virada no domingo 00:00)`)),
+            el('button', { class: 'tc-modal-fechar', onclick: fechar, title: 'Fechar' }, '✕')),
+
+          el('div', { class: 'tc-modal-barra-progresso-wrap' },
+            el('div', { class: 'tc-modal-progresso-info' },
+              el('span', {}, `Progresso nos mapas liberados: ${totalCaps} / ${totalLiberados} (${pct}%)`),
+              el('span', {}, `${semana.diasRestantes} dias restantes`)),
+            el('div', { class: 'tc-barra-trilha' },
+              el('div', { class: 'tc-barra-preenchida', style: `width: ${pct}%;` }))),
+
+          el('div', { class: 'tc-modal-controles' },
+            el('input', {
+              type: 'search',
+              class: 'tc-modal-busca',
+              placeholder: 'Buscar por nome ou número (ex: Bulbasaur ou 1)...',
+              value: textoBusca,
+              oninput: (e) => { textoBusca = e.target.value; desenharGrade(); }
+            }),
+            el('div', { class: 'tc-filtros-status' },
+              el('button', { class: filtroStatus === 'todos' ? 'ativa' : '', onclick: () => { filtroStatus = 'todos'; desenharCorpoModal(); } }, 'Todos'),
+              el('button', { class: filtroStatus === 'faltam' ? 'ativa' : '', onclick: () => { filtroStatus = 'faltam'; desenharCorpoModal(); } }, 'Só Faltantes'),
+              el('button', { class: filtroStatus === 'capturados' ? 'ativa' : '', onclick: () => { filtroStatus = 'capturados'; desenharCorpoModal(); } }, 'Só Capturados'))),
+
+          el('div', { class: 'tc-modal-abas' },
+            ...abasRegioes.map(([id, rotulo]) =>
+              el('button', { class: abaAtual === id ? 'ativa' : '', onclick: () => { abaAtual = id; desenharCorpoModal(); } }, rotulo))),
+
+          el('div', { id: 'tc-modal-grade', class: 'tc-modal-grade' }),
+
+          el('div', { class: 'tc-modal-rodape' },
+            el('span', { id: 'tc-modal-contador' }, `Mostrando ${listaTodas.length} pokémons`),
+            el('small', { class: 'nota' }, 'Dica: você também pode marcar ou desmarcar manualmente se capturou fora do app.'),
+            el('button', { class: 'btn-fechar-modal', onclick: fechar }, 'Fechar'))
+        );
+
+        desenharGrade();
+      }
+
+      function desenharGrade() {
+        const grade = modal.querySelector('#tc-modal-grade');
+        if (!grade) return;
+
+        const filtrada = listaTodas.filter((pk) => {
+          const capInfo = tc.capturados?.[pk.id];
+          const ehCap = Boolean(capInfo);
+          const huntInfo = mapaEspeciesHunts.get(pk.id);
+          const regiao = huntInfo?.regiao || geracaoDe(pk.id);
+
+          if (abaAtual !== 'todas' && regiao !== abaAtual) return false;
+          if (filtroStatus === 'faltam' && ehCap) return false;
+          if (filtroStatus === 'capturados' && !ehCap) return false;
+          if (textoBusca) {
+            const busca = textoBusca.toLowerCase().trim();
+            const bateNome = pk.nome.toLowerCase().includes(busca);
+            const bateNum = String(pk.id) === busca.replace('#', '');
+            if (!bateNome && !bateNum) return false;
+          }
+          return true;
+        });
+
+        const cont = modal.querySelector('#tc-modal-contador');
+        if (cont) cont.textContent = `Mostrando ${filtrada.length} pokémons`;
+
+        if (!filtrada.length) {
+          grade.replaceChildren(el('p', { class: 'vazio' }, 'Nenhum pokémon encontrado com os filtros selecionados.'));
+          return;
+        }
+
+        grade.replaceChildren(...filtrada.slice(0, 300).map((pk) => {
+          const capInfo = tc.capturados?.[pk.id];
+          const ehCap = Boolean(capInfo);
+          const huntInfo = mapaEspeciesHunts.get(pk.id);
+
+          const chk = el('input', {
+            type: 'checkbox',
+            checked: ehCap,
+            title: ehCap ? 'Desmarcar do Top Catch' : 'Marcar como capturado no Top Catch',
+            onchange: async (ev) => {
+              tc.capturados = tc.capturados || {};
+              if (ev.target.checked) {
+                tc.capturados[pk.id] = {
+                  pokeId: pk.id,
+                  nome: pk.nome,
+                  em: Date.now(),
+                  manual: true
+                };
+              } else {
+                delete tc.capturados[pk.id];
+              }
+              await salvar({ topCatch: config.topCatch });
+              desenharCaptura();
+              desenharCorpoModal();
+            }
+          });
+
+          let statusBadge = null;
+          if (ehCap) {
+            const dataStr = capInfo.em ? new Date(capInfo.em).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : '';
+            statusBadge = el('span', { class: 'tc-pk-tag capturado' }, `✅ Capturado${dataStr ? ` (${dataStr})` : ''}`);
+          } else if (huntInfo && huntInfo.hunts.length) {
+            statusBadge = el('span', { class: 'tc-pk-tag pendente', title: `Rotas: ${huntInfo.hunts.join(', ')}` }, `⏳ ${huntInfo.hunts[0]}${huntInfo.hunts.length > 1 ? ` +${huntInfo.hunts.length - 1}` : ''}`);
+          } else {
+            statusBadge = el('span', { class: 'tc-pk-tag bloqueado' }, '🔒 Não disponível');
+          }
+
+          return el('div', { class: 'tc-pk-card' + (ehCap ? ' capturado' : '') },
+            el('div', { class: 'tc-pk-topo' },
+              el('span', { class: 'tc-pk-dex' }, `#${pk.id}`),
+              chk),
+            spriteDaEspecie(pk.id, 'tc-pk-sprite'),
+            el('b', { class: 'tc-pk-nome' }, pk.nome),
+            statusBadge);
+        }));
+      }
+
+      document.body.append(fundo);
+      desenharCorpoModal();
+    }
+
+    let timerTopCatch = null;
+    function iniciarLoopTopCatch() {
+      if (timerTopCatch) clearInterval(timerTopCatch);
+      timerTopCatch = setInterval(() => {
+        for (let i = 0; i < 4; i++) {
+          const tc = config.topCatch?.contas?.[i];
+          const cap = config.captura?.contas?.[i];
+          if (tc && tc.ativo && cap && cap.ativo && cap.modo === 'topCatch') {
+            executarCicloTopCatch(i);
+          }
+        }
+      }, 4000);
+    }
+
+    function montarCaptura() {
+      // Configs antigas (sem a aba Captura) ganham o padrão desligado.
+      if (!config.captura || !Array.isArray(config.captura.contas) || config.captura.contas.length !== 4) {
+        config.captura = { contas: [0, 1, 2, 3].map(() => ({ ativo: false, modo: 'capturar', ballId: 1 })) };
+      }
+      // Configs da 0.2.2 (sem reposição) ganham o padrão desligado.
+      for (const c of config.captura.contas) if (!c.reposicao) c.reposicao = REPOSICAO_PADRAO();
+
+      if (!config.topCatch || !Array.isArray(config.topCatch.contas) || config.topCatch.contas.length !== 4) {
+        config.topCatch = { contas: [0, 1, 2, 3].map(() => PADRAO_TOP_CATCH()) };
+      }
+      for (let i = 0; i < 4; i++) {
+        if (!config.topCatch.contas[i]) config.topCatch.contas[i] = PADRAO_TOP_CATCH();
+        const tc = config.topCatch.contas[i];
+        if (tc && Array.isArray(tc.regioes) && !tc.regioes.includes('outland')) {
+          const idxK = tc.regioes.indexOf('kanto');
+          if (idxK >= 0) tc.regioes.splice(idxK + 1, 0, 'outland');
+          else tc.regioes.unshift('outland');
+        }
+        const cap = config.captura?.contas?.[i];
+        if (cap?.reposicao?.bola?.ativo && cap.reposicao.bola.id && cap.ballId !== cap.reposicao.bola.id) {
+          cap.ballId = cap.reposicao.bola.id;
+        }
+        if (cap?.ballId && config.topCatch.contas[i].ballId !== cap.ballId) {
+          config.topCatch.contas[i].ballId = cap.ballId;
+        }
+        verificarSemanaTopCatch(i);
+      }
+
+      document.querySelector('.abas button[data-vista="captura"]').addEventListener('click', () => setTimeout(desenharCaptura, 0));
+      desenharCaptura();
+      iniciarLoopTopCatch();
+    }
+
+    // ------------------------------------------------------------------ Novidades (depois de atualizar)
+
+    const versaoMaior = (a, b) => {
+      const pa = String(a).split('.').map(Number); const pb = String(b).split('.').map(Number);
+      for (let k = 0; k < 3; k++) if ((pa[k] || 0) !== (pb[k] || 0)) return (pa[k] || 0) > (pb[k] || 0);
+      return false;
+    };
+
+    async function mostrarNovidades() {
+      const lista = window.NOVIDADES || [];
+      const { versao } = await window.central.infoAtualizacao();
+      const vista = config.novidadesVistas;
+      if (!versao || vista === versao) return;
+      // Instalação do zero não é atualização: só guarda a versão, sem cartão.
+      if (!vista && (await window.central.configNova())) { salvar({ novidadesVistas: versao }); return; }
+      // As versões novas desde a última vista; na primeira vez, só a atual.
+      const novas = vista ? lista.filter((n) => versaoMaior(n.versao, vista) && !versaoMaior(n.versao, versao)) : lista.filter((n) => n.versao === versao);
+      if (!novas.length) { salvar({ novidadesVistas: versao }); return; }
+      // Aparece uma vez só por versão: fica marcada como vista já ao abrir (fechar o app sem clicar não traz de volta).
+      salvar({ novidadesVistas: versao });
+      const fechar = () => fundo.remove();
+      const fundo = el('div', { class: 'novidades-fundo', onclick: (ev) => { if (ev.target === fundo) fechar(); } },
+        el('div', { class: 'novidades', role: 'dialog', 'aria-label': 'Novidades' },
+          el('div', { class: 'novidades-topo' },
+            el('span', { class: 'novidades-versao' }, `Versão ${versao}`),
+            el('h2', {}, 'O que mudou')),
+          ...novas.map((n) => el('section', {},
+            novas.length > 1 ? el('h3', {}, `Versão ${n.versao}`) : null,
+            el('ul', {}, ...n.itens.map(([titulo, texto]) => el('li', {}, el('b', {}, titulo), el('span', {}, texto)))))),
+          el('button', { class: 'novidades-ok', onclick: fechar }, 'Entendi')));
+      document.body.append(fundo);
+      fundo.querySelector('.novidades-ok').focus();
+    }
+
+    function atualizarSeletorConta() {
+      const sel = $('#sn-conta');
+      sel.replaceChildren(...config.contas.map((c, i) =>
+        el('option', { value: String(i) }, `${c.nome}${config.sniper.contas[i].ativo ? ' (ligado)' : ''}`)));
+      sel.value = String(editando);
+      $('#sn-ativo').checked = config.sniper.contas[editando].ativo;
+    }
+
+    function montarSniper() {
+      atualizarSeletorConta();
+      const sn = config.sniper;
+      $('#sn-margem').value = sn.margemMs;
+      $('#sn-varredura').value = sn.varreduraSeg;
+      $('#sn-mesmo').checked = Boolean(sn.mesmoSorteio);
+      $('#sn-mesmo').addEventListener('change', (e) => aplicar({ mesmoSorteio: e.target.checked }));
+
+      const aplicar = async (parcial) => {
+        await salvar({ sniper: { ...config.sniper, ...parcial } });
+        enviarSniper();
+      };
+      $('#sn-conta').addEventListener('change', (e) => {
+        if (regraEmEdicao) $('#cancelar-edicao').click();
+        editando = Number(e.target.value);
+        definirFiltroConta(editando);
+        atualizarSeletorConta();
+        desenharRegras();
+      });
+      $('#sn-ativo').addEventListener('change', async (e) => {
+        await salvarConta(editando, { ativo: e.target.checked });
+        enviarSniper();
+        atualizarSeletorConta();
+      });
+      $('#sn-margem').addEventListener('change', (e) =>
+        aplicar({ margemMs: Math.min(2500, Math.max(0, Number(e.target.value) || 800)) }));
+      $('#sn-varredura').addEventListener('change', (e) =>
+        aplicar({ varreduraSeg: Math.min(120, Math.max(10, Number(e.target.value) || 20)) }));
+
+      const form = $('#form-regra');
+      const sincronizarTipo = () => {
+        form.classList.toggle('tipo-item', form.tipo.value === 'item');
+        form.classList.toggle('tipo-pokemon', form.tipo.value === 'pokemon');
+        form.maxGold.placeholder = 'Teto em Coins (0 = não compra)';
+        form.maxGemas.placeholder = 'Teto em Gemas (0 = não compra)';
+        form.maxQtd.placeholder = 'Limite de unidades (0 = sem limite)';
+        const media = form.tipo.value === 'item' && form.modo.value === 'media';
+        form.classList.toggle('modo-media', media);
+        if (!form.itemId.value && !form.alvo.value) {
+          $('#item-escolhido').textContent = media ? 'qualquer item do RMT' : 'nenhum item escolhido';
+        }
+      };
+      form.tipo.addEventListener('change', sincronizarTipo);
+      form.querySelectorAll('input[name="modo"]').forEach((r) => r.addEventListener('change', sincronizarTipo));
       sincronizarTipo();
-      if (r.tipo === 'item' && (r.itemId || r.alvo)) {
-        const it = catalogo.lista.find((x) => (r.itemId && x.id === Number(r.itemId)) || x.name.toLowerCase() === String(r.alvo).toLowerCase());
-        mostrarEscolhido(it || { name: r.alvo || `Item #${r.itemId}`, id: r.itemId || '?' });
-      }
-      if (r.tipo === 'pokemon' && r.especieId) {
-        $('#especie-escolhida').replaceChildren(el('span', { class: 'chip-item' }, spriteDaEspecie(r.especieId, 'chip-sprite'), `#${r.especieId} ${r.alvo}`));
-      }
-      $('#salvar-regra').textContent = 'Salvar alterações';
-      $('#cancelar-edicao').hidden = false;
+
+      const mostrarEscolhido = (it) => {
+        $('#item-escolhido').replaceChildren(it
+          ? el('span', { class: 'chip-item' }, it.icone ? el('img', { src: it.icone, alt: '' }) : null, `${it.name} · id ${it.id}`)
+          : 'nenhum item escolhido');
+      };
+      $('#abrir-catalogo').addEventListener('click', () => abrirCatalogo((it) => {
+        form.alvo.value = it.name;
+        form.itemId.value = it.id;
+        mostrarEscolhido(it);
+      }));
+      form.addEventListener('reset', () => setTimeout(() => mostrarEscolhido(null)));
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const f = new FormData(form);
+        const tipo = f.get('tipo');
+        const anterior = regraEmEdicao && config.sniper.contas[editando].regras.find((x) => x.id === regraEmEdicao);
+        const modo = tipo === 'item' ? f.get('modo') || 'fixo' : 'fixo';
+        let regra;
+        if (tipo === 'item') {
+          // Regra de item: a mesma montagem e validação que o celular usa (regras.js).
+          const r = Regras.regraDeItem({
+            alvo: String(f.get('alvo') || '').trim(),
+            itemId: Number(f.get('itemId')) || 0,
+            modo,
+            desconto: Number(f.get('desconto')) || 30,
+            moedaMedia: f.get('moedaMedia') || 'orb',
+            minVendas: Number(f.get('minVendas')) || 0,
+            aprovar: f.get('aprovar') === 'on',
+            maxGold: Number(f.get('maxGold')) || 0,
+            maxGemas: Number(f.get('maxGemas')) || 0,
+            maxQtd: Number(f.get('maxQtd')) || 0
+          }, anterior);
+          if (r.erro) return alert(r.erro);
+          regra = r.valor;
+        } else {
+          regra = {
+            id: anterior ? anterior.id : crypto.randomUUID(),
+            ativa: anterior ? anterior.ativa : true,
+            tipo,
+            alvo: String(f.get('alvo') || '').trim(),
+            itemId: 0,
+            ...lerFiltrosPokemon(f),
+            modo: 'fixo',
+            maxGold: Number(f.get('maxGold')) || 0,
+            maxGemas: Number(f.get('maxGemas')) || 0,
+            maxQtd: Number(f.get('maxQtd')) || 0,
+            compradas: anterior ? anterior.compradas || 0 : 0
+          };
+          if (!regra.alvo && !regra.especieId && !temFiltroPokemon(regra)) {
+            return alert('Escolha a espécie ou ao menos um filtro (raridade ou faixa).');
+          }
+          const motivo = Regras.erroTetos('fixo', regra);
+          if (motivo) return alert(motivo);
+        }
+        const atuais = config.sniper.contas[editando].regras;
+        const regras = anterior ? atuais.map((x) => (x.id === anterior.id ? regra : x)) : [...atuais, regra];
+        await salvarConta(editando, { regras });
+        enviarSniper();
+        sairDaEdicao();
+        desenharRegras();
+      });
+
+      // Editar: a regra volta ao formulário; salvar troca a antiga (mantém o id, o liga/desliga e as compradas).
+      const sairDaEdicao = () => {
+        regraEmEdicao = null;
+        form.reset();
+        form.semOutland.checked = true;
+        $('#salvar-regra').textContent = 'Adicionar regra';
+        $('#cancelar-edicao').hidden = true;
+        sincronizarTipo();
+        desenharRegras();
+      };
+      $('#cancelar-edicao').addEventListener('click', sairDaEdicao);
+      editarRegra = (r) => {
+        regraEmEdicao = r.id;
+        form.reset();
+        setTimeout(() => {
+          form.tipo.value = r.tipo;
+          form.alvo.value = r.alvo || '';
+          form.itemId.value = r.itemId || '';
+          form.especieId.value = r.especieId || '';
+          for (const k of ['soShiny', 'soP5', 'soMega', 'soLendario', 'soTmElemental', 'soTmAoe']) form[k].checked = Boolean(r[k]);
+          form.semOutland.checked = r.semOutland !== false;
+          for (const [, a, b] of FAIXAS_REGRA) { form[a].value = r[a] ?? ''; form[b].value = r[b] ?? ''; }
+          form.querySelector(`input[name="modo"][value="${r.modo === 'media' ? 'media' : 'fixo'}"]`).checked = true;
+          form.desconto.value = r.desconto || 30;
+          form.moedaMedia.value = r.moedaMedia || 'orb';
+          form.minVendas.value = r.minVendas ?? 5;
+          form.aprovar.checked = r.modo === 'media' ? r.aprovar !== false : true;
+          form.maxGold.value = r.maxGold || '';
+          form.maxGemas.value = r.maxGemas || '';
+          form.maxQtd.value = r.maxQtd || '';
+          sincronizarTipo();
+          if (r.tipo === 'item' && (r.itemId || r.alvo)) {
+            const it = catalogo.lista.find((x) => (r.itemId && x.id === Number(r.itemId)) || x.name.toLowerCase() === String(r.alvo).toLowerCase());
+            mostrarEscolhido(it || { name: r.alvo || `Item #${r.itemId}`, id: r.itemId || '?' });
+          }
+          if (r.tipo === 'pokemon' && r.especieId) {
+            $('#especie-escolhida').replaceChildren(el('span', { class: 'chip-item' }, spriteDaEspecie(r.especieId, 'chip-sprite'), `#${r.especieId} ${r.alvo}`));
+          }
+          $('#salvar-regra').textContent = 'Salvar alterações';
+          $('#cancelar-edicao').hidden = false;
+          desenharRegras();
+          form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 10);
+      };
+
+      $('#abrir-especies').addEventListener('click', () => abrirEspecies((esp) => {
+        form.alvo.value = esp ? esp.nome : '';
+        form.especieId.value = esp ? esp.id : '';
+        $('#especie-escolhida').replaceChildren(esp
+          ? el('span', { class: 'chip-item' }, spriteDaEspecie(esp.id, 'chip-sprite'), `#${esp.id} ${esp.nome}`)
+          : 'qualquer espécie');
+      }));
+      form.addEventListener('reset', () => setTimeout(() => $('#especie-escolhida').replaceChildren('qualquer espécie')));
+
+      // Limpa tudo menos o tipo da regra; "Omitir variantes de Outland" volta ligado, como numa regra nova.
+      $('#limpar-filtros').addEventListener('click', () => {
+        const tipo = form.tipo.value;
+        form.reset();
+        form.tipo.value = tipo;
+        form.especieId.value = '';
+        form.semOutland.checked = true;
+        sincronizarTipo();
+      });
+
+      $('#limpar-log').addEventListener('click', () => $('#log').replaceChildren());
       desenharRegras();
-      form.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 10);
-  };
-
-  $('#abrir-especies').addEventListener('click', () => abrirEspecies((esp) => {
-    form.alvo.value = esp ? esp.nome : '';
-    form.especieId.value = esp ? esp.id : '';
-    $('#especie-escolhida').replaceChildren(esp
-      ? el('span', { class: 'chip-item' }, spriteDaEspecie(esp.id, 'chip-sprite'), `#${esp.id} ${esp.nome}`)
-      : 'qualquer espécie');
-  }));
-  form.addEventListener('reset', () => setTimeout(() => $('#especie-escolhida').replaceChildren('qualquer espécie')));
-
-  // Limpa tudo menos o tipo da regra; "Omitir variantes de Outland" volta ligado, como numa regra nova.
-  $('#limpar-filtros').addEventListener('click', () => {
-    const tipo = form.tipo.value;
-    form.reset();
-    form.tipo.value = tipo;
-    form.especieId.value = '';
-    form.semOutland.checked = true;
-    sincronizarTipo();
-  });
-
-  $('#limpar-log').addEventListener('click', () => $('#log').replaceChildren());
-  desenharRegras();
-}
-
-function descreverRegra(r) {
-  const partes = [];
-  if (r.tipo === 'pokemon') {
-    if (r.soShiny) partes.push('shiny');
-    if (r.soP5) partes.push('P5');
-    if (r.soMega) partes.push('Mega');
-    if (r.soLendario) partes.push('lendário');
-    if (r.soTmElemental) partes.push('TM Elemental');
-    if (r.soTmAoe) partes.push('TM AoE');
-    for (const [rotulo, a, b] of FAIXAS_REGRA) {
-      if (r[a] || r[b]) partes.push(`${rotulo} ${r[a] || '…'}–${r[b] || '…'}`);
     }
-    if (r.semOutland !== false) partes.push('sem Outland');
-  } else if (r.itemId) partes.push(`id ${r.itemId}`);
-  if (r.modo === 'media') {
-    const moeda = { orb: 'Gemas', gold: 'Coins', ambas: 'Coins e Gemas' }[r.moedaMedia || 'orb'];
-    partes.push(`≥ ${r.desconto}% abaixo da média em ${moeda}`, `mín. ${r.minVendas || 0} vendas/semana`);
-    if (r.aprovar) partes.push('pede aprovação');
-  }
-  if (r.maxGold) partes.push(`≤ ${fmt(r.maxGold)} Coins`);
-  if (r.maxGemas) partes.push(`≤ ${fmt(r.maxGemas)} Gemas`);
-  partes.push(r.maxQtd ? `${r.compradas || 0}/${r.maxQtd} un.` : `${r.compradas || 0} compradas`);
-  return partes.join(' · ');
-}
 
-function iconeDaRegra(r) {
-  const it = catalogo.lista.find((x) => (r.itemId && x.id === Number(r.itemId)) || x.name.toLowerCase() === String(r.alvo).toLowerCase());
-  return it ? it.icone : '';
-}
+    function descreverRegra(r) {
+      const partes = [];
+      if (r.tipo === 'pokemon') {
+        if (r.soShiny) partes.push('shiny');
+        if (r.soP5) partes.push('P5');
+        if (r.soMega) partes.push('Mega');
+        if (r.soLendario) partes.push('lendário');
+        if (r.soTmElemental) partes.push('TM Elemental');
+        if (r.soTmAoe) partes.push('TM AoE');
+        for (const [rotulo, a, b] of FAIXAS_REGRA) {
+          if (r[a] || r[b]) partes.push(`${rotulo} ${r[a] || '…'}–${r[b] || '…'}`);
+        }
+        if (r.semOutland !== false) partes.push('sem Outland');
+      } else if (r.itemId) partes.push(`id ${r.itemId}`);
+      if (r.modo === 'media') {
+        const moeda = { orb: 'Gemas', gold: 'Coins', ambas: 'Coins e Gemas' }[r.moedaMedia || 'orb'];
+        partes.push(`≥ ${r.desconto}% abaixo da média em ${moeda}`, `mín. ${r.minVendas || 0} vendas/semana`);
+        if (r.aprovar) partes.push('pede aprovação');
+      }
+      if (r.maxGold) partes.push(`≤ ${fmt(r.maxGold)} Coins`);
+      if (r.maxGemas) partes.push(`≤ ${fmt(r.maxGemas)} Gemas`);
+      partes.push(r.maxQtd ? `${r.compradas || 0}/${r.maxQtd} un.` : `${r.compradas || 0} compradas`);
+      return partes.join(' · ');
+    }
 
-let regraEmEdicao = null;
-let editarRegra = () => { };
+    function iconeDaRegra(r) {
+      const it = catalogo.lista.find((x) => (r.itemId && x.id === Number(r.itemId)) || x.name.toLowerCase() === String(r.alvo).toLowerCase());
+      return it ? it.icone : '';
+    }
 
-function desenharRegras() {
-  const lista = $('#lista-regras');
-  const i = editando;
-  const regras = config.sniper.contas[i].regras;
-  if (!regras.length) return lista.replaceChildren(el('p', { class: 'vazio' }, 'Nenhuma regra nesta conta ainda.'));
+    let regraEmEdicao = null;
+    let editarRegra = () => { };
 
-  const mudar = async (id, fn) => {
-    const novas = fn(config.sniper.contas[i].regras.map((r) => ({ ...r })), id);
-    await salvarConta(i, { regras: novas });
-    enviarSniper();
-    desenharRegras();
-  };
-  lista.replaceChildren(...regras.map((r) =>
-    el('div', { class: 'regra' + (r.ativa ? '' : ' pausada') + (r.id === regraEmEdicao ? ' em-edicao' : '') },
-      r.tipo === 'item' && iconeDaRegra(r) ? el('img', { class: 'ico-regra', src: iconeDaRegra(r), alt: '' }) : null,
-      r.tipo === 'pokemon' && r.especieId ? spriteDaEspecie(r.especieId, 'ico-regra') : null,
-      el('div', { class: 'desc' },
-        `${r.tipo === 'item' ? 'Item' : 'Pokémon'}: ${r.alvo || (r.tipo === 'item' ? 'qualquer item do RMT' : 'qualquer espécie')}`,
-        el('small', {}, descreverRegra(r))),
-      el('button', { onclick: () => editarRegra(r) }, 'Editar'),
-      el('button', { onclick: () => mudar(r.id, (rs, id) => rs.map((x) => (x.id === id ? { ...x, ativa: !x.ativa } : x))) },
-        r.ativa ? 'Pausar' : 'Ativar'),
-      el('button', { title: 'Zerar contador', onclick: () => mudar(r.id, (rs, id) => rs.map((x) => (x.id === id ? { ...x, compradas: 0 } : x))) }, '0'),
-      el('button', { title: 'Remover', onclick: () => mudar(r.id, (rs, id) => rs.filter((x) => x.id !== id)) }, '✕'))));
-}
+    function desenharRegras() {
+      const lista = $('#lista-regras');
+      const i = editando;
+      const regras = config.sniper.contas[i].regras;
+      if (!regras.length) return lista.replaceChildren(el('p', { class: 'vazio' }, 'Nenhuma regra nesta conta ainda.'));
 
-function adicionarLog(i, d) {
-  const log = $('#log');
-  // Cópia para o Registro do celular (só as últimas 100 de cada conta).
-  const linhas = registroCelular[i];
-  linhas.push({ em: d.em || Date.now(), nivel: d.nivel === 'erro' ? 'erro' : d.nivel === 'aviso' || d.nivel === 'recusado' ? 'aviso' : 'info', msg: String(d.msg || '') });
-  if (linhas.length > 100) linhas.splice(0, linhas.length - 100);
-  celularSujo.registro.add(i);
-  const hora = new Date(d.em || Date.now()).toLocaleTimeString('pt-BR');
-  log.prepend(el('div', { class: 'item', 'data-conta': String(i) },
-    el('span', { class: 'hora' }, hora),
-    el('span', { class: 'conta-log' }, config.contas[i].nome),
-    el('span', { class: d.nivel }, d.msg)));
-  while (log.childElementCount > MAX_LOG) log.lastElementChild.remove();
-}
+      const mudar = async (id, fn) => {
+        const novas = fn(config.sniper.contas[i].regras.map((r) => ({ ...r })), id);
+        await salvarConta(i, { regras: novas });
+        enviarSniper();
+        desenharRegras();
+      };
+      lista.replaceChildren(...regras.map((r) =>
+        el('div', { class: 'regra' + (r.ativa ? '' : ' pausada') + (r.id === regraEmEdicao ? ' em-edicao' : '') },
+          r.tipo === 'item' && iconeDaRegra(r) ? el('img', { class: 'ico-regra', src: iconeDaRegra(r), alt: '' }) : null,
+          r.tipo === 'pokemon' && r.especieId ? spriteDaEspecie(r.especieId, 'ico-regra') : null,
+          el('div', { class: 'desc' },
+            `${r.tipo === 'item' ? 'Item' : 'Pokémon'}: ${r.alvo || (r.tipo === 'item' ? 'qualquer item do RMT' : 'qualquer espécie')}`,
+            el('small', {}, descreverRegra(r))),
+          el('button', { onclick: () => editarRegra(r) }, 'Editar'),
+          el('button', { onclick: () => mudar(r.id, (rs, id) => rs.map((x) => (x.id === id ? { ...x, ativa: !x.ativa } : x))) },
+            r.ativa ? 'Pausar' : 'Ativar'),
+          el('button', { title: 'Zerar contador', onclick: () => mudar(r.id, (rs, id) => rs.map((x) => (x.id === id ? { ...x, compradas: 0 } : x))) }, '0'),
+          el('button', { title: 'Remover', onclick: () => mudar(r.id, (rs, id) => rs.filter((x) => x.id !== id)) }, '✕'))));
+    }
 
-// ------------------------------------------------------------------ Lives
+    function adicionarLog(i, d) {
+      const log = $('#log');
+      // Cópia para o Registro do celular (só as últimas 100 de cada conta).
+      const linhas = registroCelular[i];
+      linhas.push({ em: d.em || Date.now(), nivel: d.nivel === 'erro' ? 'erro' : d.nivel === 'aviso' || d.nivel === 'recusado' ? 'aviso' : 'info', msg: String(d.msg || '') });
+      if (linhas.length > 100) linhas.splice(0, linhas.length - 100);
+      celularSujo.registro.add(i);
+      const hora = new Date(d.em || Date.now()).toLocaleTimeString('pt-BR');
+      log.prepend(el('div', { class: 'item', 'data-conta': String(i) },
+        el('span', { class: 'hora' }, hora),
+        el('span', { class: 'conta-log' }, config.contas[i].nome),
+        el('span', { class: d.nivel }, d.msg)));
+      while (log.childElementCount > MAX_LOG) log.lastElementChild.remove();
+    }
 
-// O formato do bloco `twitch` do jogo não é documentado: procura qualquer lista de canais dentro dele.
-// Aceita os formatos prováveis: canal com campo "ao vivo", canal com espectadores, ou listas separadas
-// ("aoVivo"/"lives" e "offline"), inclusive listas só de nomes.
-const CHAVE_AO_VIVO = /vivo|live|online|noar|stream/i;
-const CHAVE_OFFLINE = /off/i;
+    // ------------------------------------------------------------------ Lives
 
-function canaisDoBloco(bloco, plataforma) {
-  const achados = [];
-  const visitar = (v, profundidade, chave) => {
-    if (!v || typeof v !== 'object' || profundidade > 3) return;
-    if (Array.isArray(v)) {
-      // O nome da lista diz se quem está nela está no ar, quando o canal em si não diz.
-      const listaAoVivo = CHAVE_AO_VIVO.test(chave) && !CHAVE_OFFLINE.test(chave);
-      for (const it of v) {
-        if (typeof it === 'string') {
-          achados.push({ plataforma, nome: it, aoVivo: listaAoVivo, viewers: 0 });
+    // O formato do bloco `twitch` do jogo não é documentado: procura qualquer lista de canais dentro dele.
+    // Aceita os formatos prováveis: canal com campo "ao vivo", canal com espectadores, ou listas separadas
+    // ("aoVivo"/"lives" e "offline"), inclusive listas só de nomes.
+    const CHAVE_AO_VIVO = /vivo|live|online|noar|stream/i;
+    const CHAVE_OFFLINE = /off/i;
+
+    function canaisDoBloco(bloco, plataforma) {
+      const achados = [];
+      const visitar = (v, profundidade, chave) => {
+        if (!v || typeof v !== 'object' || profundidade > 3) return;
+        if (Array.isArray(v)) {
+          // O nome da lista diz se quem está nela está no ar, quando o canal em si não diz.
+          const listaAoVivo = CHAVE_AO_VIVO.test(chave) && !CHAVE_OFFLINE.test(chave);
+          for (const it of v) {
+            if (typeof it === 'string') {
+              achados.push({ plataforma, nome: it, aoVivo: listaAoVivo, viewers: 0 });
+              continue;
+            }
+            if (!it || typeof it !== 'object') continue;
+            const nome = it.login || it.canal || it.nome || it.nick || it.name || it.slug || it.display || it.user_login || it.usuario;
+            if (typeof nome !== 'string') continue;
+            const viewers = Number(it.viewers ?? it.espectadores ?? it.viewerCount ?? it.viewer_count ?? 0) || 0;
+            const campo = it.aoVivo ?? it.live ?? it.online ?? it.noAr ?? it.isLive ?? it.ao_vivo;
+            const vivo = campo !== undefined ? Boolean(campo) : (listaAoVivo || viewers > 0);
+            achados.push({ plataforma, nome, aoVivo: vivo, viewers });
+          }
+          return;
+        }
+        for (const k of Object.keys(v)) visitar(v[k], profundidade + 1, k);
+      };
+      visitar(bloco, 0, '');
+      return achados;
+    }
+
+    function atualizarLives() {
+      const novos = {};
+      for (const c of contas) {
+        if (!c.lives) continue;
+        for (const ch of [...canaisDoBloco(c.lives.twitch, 'twitch'), ...canaisDoBloco(c.lives.kick, 'kick')]) {
+          const k = `${ch.plataforma}:${ch.nome.toLowerCase()}`;
+          const atual = novos[k];
+          novos[k] = atual ? { ...atual, aoVivo: atual.aoVivo || ch.aoVivo, viewers: Math.max(atual.viewers, ch.viewers) } : ch;
+        }
+      }
+
+      for (const [k, ch] of Object.entries(novos)) {
+        const antes = estadoLives[k];
+        if (livesCarregadas && ch.aoVivo && antes && !antes.aoVivo) {
+          abrirLiveSozinha(ch);
+        }
+        estadoLives[k] = ch;
+      }
+      if (Object.keys(novos).length) livesCarregadas = true;
+      desenharLives();
+    }
+
+    // Abre a live nova na conta escolhida, se ela tiver o login daquela plataforma. Uma conta só.
+    function abrirLiveSozinha(ch) {
+      const auto = config.autoLive || {};
+      if (!auto.ativo) return;
+      const i = Number(auto.conta) || 0;
+      const logada = ch.plataforma === 'kick' ? Boolean(contas[i] && contas[i].lives && contas[i].lives.kick) : twitchLogado[i];
+      if (!logada) return;
+      if (document.querySelector(`#players .player[data-chave="${i}:${ch.plataforma}:${ch.nome.toLowerCase()}"]`)) return;
+      abrirLive(ch, i);
+    }
+
+    function desenharLives() {
+      const lista = Object.values(estadoLives).sort((a, b) => Number(b.aoVivo) - Number(a.aoVivo) || b.viewers - a.viewers);
+      const noAr = lista.filter((c) => c.aoVivo).length;
+      const selo = $('#selo-lives');
+      selo.textContent = String(noAr);
+      selo.classList.toggle('vivo', noAr > 0);
+
+      const alvo = $('#lista-lives');
+      if (!lista.length) {
+        alvo.replaceChildren(el('p', { class: 'vazio' }, 'Aguardando o jogo enviar a lista de canais oficiais (entre em uma conta).'));
+      } else {
+        const aoVivo = lista.filter((c) => c.aoVivo);
+        const conta = () => Number(config.contaLives) || 0;
+        // Abrir todas / só Twitch / só Kick: o botão fica apagado quando não há live no ar daquela plataforma.
+        const noAr = (plataforma) => aoVivo.some((c) => c.plataforma === plataforma);
+        const barraTodas = el('div', { class: 'live barra-abrir' },
+          el('span', { class: 'nome-canal' }, `${aoVivo.length} ao vivo agora`),
+          el('button', { disabled: !aoVivo.length, onclick: () => abrirAoVivo() }, `Abrir todas na ${config.contas[conta()].nome}`),
+          el('button', { disabled: !noAr('twitch'), onclick: () => abrirAoVivo('twitch') }, 'Abrir só Twitch'),
+          el('button', { disabled: !noAr('kick'), onclick: () => abrirAoVivo('kick') }, 'Abrir só Kick'));
+        alvo.replaceChildren(barraTodas, ...lista.map((ch) =>
+          el('div', { class: 'live' + (ch.aoVivo ? ' no-ar' : '') },
+            el('span', { class: 'plataforma ' + ch.plataforma }, ch.plataforma === 'kick' ? 'KICK' : 'TWITCH'),
+            el('span', { class: 'nome-canal' }, ch.nome),
+            el('span', { class: 'estado' }, ch.aoVivo ? `AO VIVO${ch.viewers ? ` · ${fmt(ch.viewers)}` : ''}` : 'offline'),
+            ch.aoVivo ? el('button', { onclick: () => abrirLive(ch, conta()) }, 'Assistir') : null)));
+      }
+
+      $('#bonus-contas').replaceChildren(...contas.map((c, i) => {
+        const tw = c.lives && c.lives.twitch;
+        const partes = [];
+        if (tw && typeof tw === 'object') {
+          partes.push(tw.login ? `vinculada no jogo: ${tw.login}` : 'Twitch não vinculada no jogo');
+          if (tw.assistindo) partes.push(`bônus ativo${tw.pctAtual ? ` (+${tw.pctAtual}%)` : ''}`);
+        }
+        partes.push(twitchLogado[i] ? `Twitch logada no app${twitchUsuario[i] ? ': ' + twitchUsuario[i] : ''}` : 'Twitch NÃO logada no app');
+        // O bônus só vale se a Twitch logada no app for a mesma vinculada no jogo.
+        const diferente = tw && tw.login && twitchUsuario[i] && tw.login.toLowerCase() !== twitchUsuario[i].toLowerCase();
+        return el('div', { class: 'cartao' + (diferente ? ' alerta-twitch' : '') }, config.contas[i].nome,
+          el('small', {}, partes.join(' · ')),
+          diferente ? el('small', { class: 'aviso-twitch' }, `A Twitch do app (${twitchUsuario[i]}) não é a vinculada no jogo (${tw.login}): o bônus não conta. Entre na Twitch certa.`) : null,
+          el('div', { class: 'acoes-login' },
+            el('button', { onclick: () => entrar(i, 'twitch') }, 'Entrar na Twitch'),
+            el('button', { onclick: () => entrar(i, 'kick') }, 'Entrar na Kick')));
+      }));
+    }
+
+    // Opções das lives (aba Lives e celular): a conta que abre, a qualidade, abrir sozinha e conferir.
+    function desenharOpcoesLives() {
+      const auto = config.autoLive || { ativo: false, conta: 0 };
+      $('#lv-qualidade').value = config.qualidadeLives || '160p30';
+      $('#lv-conta').value = String(config.contaLives || 0);
+      $('#lv-auto').checked = Boolean(auto.ativo);
+      $('#lv-auto-conta').value = String(auto.conta || 0);
+      $('#lv-manter').checked = config.manterLives !== false;
+    }
+
+    // Abre as lives no ar na conta de "Abrir as lives na conta". Sem plataforma, abre todas; com
+    // "twitch" ou "kick", só as dessa plataforma. Usa a mesma abrirLive nos dois casos.
+    function abrirAoVivo(plataforma) {
+      const i = Number(config.contaLives) || 0;
+      Object.values(estadoLives)
+        .filter((c) => c.aoVivo && (!plataforma || c.plataforma === plataforma))
+        .forEach((ch) => abrirLive(ch, i));
+    }
+
+    function abrirLive(ch, i) {
+      const chave = `${i}:${ch.plataforma}:${ch.nome.toLowerCase()}`;
+      if (ch.plataforma === 'kick') {
+        // Kick: os pontos do canal só sobem assistindo, então o vídeo fica.
+        const w = abrirPagina(`https://kick.com/${encodeURIComponent(ch.nome)}`, i, ch.nome);
+        w.parentElement.dataset.chave = chave;
+        return;
+      }
+      // Twitch: o player sozinho (popout, bem mais leve que a página inteira) + o chat, que é o que conta
+      // para o bônus. Em "Só chat" o vídeo nem abre.
+      const canal = encodeURIComponent(ch.nome);
+      const qualidade = config.qualidadeLives || '160p30';
+      const chat = el('webview', { src: `https://www.twitch.tv/popout/${canal}/chat?popout=`, partition: PARTICOES[i] });
+      chat.addEventListener('dom-ready', () => chat.setAudioMuted(true));
+      if (qualidade === 'chat') {
+        const w = abrirPaginaCom(chat, i, `${ch.nome} (só chat)`);
+        w.parentElement.dataset.chave = chave;
+        return;
+      }
+      const video = el('webview', { src: `https://www.twitch.tv/popout/${canal}/player?parent=twitch.tv`, partition: PARTICOES[i], allowpopups: true });
+      video.addEventListener('dom-ready', () => {
+        video.setAudioMuted(livesMudas);
+        aplicarQualidadeTwitch(video, qualidade);
+      });
+      const w = abrirPaginaCom(video, i, ch.nome);
+      const caixa = w.parentElement;
+      caixa.dataset.chave = chave;
+      caixa.classList.add('com-chat');
+      caixa.append(chat);
+    }
+
+    // A cada 5 min: as lives abertas que o jogo diz que saíram do ar são fechadas e as que seguem no ar
+    // são recarregadas (F5), para o player/chat não travar e continuar pontuando. Páginas de login ficam.
+    const INTERVALO_MANTER_LIVES = 5 * 60_000;
+    function manterLives() {
+      if (config.manterLives === false) return;
+      let fechadas = 0; let recarregadas = 0;
+      for (const caixa of document.querySelectorAll('#players .player[data-chave]')) {
+        const k = caixa.dataset.chave.slice(caixa.dataset.chave.indexOf(':') + 1); // "plataforma:canal"
+        const ch = estadoLives[k];
+        if (livesCarregadas && ch && !ch.aoVivo) {
+          (caixa._fechar || (() => caixa.remove()))();
+          fechadas++;
           continue;
         }
-        if (!it || typeof it !== 'object') continue;
-        const nome = it.login || it.canal || it.nome || it.nick || it.name || it.slug || it.display || it.user_login || it.usuario;
-        if (typeof nome !== 'string') continue;
-        const viewers = Number(it.viewers ?? it.espectadores ?? it.viewerCount ?? it.viewer_count ?? 0) || 0;
-        const campo = it.aoVivo ?? it.live ?? it.online ?? it.noAr ?? it.isLive ?? it.ao_vivo;
-        const vivo = campo !== undefined ? Boolean(campo) : (listaAoVivo || viewers > 0);
-        achados.push({ plataforma, nome, aoVivo: vivo, viewers });
+        for (const w of caixa.querySelectorAll('webview')) { try { w.reload(); } catch { /* ainda carregando */ } }
+        recarregadas++;
       }
-      return;
+      const hora = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      $('#lv-manutencao').textContent = `conferido às ${hora}: ${recarregadas} recarregada(s), ${fechadas} fechada(s) por estar offline`;
     }
-    for (const k of Object.keys(v)) visitar(v[k], profundidade + 1, k);
-  };
-  visitar(bloco, 0, '');
-  return achados;
-}
 
-function atualizarLives() {
-  const novos = {};
-  for (const c of contas) {
-    if (!c.lives) continue;
-    for (const ch of [...canaisDoBloco(c.lives.twitch, 'twitch'), ...canaisDoBloco(c.lives.kick, 'kick')]) {
-      const k = `${ch.plataforma}:${ch.nome.toLowerCase()}`;
-      const atual = novos[k];
-      novos[k] = atual ? { ...atual, aoVivo: atual.aoVivo || ch.aoVivo, viewers: Math.max(atual.viewers, ch.viewers) } : ch;
-    }
-  }
-
-  for (const [k, ch] of Object.entries(novos)) {
-    const antes = estadoLives[k];
-    if (livesCarregadas && ch.aoVivo && antes && !antes.aoVivo) {
-      abrirLiveSozinha(ch);
-    }
-    estadoLives[k] = ch;
-  }
-  if (Object.keys(novos).length) livesCarregadas = true;
-  desenharLives();
-}
-
-// Abre a live nova na conta escolhida, se ela tiver o login daquela plataforma. Uma conta só.
-function abrirLiveSozinha(ch) {
-  const auto = config.autoLive || {};
-  if (!auto.ativo) return;
-  const i = Number(auto.conta) || 0;
-  const logada = ch.plataforma === 'kick' ? Boolean(contas[i] && contas[i].lives && contas[i].lives.kick) : twitchLogado[i];
-  if (!logada) return;
-  if (document.querySelector(`#players .player[data-chave="${i}:${ch.plataforma}:${ch.nome.toLowerCase()}"]`)) return;
-  abrirLive(ch, i);
-}
-
-function desenharLives() {
-  const lista = Object.values(estadoLives).sort((a, b) => Number(b.aoVivo) - Number(a.aoVivo) || b.viewers - a.viewers);
-  const noAr = lista.filter((c) => c.aoVivo).length;
-  const selo = $('#selo-lives');
-  selo.textContent = String(noAr);
-  selo.classList.toggle('vivo', noAr > 0);
-
-  const alvo = $('#lista-lives');
-  if (!lista.length) {
-    alvo.replaceChildren(el('p', { class: 'vazio' }, 'Aguardando o jogo enviar a lista de canais oficiais (entre em uma conta).'));
-  } else {
-    const aoVivo = lista.filter((c) => c.aoVivo);
-    const conta = () => Number(config.contaLives) || 0;
-    // Abrir todas / só Twitch / só Kick: o botão fica apagado quando não há live no ar daquela plataforma.
-    const noAr = (plataforma) => aoVivo.some((c) => c.plataforma === plataforma);
-    const barraTodas = el('div', { class: 'live barra-abrir' },
-      el('span', { class: 'nome-canal' }, `${aoVivo.length} ao vivo agora`),
-      el('button', { disabled: !aoVivo.length, onclick: () => abrirAoVivo() }, `Abrir todas na ${config.contas[conta()].nome}`),
-      el('button', { disabled: !noAr('twitch'), onclick: () => abrirAoVivo('twitch') }, 'Abrir só Twitch'),
-      el('button', { disabled: !noAr('kick'), onclick: () => abrirAoVivo('kick') }, 'Abrir só Kick'));
-    alvo.replaceChildren(barraTodas, ...lista.map((ch) =>
-      el('div', { class: 'live' + (ch.aoVivo ? ' no-ar' : '') },
-        el('span', { class: 'plataforma ' + ch.plataforma }, ch.plataforma === 'kick' ? 'KICK' : 'TWITCH'),
-        el('span', { class: 'nome-canal' }, ch.nome),
-        el('span', { class: 'estado' }, ch.aoVivo ? `AO VIVO${ch.viewers ? ` · ${fmt(ch.viewers)}` : ''}` : 'offline'),
-        ch.aoVivo ? el('button', { onclick: () => abrirLive(ch, conta()) }, 'Assistir') : null)));
-  }
-
-  $('#bonus-contas').replaceChildren(...contas.map((c, i) => {
-    const tw = c.lives && c.lives.twitch;
-    const partes = [];
-    if (tw && typeof tw === 'object') {
-      partes.push(tw.login ? `vinculada no jogo: ${tw.login}` : 'Twitch não vinculada no jogo');
-      if (tw.assistindo) partes.push(`bônus ativo${tw.pctAtual ? ` (+${tw.pctAtual}%)` : ''}`);
-    }
-    partes.push(twitchLogado[i] ? `Twitch logada no app${twitchUsuario[i] ? ': ' + twitchUsuario[i] : ''}` : 'Twitch NÃO logada no app');
-    // O bônus só vale se a Twitch logada no app for a mesma vinculada no jogo.
-    const diferente = tw && tw.login && twitchUsuario[i] && tw.login.toLowerCase() !== twitchUsuario[i].toLowerCase();
-    return el('div', { class: 'cartao' + (diferente ? ' alerta-twitch' : '') }, config.contas[i].nome,
-      el('small', {}, partes.join(' · ')),
-      diferente ? el('small', { class: 'aviso-twitch' }, `A Twitch do app (${twitchUsuario[i]}) não é a vinculada no jogo (${tw.login}): o bônus não conta. Entre na Twitch certa.`) : null,
-      el('div', { class: 'acoes-login' },
-        el('button', { onclick: () => entrar(i, 'twitch') }, 'Entrar na Twitch'),
-        el('button', { onclick: () => entrar(i, 'kick') }, 'Entrar na Kick')));
-  }));
-}
-
-// Opções das lives (aba Lives e celular): a conta que abre, a qualidade, abrir sozinha e conferir.
-function desenharOpcoesLives() {
-  const auto = config.autoLive || { ativo: false, conta: 0 };
-  $('#lv-qualidade').value = config.qualidadeLives || '160p30';
-  $('#lv-conta').value = String(config.contaLives || 0);
-  $('#lv-auto').checked = Boolean(auto.ativo);
-  $('#lv-auto-conta').value = String(auto.conta || 0);
-  $('#lv-manter').checked = config.manterLives !== false;
-}
-
-// Abre as lives no ar na conta de "Abrir as lives na conta". Sem plataforma, abre todas; com
-// "twitch" ou "kick", só as dessa plataforma. Usa a mesma abrirLive nos dois casos.
-function abrirAoVivo(plataforma) {
-  const i = Number(config.contaLives) || 0;
-  Object.values(estadoLives)
-    .filter((c) => c.aoVivo && (!plataforma || c.plataforma === plataforma))
-    .forEach((ch) => abrirLive(ch, i));
-}
-
-function abrirLive(ch, i) {
-  const chave = `${i}:${ch.plataforma}:${ch.nome.toLowerCase()}`;
-  if (ch.plataforma === 'kick') {
-    // Kick: os pontos do canal só sobem assistindo, então o vídeo fica.
-    const w = abrirPagina(`https://kick.com/${encodeURIComponent(ch.nome)}`, i, ch.nome);
-    w.parentElement.dataset.chave = chave;
-    return;
-  }
-  // Twitch: o player sozinho (popout, bem mais leve que a página inteira) + o chat, que é o que conta
-  // para o bônus. Em "Só chat" o vídeo nem abre.
-  const canal = encodeURIComponent(ch.nome);
-  const qualidade = config.qualidadeLives || '160p30';
-  const chat = el('webview', { src: `https://www.twitch.tv/popout/${canal}/chat?popout=`, partition: PARTICOES[i] });
-  chat.addEventListener('dom-ready', () => chat.setAudioMuted(true));
-  if (qualidade === 'chat') {
-    const w = abrirPaginaCom(chat, i, `${ch.nome} (só chat)`);
-    w.parentElement.dataset.chave = chave;
-    return;
-  }
-  const video = el('webview', { src: `https://www.twitch.tv/popout/${canal}/player?parent=twitch.tv`, partition: PARTICOES[i], allowpopups: true });
-  video.addEventListener('dom-ready', () => {
-    video.setAudioMuted(livesMudas);
-    aplicarQualidadeTwitch(video, qualidade);
-  });
-  const w = abrirPaginaCom(video, i, ch.nome);
-  const caixa = w.parentElement;
-  caixa.dataset.chave = chave;
-  caixa.classList.add('com-chat');
-  caixa.append(chat);
-}
-
-// A cada 5 min: as lives abertas que o jogo diz que saíram do ar são fechadas e as que seguem no ar
-// são recarregadas (F5), para o player/chat não travar e continuar pontuando. Páginas de login ficam.
-const INTERVALO_MANTER_LIVES = 5 * 60_000;
-function manterLives() {
-  if (config.manterLives === false) return;
-  let fechadas = 0; let recarregadas = 0;
-  for (const caixa of document.querySelectorAll('#players .player[data-chave]')) {
-    const k = caixa.dataset.chave.slice(caixa.dataset.chave.indexOf(':') + 1); // "plataforma:canal"
-    const ch = estadoLives[k];
-    if (livesCarregadas && ch && !ch.aoVivo) {
-      (caixa._fechar || (() => caixa.remove()))();
-      fechadas++;
-      continue;
-    }
-    for (const w of caixa.querySelectorAll('webview')) { try { w.reload(); } catch { /* ainda carregando */ } }
-    recarregadas++;
-  }
-  const hora = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-  $('#lv-manutencao').textContent = `conferido às ${hora}: ${recarregadas} recarregada(s), ${fechadas} fechada(s) por estar offline`;
-}
-
-// A Twitch guarda a qualidade escolhida no armazenamento do site; o app grava a preferência na conta
-// e recarrega o player uma vez, para ele já começar na qualidade certa.
-function aplicarQualidadeTwitch(webview, qualidade) {
-  if (qualidade === 'auto' || webview.dataset.qualidadeOk) return;
-  const valor = JSON.stringify({ default: qualidade });
-  webview.executeJavaScript(`(() => {
+    // A Twitch guarda a qualidade escolhida no armazenamento do site; o app grava a preferência na conta
+    // e recarrega o player uma vez, para ele já começar na qualidade certa.
+    function aplicarQualidadeTwitch(webview, qualidade) {
+      if (qualidade === 'auto' || webview.dataset.qualidadeOk) return;
+      const valor = JSON.stringify({ default: qualidade });
+      webview.executeJavaScript(`(() => {
 const atual = localStorage.getItem('video-quality');
 if (atual === ${JSON.stringify(valor)}) return false;
 localStorage.setItem('video-quality', ${JSON.stringify(valor)});
 return true;
 })()`).then((mudou) => {
-    webview.dataset.qualidadeOk = '1';
-    if (mudou) webview.reload();
-  }).catch(() => { });
-}
+        webview.dataset.qualidadeOk = '1';
+        if (mudou) webview.reload();
+      }).catch(() => { });
+    }
 
-// Igual ao abrirPagina, mas com um <webview> já montado.
-function abrirPaginaCom(webview, i, titulo) {
-  const players = $('#players');
-  players.querySelector('.vazio')?.remove();
-  const fechar = () => {
-    caixa.remove();
-    if (!players.children.length) players.append(el('p', { class: 'vazio' }, 'Nenhuma live aberta.'));
-    verificarLoginTwitch();
-  };
-  const caixa = el('div', { class: 'player' },
-    el('div', { class: 'barra-conta' },
-      el('span', {}, `${titulo} · ${config.contas[i].nome}`),
-      el('button', { onclick: fechar }, 'Fechar')),
-    webview);
-  caixa._fechar = fechar;
-  players.append(caixa);
-  return webview;
-}
-
-// Abre Twitch/Kick na sessão da conta escolhida: o login feito aqui fica só naquela conta.
-function abrirPagina(url, i, titulo) {
-  const players = $('#players');
-  players.querySelector('.vazio')?.remove();
-  const webview = el('webview', { src: url, partition: PARTICOES[i], allowpopups: true });
-  webview.addEventListener('dom-ready', () => webview.setAudioMuted(livesMudas));
-  const fechar = () => {
-    caixa.remove();
-    if (!players.children.length) players.append(el('p', { class: 'vazio' }, 'Nenhuma live aberta.'));
-    verificarLoginTwitch();
-  };
-  const caixa = el('div', { class: 'player' },
-    el('div', { class: 'barra-conta' },
-      el('span', {}, `${titulo} · ${config.contas[i].nome}`),
-      el('button', { onclick: fechar }, 'Fechar')),
-    webview);
-  caixa._fechar = fechar;
-  players.append(caixa);
-  return webview;
-}
-
-async function verificarLoginTwitch() {
-  const r = await window.central.twitchLogado();
-  twitchLogado = r.map((x) => Boolean(x && x.logado));
-  twitchUsuario = r.map((x) => (x && x.usuario) || '');
-  desenharLives();
-}
-
-// Alças de redimensionar nas bordas e cantos (a janela sem moldura não tem as do Windows).
-function montarAlcas() {
-  for (const alca of document.querySelectorAll('.alcas [data-lado]')) {
-    alca.addEventListener('pointerdown', async (ev) => {
-      if (ev.button !== 0) return;
-      ev.preventDefault();
-      alca.setPointerCapture(ev.pointerId);
-      const lado = alca.dataset.lado;
-      const ini = await window.central.limitesJanela();
-      if (!ini) return;
-      // Com zoom na central, o mouse anda em pixels CSS: o delta vira pixels da janela multiplicando pelo zoom.
-      const z = ini.zoom || 1;
-      const x0 = ev.screenX; const y0 = ev.screenY;
-      let pendente = null;
-      const mover = (e) => {
-        const dx = (e.screenX - x0) * z; const dy = (e.screenY - y0) * z;
-        const b = { x: ini.x, y: ini.y, width: ini.width, height: ini.height };
-        if (lado.includes('e')) b.width = ini.width + dx;
-        if (lado.includes('s')) b.height = ini.height + dy;
-        if (lado.includes('w')) { b.width = ini.width - dx; b.ancoraDireita = ini.x + ini.width; }
-        if (lado.includes('n')) { b.height = ini.height - dy; b.ancoraBaixo = ini.y + ini.height; }
-        if (!pendente) requestAnimationFrame(() => { window.central.redimensionarJanela(pendente); pendente = null; });
-        pendente = b;
+    // Igual ao abrirPagina, mas com um <webview> já montado.
+    function abrirPaginaCom(webview, i, titulo) {
+      const players = $('#players');
+      players.querySelector('.vazio')?.remove();
+      const fechar = () => {
+        caixa.remove();
+        if (!players.children.length) players.append(el('p', { class: 'vazio' }, 'Nenhuma live aberta.'));
+        verificarLoginTwitch();
       };
-      const soltar = () => { alca.removeEventListener('pointermove', mover); alca.removeEventListener('pointerup', soltar); alca.removeEventListener('pointercancel', soltar); };
-      alca.addEventListener('pointermove', mover);
-      alca.addEventListener('pointerup', soltar);
-      alca.addEventListener('pointercancel', soltar);
-    });
-  }
-}
+      const caixa = el('div', { class: 'player' },
+        el('div', { class: 'barra-conta' },
+          el('span', {}, `${titulo} · ${config.contas[i].nome}`),
+          el('button', { onclick: fechar }, 'Fechar')),
+        webview);
+      caixa._fechar = fechar;
+      players.append(caixa);
+      return webview;
+    }
 
-// Config: escala da interface. Mudança aplicada logo (o processo principal aplica o zoom na janela).
-function montarEscala() {
-  const sel = $('#escala-interface');
-  sel.value = String(config.escalaInterface ?? 'auto');
-  let espera = null;
-  sel.addEventListener('change', () => {
-    const valor = sel.value === 'auto' ? 'auto' : Number(sel.value);
-    clearTimeout(espera);
-    espera = setTimeout(() => salvar({ escalaInterface: valor }), 200);
-  });
-}
-
-// ------------------------------------------------------------------ Config: logins por conta
-
-const SERVICOS = [
-  { id: 'pokeidle', nome: 'PokéIdle', usuario: 'E-mail' },
-  { id: 'twitch', nome: 'Twitch', usuario: 'Usuário da Twitch' },
-  { id: 'kick', nome: 'Kick', usuario: 'E-mail da Kick' }
-];
-
-function irPara(vista) {
-  document.querySelector(`.abas button[data-vista="${vista}"]`).click();
-}
-
-// Abre o login do serviço na sessão da conta e pede ao processo principal para preencher.
-async function entrar(i, servico, aviso) {
-  let webview;
-  if (servico === 'pokeidle') {
-    irPara('contas');
-    webview = contas[i].webview;
-    const grade = $('#grade');
-    grade.classList.add('solo');
-    contas.forEach((c, j) => c.el.classList.toggle('foco', j === i));
-  } else {
-    irPara('lives');
-    const url = servico === 'twitch' ? 'https://www.twitch.tv/login' : 'https://kick.com/';
-    webview = abrirPagina(url, i, `Login ${servico === 'twitch' ? 'Twitch' : 'Kick'}`);
-    await new Promise((res) => webview.addEventListener('dom-ready', res, { once: true }));
-  }
-  const r = await window.central.preencherLogin(webview.getWebContentsId(), i, servico);
-  if (aviso) aviso.textContent = r.ok ? 'Preenchido: confirme a verificação e clique em entrar.' : r.motivo;
-}
-
-const avisosLogin = {}; // "conta:servico" -> <small> da linha na Config
-
-async function entrarPeloNavegador(i, servico, aviso) {
-  const r = await window.central.entrarPeloNavegador(i, servico);
-  aviso.textContent = r.ok
-    ? 'Abri o navegador escolhido: faça login lá se precisar e clique em "Autorizar" no aviso da extensão (vale por 5 min).'
-    : r.motivo;
-}
-
-// A extensão entregou a sessão: o processo principal já gravou os cookies na sessão da conta.
-window.central.onSessaoNavegador(async ({ conta, servico, armazenamento }) => {
-  const aviso = avisosLogin[`${conta}:${servico}`];
-  if (servico === 'pokeidle') {
-    const webview = contas[conta].webview;
-    const itens = JSON.stringify(armazenamento || {});
-    await webview.executeJavaScript(`(() => { const d = ${itens}; for (const k of Object.keys(d)) localStorage.setItem(k, d[k]); })()`).catch(() => { });
-    webview.reload();
-  } else {
-    verificarLoginTwitch();
-  }
-  if (aviso) aviso.textContent = 'Sessão recebida do navegador. Esta conta já está logada no app.';
-});
-
-let navegadoresDisponiveis = [{ id: 'padrao', rotulo: 'Navegador padrão do sistema' }];
-
-async function montarConfig() {
-  navegadoresDisponiveis = await window.central.listarNavegadores();
-  const creds = await window.central.listarCredenciais();
-  $('#config-contas').replaceChildren(...config.contas.map((conta, i) => {
-    const nome = el('input', { value: conta.nome, maxlength: 20 });
-    nome.addEventListener('change', async () => {
-      await salvar({ contas: config.contas.map((c, j) => (j === i ? { ...c, nome: nome.value || `Conta ${i + 1}` } : c)) });
-      contas[i].el.querySelector('.nome').value = config.contas[i].nome;
-      atualizarSeletorConta();
-      atualizarResumo();
-    });
-
-    const linhas = SERVICOS.map((s) => {
-      const c = creds[i][s.id];
-      const usuario = el('input', { placeholder: s.usuario, value: c ? c.usuario : '', autocomplete: 'off' });
-      const senha = el('input', { type: 'password', placeholder: c && c.temSenha ? 'senha salva' : 'Senha', autocomplete: 'new-password' });
-      const aviso = el('small', { class: 'aviso-login' });
-      avisosLogin[`${i}:${s.id}`] = aviso;
-      const guardar = async () => {
-        const r = await window.central.salvarCredencial(i, s.id, usuario.value, senha.value);
-        aviso.textContent = r.ok ? 'Salvo.' : r.motivo;
-        if (r.ok) { senha.value = ''; montarConfig(); }
+    // Abre Twitch/Kick na sessão da conta escolhida: o login feito aqui fica só naquela conta.
+    function abrirPagina(url, i, titulo) {
+      const players = $('#players');
+      players.querySelector('.vazio')?.remove();
+      const webview = el('webview', { src: url, partition: PARTICOES[i], allowpopups: true });
+      webview.addEventListener('dom-ready', () => webview.setAudioMuted(livesMudas));
+      const fechar = () => {
+        caixa.remove();
+        if (!players.children.length) players.append(el('p', { class: 'vazio' }, 'Nenhuma live aberta.'));
+        verificarLoginTwitch();
       };
-      return el('div', { class: 'linha-login' },
-        el('span', { class: 'servico ' + s.id }, s.nome),
-        usuario,
-        senha,
-        el('button', { onclick: guardar }, 'Salvar'),
-        el('button', { onclick: () => entrar(i, s.id, aviso) }, 'Entrar'),
-        el('button', { title: 'Usa o login que já está no navegador escolhido acima', onclick: () => entrarPeloNavegador(i, s.id, aviso) }, 'Pelo navegador'),
-        c ? el('button', { title: 'Apagar login salvo', onclick: async () => { await window.central.apagarCredencial(i, s.id); montarConfig(); } }, '✕') : null,
-        aviso);
+      const caixa = el('div', { class: 'player' },
+        el('div', { class: 'barra-conta' },
+          el('span', {}, `${titulo} · ${config.contas[i].nome}`),
+          el('button', { onclick: fechar }, 'Fechar')),
+        webview);
+      caixa._fechar = fechar;
+      players.append(caixa);
+      return webview;
+    }
+
+    async function verificarLoginTwitch() {
+      const r = await window.central.twitchLogado();
+      twitchLogado = r.map((x) => Boolean(x && x.logado));
+      twitchUsuario = r.map((x) => (x && x.usuario) || '');
+      desenharLives();
+    }
+
+    // Alças de redimensionar nas bordas e cantos (a janela sem moldura não tem as do Windows).
+    function montarAlcas() {
+      for (const alca of document.querySelectorAll('.alcas [data-lado]')) {
+        alca.addEventListener('pointerdown', async (ev) => {
+          if (ev.button !== 0) return;
+          ev.preventDefault();
+          alca.setPointerCapture(ev.pointerId);
+          const lado = alca.dataset.lado;
+          const ini = await window.central.limitesJanela();
+          if (!ini) return;
+          // Com zoom na central, o mouse anda em pixels CSS: o delta vira pixels da janela multiplicando pelo zoom.
+          const z = ini.zoom || 1;
+          const x0 = ev.screenX; const y0 = ev.screenY;
+          let pendente = null;
+          const mover = (e) => {
+            const dx = (e.screenX - x0) * z; const dy = (e.screenY - y0) * z;
+            const b = { x: ini.x, y: ini.y, width: ini.width, height: ini.height };
+            if (lado.includes('e')) b.width = ini.width + dx;
+            if (lado.includes('s')) b.height = ini.height + dy;
+            if (lado.includes('w')) { b.width = ini.width - dx; b.ancoraDireita = ini.x + ini.width; }
+            if (lado.includes('n')) { b.height = ini.height - dy; b.ancoraBaixo = ini.y + ini.height; }
+            if (!pendente) requestAnimationFrame(() => { window.central.redimensionarJanela(pendente); pendente = null; });
+            pendente = b;
+          };
+          const soltar = () => { alca.removeEventListener('pointermove', mover); alca.removeEventListener('pointerup', soltar); alca.removeEventListener('pointercancel', soltar); };
+          alca.addEventListener('pointermove', mover);
+          alca.addEventListener('pointerup', soltar);
+          alca.addEventListener('pointercancel', soltar);
+        });
+      }
+    }
+
+    // Config: escala da interface. Mudança aplicada logo (o processo principal aplica o zoom na janela).
+    function montarEscala() {
+      const sel = $('#escala-interface');
+      sel.value = String(config.escalaInterface ?? 'auto');
+      let espera = null;
+      sel.addEventListener('change', () => {
+        const valor = sel.value === 'auto' ? 'auto' : Number(sel.value);
+        clearTimeout(espera);
+        espera = setTimeout(() => salvar({ escalaInterface: valor }), 200);
+      });
+    }
+
+    // Config: Notificações sonoras inteligentes
+    function montarConfigSom() {
+      const chaveMestra = $('#som-chave-mestra');
+      const sliderVolume = $('#som-volume-slider');
+      const valorVolume = $('#som-volume-valor');
+      const checkSilenciarJogo = $('#som-silenciar-jogo');
+      const listaEventos = $('#som-lista-eventos');
+
+      if (!chaveMestra || !sliderVolume || !listaEventos) return;
+
+      function desenharCabecalhoSom() {
+        const s = config.som || {};
+        const ativo = s.ativo !== false;
+        chaveMestra.classList.toggle('on', ativo);
+        chaveMestra.setAttribute('aria-checked', String(ativo));
+
+        const vol = Math.round((s.volume ?? 0.7) * 100);
+        sliderVolume.value = vol;
+        valorVolume.textContent = `${vol}%`;
+
+        checkSilenciarJogo.checked = Boolean(s.silenciarJogo);
+      }
+
+      chaveMestra.onclick = async () => {
+        const s = config.som || {};
+        const novoAtivo = !(s.ativo !== false);
+        config.som = { ...s, ativo: novoAtivo };
+        await salvar({ som: config.som });
+        desenharCabecalhoSom();
+      };
+
+      sliderVolume.oninput = () => {
+        const v = Number(sliderVolume.value) / 100;
+        valorVolume.textContent = `${sliderVolume.value}%`;
+        window.Sons?.aplicarVolume(v);
+      };
+
+      sliderVolume.onchange = async () => {
+        const v = Number(sliderVolume.value) / 100;
+        config.som = { ...(config.som || {}), volume: v };
+        await salvar({ som: config.som });
+      };
+
+      checkSilenciarJogo.onchange = async () => {
+        config.som = { ...(config.som || {}), silenciarJogo: checkSilenciarJogo.checked };
+        await salvar({ som: config.som });
+        atualizarMudoJogos();
+      };
+
+      function desenharItensSom() {
+        const s = config.som || {};
+        const eventos = s.eventos || {};
+        const metadados = window.Sons?.METADATA || {};
+        const tipos = window.Sons?.TIPOS || Object.keys(metadados);
+
+        listaEventos.replaceChildren(
+          ...tipos.map((tipo) => {
+            const meta = metadados[tipo] || { nome: tipo, icone: '🎵', descricao: '' };
+            const ligado = eventos[tipo] !== false;
+
+            const check = el('input', { type: 'checkbox' });
+            check.checked = ligado;
+            check.addEventListener('change', async () => {
+              config.som = {
+                ...(config.som || {}),
+                eventos: { ...((config.som && config.som.eventos) || {}), [tipo]: check.checked }
+              };
+              await salvar({ som: config.som });
+            });
+
+            const btnTestar = el('button', { class: 'som-btn-testar', type: 'button', title: 'Ouvir demonstração' }, '▶️ Testar');
+            btnTestar.addEventListener('click', (ev) => {
+              ev.preventDefault();
+              window.Sons?.testarSom(tipo);
+            });
+
+            const card = el('div', { class: 'som-card' },
+              el('div', { class: 'som-card-info' },
+                el('div', { class: 'som-card-titulo' },
+                  el('span', {}, meta.icone),
+                  el('span', {}, meta.nome)
+                ),
+                el('div', { class: 'som-card-desc' }, meta.descricao)
+              ),
+              el('div', { class: 'som-card-acoes' },
+                btnTestar,
+                el('label', { class: 'chave-rotulo', title: ligado ? 'Desativar este som' : 'Ativar este som' },
+                  check
+                )
+              )
+            );
+
+            return card;
+          })
+        );
+      }
+
+      desenharCabecalhoSom();
+      desenharItensSom();
+    }
+
+    // ------------------------------------------------------------------ Config: logins por conta
+
+    const SERVICOS = [
+      { id: 'pokeidle', nome: 'PokéIdle', usuario: 'E-mail' },
+      { id: 'twitch', nome: 'Twitch', usuario: 'Usuário da Twitch' },
+      { id: 'kick', nome: 'Kick', usuario: 'E-mail da Kick' }
+    ];
+
+    function irPara(vista) {
+      document.querySelector(`.abas button[data-vista="${vista}"]`).click();
+    }
+
+    // Abre o login do serviço na sessão da conta e pede ao processo principal para preencher.
+    async function entrar(i, servico, aviso) {
+      let webview;
+      if (servico === 'pokeidle') {
+        irPara('contas');
+        webview = contas[i].webview;
+        const grade = $('#grade');
+        grade.classList.add('solo');
+        contas.forEach((c, j) => c.el.classList.toggle('foco', j === i));
+      } else {
+        irPara('lives');
+        const url = servico === 'twitch' ? 'https://www.twitch.tv/login' : 'https://kick.com/';
+        webview = abrirPagina(url, i, `Login ${servico === 'twitch' ? 'Twitch' : 'Kick'}`);
+        await new Promise((res) => webview.addEventListener('dom-ready', res, { once: true }));
+      }
+      const r = await window.central.preencherLogin(webview.getWebContentsId(), i, servico);
+      if (aviso) aviso.textContent = r.ok ? 'Preenchido: confirme a verificação e clique em entrar.' : r.motivo;
+    }
+
+    const avisosLogin = {}; // "conta:servico" -> <small> da linha na Config
+
+    async function entrarPeloNavegador(i, servico, aviso) {
+      const r = await window.central.entrarPeloNavegador(i, servico);
+      aviso.textContent = r.ok
+        ? 'Abri o navegador escolhido: faça login lá se precisar e clique em "Autorizar" no aviso da extensão (vale por 5 min).'
+        : r.motivo;
+    }
+
+    // A extensão entregou a sessão: o processo principal já gravou os cookies na sessão da conta.
+    window.central.onSessaoNavegador(async ({ conta, servico, armazenamento }) => {
+      const aviso = avisosLogin[`${conta}:${servico}`];
+      if (servico === 'pokeidle') {
+        const webview = contas[conta].webview;
+        const itens = JSON.stringify(armazenamento || {});
+        await webview.executeJavaScript(`(() => { const d = ${itens}; for (const k of Object.keys(d)) localStorage.setItem(k, d[k]); })()`).catch(() => { });
+        webview.reload();
+      } else {
+        verificarLoginTwitch();
+      }
+      if (aviso) aviso.textContent = 'Sessão recebida do navegador. Esta conta já está logada no app.';
     });
-    // Em qual navegador/perfil o "Pelo navegador" desta conta abre (cada conta pode ter o seu).
-    const selNav = el('select', { class: 'sel-navegador' }, ...navegadoresDisponiveis.map((n) => el('option', { value: n.id }, n.rotulo)));
-    const escolhido = (config.navegadorLogin || [])[i] || 'padrao';
-    selNav.value = navegadoresDisponiveis.some((n) => n.id === escolhido) ? escolhido : 'padrao';
-    selNav.addEventListener('change', () => {
-      const lista = [0, 1, 2, 3].map((j) => (j === i ? selNav.value : ((config.navegadorLogin || [])[j] || 'padrao')));
-      salvar({ navegadorLogin: lista });
-    });
-    return el('div', { class: 'cartao-config' },
-      el('div', { class: 'titulo-conta' }, `Conta ${i + 1}`, nome),
-      el('label', { class: 'linha-navegador' }, '"Pelo navegador" abre em', selNav),
-      ...linhas);
-  }));
-}
 
-// ------------------------------------------------------------------ Config: painel no celular
+    let navegadoresDisponiveis = [{ id: 'padrao', rotulo: 'Navegador padrão do sistema' }];
 
-// O painel no celular é uma página só de leitura na rede local (processo principal). Enquanto ele está
-// ligado, esta tela manda a cada 3 s uma lista fechada de campos: nada de senha, cookie ou login.
-const INTERVALO_CELULAR_MS = 3000;
-let celularLigado = false;
+    async function montarConfig() {
+      navegadoresDisponiveis = await window.central.listarNavegadores();
+      const creds = await window.central.listarCredenciais();
+      $('#config-contas').replaceChildren(...config.contas.map((conta, i) => {
+        const nome = el('input', { value: conta.nome, maxlength: 20 });
+        nome.addEventListener('change', async () => {
+          await salvar({ contas: config.contas.map((c, j) => (j === i ? { ...c, nome: nome.value || `Conta ${i + 1}` } : c)) });
+          contas[i].el.querySelector('.nome').value = config.contas[i].nome;
+          atualizarSeletorConta();
+          atualizarResumo();
+        });
 
-// Ao ligar o painel, tudo vai de novo (hunts, registro e mercado), não só o que mudar depois.
-function marcarTudoCelular() {
-  contas.forEach((_, i) => { celularSujo.hunts.add(i); celularSujo.registro.add(i); });
-  celularSujo.mercado = true;
-}
+        const linhas = SERVICOS.map((s) => {
+          const c = creds[i][s.id];
+          const usuario = el('input', { placeholder: s.usuario, value: c ? c.usuario : '', autocomplete: 'off' });
+          const senha = el('input', { type: 'password', placeholder: c && c.temSenha ? 'senha salva' : 'Senha', autocomplete: 'new-password' });
+          const aviso = el('small', { class: 'aviso-login' });
+          avisosLogin[`${i}:${s.id}`] = aviso;
+          const guardar = async () => {
+            const r = await window.central.salvarCredencial(i, s.id, usuario.value, senha.value);
+            aviso.textContent = r.ok ? 'Salvo.' : r.motivo;
+            if (r.ok) { senha.value = ''; montarConfig(); }
+          };
+          return el('div', { class: 'linha-login' },
+            el('span', { class: 'servico ' + s.id }, s.nome),
+            usuario,
+            senha,
+            el('button', { onclick: guardar }, 'Salvar'),
+            el('button', { onclick: () => entrar(i, s.id, aviso) }, 'Entrar'),
+            el('button', { title: 'Usa o login que já está no navegador escolhido acima', onclick: () => entrarPeloNavegador(i, s.id, aviso) }, 'Pelo navegador'),
+            c ? el('button', { title: 'Apagar login salvo', onclick: async () => { await window.central.apagarCredencial(i, s.id); montarConfig(); } }, '✕') : null,
+            aviso);
+        });
+        // Em qual navegador/perfil o "Pelo navegador" desta conta abre (cada conta pode ter o seu).
+        const selNav = el('select', { class: 'sel-navegador' }, ...navegadoresDisponiveis.map((n) => el('option', { value: n.id }, n.rotulo)));
+        const escolhido = (config.navegadorLogin || [])[i] || 'padrao';
+        selNav.value = navegadoresDisponiveis.some((n) => n.id === escolhido) ? escolhido : 'padrao';
+        selNav.addEventListener('change', () => {
+          const lista = [0, 1, 2, 3].map((j) => (j === i ? selNav.value : ((config.navegadorLogin || [])[j] || 'padrao')));
+          salvar({ navegadorLogin: lista });
+        });
+        return el('div', { class: 'cartao-config' },
+          el('div', { class: 'titulo-conta' }, `Conta ${i + 1}`, nome),
+          el('label', { class: 'linha-navegador' }, '"Pelo navegador" abre em', selNav),
+          ...linhas);
+      }));
+    }
 
-function desenharCelular(r = {}) {
-  const estavaLigado = celularLigado;
-  celularLigado = Boolean(r.ligado);
-  if (celularLigado && !estavaLigado) marcarTudoCelular();
-  if (!celularLigado) catalogoNoCelular = false; // na próxima ligada, o catálogo vai de novo
-  const chave = $('#celular-chave');
-  chave.classList.toggle('on', celularLigado);
-  chave.setAttribute('aria-checked', String(celularLigado));
-  chave.title = celularLigado ? 'Desliga o painel no celular' : 'Liga o painel no celular';
-  $('#celular-endereco').textContent = celularLigado && r.url ? r.url : 'Desligado';
-  const qr = $('#celular-qr');
-  if (celularLigado && r.qr) qr.src = r.qr;
-  else qr.removeAttribute('src');
-  qr.hidden = !(celularLigado && r.qr);
-  $('#celular-qr-legenda').hidden = qr.hidden;
-  // Fora de casa: o QR do Tailscale, quando o PC está nele; senão, a dica de como instalar.
-  const qrFora = $('#celular-qr-fora');
-  if (celularLigado && r.qrFora) qrFora.src = r.qrFora;
-  else qrFora.removeAttribute('src');
-  qrFora.hidden = !(celularLigado && r.qrFora);
-  $('#celular-qr-fora-legenda').hidden = qrFora.hidden;
-  $('#celular-fora-dica').hidden = !celularLigado || Boolean(r.qrFora);
-  $('#celular-fora-endereco').hidden = !(celularLigado && r.urlFora);
-  $('#celular-fora-endereco').textContent = r.urlFora ? `Fora de casa: ${r.urlFora}` : '';
-  $('#celular-novo').disabled = !celularLigado;
-  $('#celular-status').textContent = r.motivo || '';
-  $('#celular-status').className = 'nota' + (r.motivo ? ' erro' : '');
-}
+    // ------------------------------------------------------------------ Config: painel no celular
 
-async function mudarCelular(ligar) {
-  const chave = $('#celular-chave');
-  chave.disabled = true;
-  let r;
-  try {
-    r = await window.central.ligarPainelCelular(ligar);
-  } catch {
-    r = { ok: false, ligado: false, motivo: 'Não consegui mudar o painel agora. Tente de novo.' };
-  }
-  chave.disabled = false;
-  desenharCelular(r);
-}
+    // O painel no celular é uma página só de leitura na rede local (processo principal). Enquanto ele está
+    // ligado, esta tela manda a cada 3 s uma lista fechada de campos: nada de senha, cookie ou login.
+    const INTERVALO_CELULAR_MS = 3000;
+    let celularLigado = false;
 
-function montarPainelCelular() {
-  $('#celular-chave').addEventListener('click', () => mudarCelular(!celularLigado));
-  window.central.onAcaoCelular(async (a) => {
-    let r;
-    try { r = await executarAcaoCelular(a); } catch { r = { ok: false, motivo: 'Falha ao executar a ação.' }; }
-    window.central.responderAcaoCelular({ pedido: a.pedido, ...r });
-  });
-  $('#celular-novo').addEventListener('click', async () => {
-    const r = await window.central.novoCodigoCelular();
-    desenharCelular(r);
-    if (r.ok) $('#celular-status').textContent = 'Código novo gerado. O QR antigo não vale mais: escaneie o novo no celular.';
-  });
-  window.central.infoCelular().then(desenharCelular);
-  setInterval(enviarCelular, INTERVALO_CELULAR_MS);
-  // O Tailscale pode ser ligado depois do painel: confere de novo de tempos em tempos (sem mexer no status).
-  setInterval(() => {
-    if (!celularLigado) return;
-    window.central.infoCelular().then((r) => { if (r && r.ligado && Boolean(r.qrFora) !== !$('#celular-qr-fora').hidden) desenharCelular(r); });
-  }, 30_000);
-}
+    // Ao ligar o painel, tudo vai de novo (hunts, registro e mercado), não só o que mudar depois.
+    function marcarTudoCelular() {
+      contas.forEach((_, i) => { celularSujo.hunts.add(i); celularSujo.registro.add(i); });
+      celularSujo.mercado = true;
+    }
 
-// Só estes campos saem do app: a lista é fechada de propósito (sem senha, cookie, login ou id interno).
-// Antes do primeiro dado o motor manda -1: vira vazio, não número.
-const numeroCelular = (n) => (typeof n === 'number' && n >= 0 ? n : null);
+    function desenharCelular(r = {}) {
+      const estavaLigado = celularLigado;
+      celularLigado = Boolean(r.ligado);
+      if (celularLigado && !estavaLigado) marcarTudoCelular();
+      if (!celularLigado) catalogoNoCelular = false; // na próxima ligada, o catálogo vai de novo
+      const chave = $('#celular-chave');
+      chave.classList.toggle('on', celularLigado);
+      chave.setAttribute('aria-checked', String(celularLigado));
+      chave.title = celularLigado ? 'Desliga o painel no celular' : 'Liga o painel no celular';
+      $('#celular-endereco').textContent = celularLigado && r.url ? r.url : 'Desligado';
+      const qr = $('#celular-qr');
+      if (celularLigado && r.qr) qr.src = r.qr;
+      else qr.removeAttribute('src');
+      qr.hidden = !(celularLigado && r.qr);
+      $('#celular-qr-legenda').hidden = qr.hidden;
+      // Fora de casa: o QR do Tailscale, quando o PC está nele; senão, a dica de como instalar.
+      const qrFora = $('#celular-qr-fora');
+      if (celularLigado && r.qrFora) qrFora.src = r.qrFora;
+      else qrFora.removeAttribute('src');
+      qrFora.hidden = !(celularLigado && r.qrFora);
+      $('#celular-qr-fora-legenda').hidden = qrFora.hidden;
+      $('#celular-fora-dica').hidden = !celularLigado || Boolean(r.qrFora);
+      $('#celular-fora-endereco').hidden = !(celularLigado && r.urlFora);
+      $('#celular-fora-endereco').textContent = r.urlFora ? `Fora de casa: ${r.urlFora}` : '';
+      $('#celular-novo').disabled = !celularLigado;
+      $('#celular-status').textContent = r.motivo || '';
+      $('#celular-status').className = 'nota' + (r.motivo ? ' erro' : '');
+    }
 
-// Regra do sniper como o celular a mostra. `resumo` é o mesmo texto que o PC mostra embaixo da regra.
-function regraParaCelular(r) {
-  return {
-    id: r.id,
-    tipo: r.tipo,
-    ativa: r.ativa !== false,
-    alvo: r.alvo || '',
-    itemId: r.itemId || 0,
-    modo: r.modo === 'media' ? 'media' : 'fixo',
-    desconto: r.desconto,
-    moedaMedia: r.moedaMedia,
-    minVendas: r.minVendas,
-    aprovar: r.aprovar === true,
-    maxGold: r.maxGold || 0,
-    maxGemas: r.maxGemas || 0,
-    maxQtd: r.maxQtd || 0,
-    compradas: r.compradas || 0,
-    resumo: descreverRegra(r)
-  };
-}
+    async function mudarCelular(ligar) {
+      const chave = $('#celular-chave');
+      chave.disabled = true;
+      let r;
+      try {
+        r = await window.central.ligarPainelCelular(ligar);
+      } catch {
+        r = { ok: false, ligado: false, motivo: 'Não consegui mudar o painel agora. Tente de novo.' };
+      }
+      chave.disabled = false;
+      desenharCelular(r);
+    }
 
-// Captura da conta: a configuração (o que está ligado no PC) e o status que o jogo manda.
-function capturaParaCelular(i, e) {
-  const cfg = (config.captura && config.captura.contas[i]) || {};
-  const rep = { ...REPOSICAO_PADRAO(), ...(cfg.reposicao || {}) };
-  const cap = (e && e.captura) || {};
-  const st = cap.reposicao || {};
-  const bolas = cap.bolas || {};
-  const pocoes = cap.pocoes || {};
-  const lerRep = (r) => ({ ativo: r.ativo === true, id: r.id, abaixoDe: r.abaixoDe, qtd: r.qtd, limite: r.limite });
-  const statusRep = (s) => ({
-    aviso: s.aviso || null,
-    pendente: s.pendente === true,
-    compras: numeroCelular(s.compras) ?? 0,
-    ultimaQtd: s.ultima ? numeroCelular(s.ultima.qtd) : null,
-    ultimaEm: s.ultima ? numeroCelular(s.ultima.em) : null
-  });
-  return {
-    ativo: cfg.ativo === true,
-    modo: cfg.modo === 'sempre' ? 'sempre' : 'capturar',
-    ballId: cfg.ballId || 1,
-    reposicao: { bola: lerRep(rep.bola), pocao: lerRep(rep.pocao) },
-    pausa: cap.pausa || null,
-    lancadas: numeroCelular(cap.lancadas),
-    capturas: numeroCelular(cap.capturas),
-    perdidos: numeroCelular(cap.perdidos),
-    chance: numeroCelular(cap.chance),
-    ultimaEm: numeroCelular(cap.ultimaEm),
-    ultimaCaptura: cap.ultimaCaptura && cap.ultimaCaptura.nome
-      ? { nome: cap.ultimaCaptura.nome, shiny: cap.ultimaCaptura.shiny === true, bolas: numeroCelular(cap.ultimaCaptura.bolas) }
-      : null,
-    bolas: Object.keys(NOMES_BOLA).map(Number).map((id) => ({ id, nome: NOMES_BOLA[id], qtd: numeroCelular(bolas[id]) ?? 0 })),
-    lojaBolas: (cap.lojaBolas || []).map((b) => ({ id: b.id, nome: b.nome, preco: b.preco })),
-    lojaPocoes: POCOES_LOJA.map(([id, nome, preco]) => ({ id, nome, preco })),
-    estoqueRep: { bola: numeroCelular(bolas[rep.bola.id]), pocao: numeroCelular(pocoes[rep.pocao.id]) },
-    reposicaoStatus: { bola: statusRep(st.bola || {}), pocao: statusRep(st.pocao || {}) }
-  };
-}
+    function montarPainelCelular() {
+      $('#celular-chave').addEventListener('click', () => mudarCelular(!celularLigado));
+      window.central.onAcaoCelular(async (a) => {
+        let r;
+        try { r = await executarAcaoCelular(a); } catch { r = { ok: false, motivo: 'Falha ao executar a ação.' }; }
+        window.central.responderAcaoCelular({ pedido: a.pedido, ...r });
+      });
+      $('#celular-novo').addEventListener('click', async () => {
+        const r = await window.central.novoCodigoCelular();
+        desenharCelular(r);
+        if (r.ok) $('#celular-status').textContent = 'Código novo gerado. O QR antigo não vale mais: escaneie o novo no celular.';
+      });
+      window.central.infoCelular().then(desenharCelular);
+      setInterval(enviarCelular, INTERVALO_CELULAR_MS);
+      // O Tailscale pode ser ligado depois do painel: confere de novo de tempos em tempos (sem mexer no status).
+      setInterval(() => {
+        if (!celularLigado) return;
+        window.central.infoCelular().then((r) => { if (r && r.ligado && Boolean(r.qrFora) !== !$('#celular-qr-fora').hidden) desenharCelular(r); });
+      }, 30_000);
+    }
 
-// Lives como o celular mostra: a conta que abre, a qualidade, as duas opções e os canais (no ar primeiro).
-function livesParaCelular() {
-  const auto = config.autoLive || {};
-  return {
-    contaLives: Number(config.contaLives) || 0,
-    qualidade: config.qualidadeLives || '160p30',
-    manterLives: config.manterLives !== false,
-    autoLive: { ativo: Boolean(auto.ativo), conta: Number(auto.conta) || 0 },
-    lista: Object.values(estadoLives)
-      .sort((a, b) => Number(b.aoVivo) - Number(a.aoVivo) || b.viewers - a.viewers)
-      .map((x) => ({ plataforma: x.plataforma, nome: x.nome, aoVivo: x.aoVivo === true, viewers: x.viewers || 0 }))
-  };
-}
+    // Só estes campos saem do app: a lista é fechada de propósito (sem senha, cookie, login ou id interno).
+    // Antes do primeiro dado o motor manda -1: vira vazio, não número.
+    const numeroCelular = (n) => (typeof n === 'number' && n >= 0 ? n : null);
 
-function montarSnapshotCelular() {
-  const item = (x) => (x ? { nome: x.nome, qtd: x.qtd } : null);
-  return {
-    versao: versaoApp,
-    escala: config.escalaInterface ?? 'auto',
-    lives: livesParaCelular(),
-    sniper: { margemMs: config.sniper.margemMs, varreduraSeg: config.sniper.varreduraSeg },
-    contas: contas.map((c, i) => {
-      const e = c.estado || {};
-      const t = e.tel || {};
-      const at = t.ativo || {};
-      const stq = t.estoque || {};
-      const on = Boolean(e.conectado);
+    // Regra do sniper como o celular a mostra. `resumo` é o mesmo texto que o PC mostra embaixo da regra.
+    function regraParaCelular(r) {
       return {
-        nome: config.contas[i].nome,
-        online: on,
-        nick: t.nick || '',
-        nivel: numeroCelular(t.nivel),
-        hunt: t.hunt || '',
-        sessaoMs: on && t.inicio ? Date.now() - t.inicio : null,
-        pokemon: at.nome ? {
-          nome: at.nome,
-          nivel: numeroCelular(at.nivel),
-          hp: numeroCelular(at.hp),
-          hpMax: numeroCelular(at.hpMax),
-          shiny: Boolean(at.shiny),
-          // O primeiro quadro do sprite que o Dashboard já mostra (data: da Pokédex ou do jogo).
-          imagem: c.sprite && c.sprite.quadros.length ? c.sprite.quadros[0] : null
-        } : null,
-        gold: numeroCelular(e.gold),
-        gemas: numeroCelular(e.gemas),
-        xpHora: numeroCelular(t.xpH),
-        goldHora: numeroCelular(t.goldH),
-        abates: numeroCelular(t.abates),
-        capturas: numeroCelular(t.capturas),
-        pocao: item(stq.pocao),
-        bola: item(stq.bola),
-        drops: DROPS.map(([k, rotulo]) => ({ nome: rotulo, qtd: (t.drops && t.drops[k]) || 0 })),
-        sniperLigado: Boolean(config.sniper.contas[i].ativo),
-        capturaLigada: Boolean(config.captura && config.captura.contas[i] && config.captura.contas[i].ativo),
-        mudo: Boolean((config.mudo || [])[i]),
-        fila: numeroCelular(e.agendados),
-        gastos: { pocoes: numeroCelular((t.gastos || {}).pocoes), bolas: numeroCelular((t.gastos || {}).bolas) },
-        shinies: { vistos: numeroCelular(t.shiniesVistos), capturados: numeroCelular(t.shiniesCapturados) },
-        xpBonus: numeroCelular(t.buffs && t.buffs.xpTr),
-        ultimoSniper: c.ultimoSniper ? { nivel: c.ultimoSniper.nivel, msg: c.ultimoSniper.msg } : null,
-        controle: c.controle || null,
-        regras: (config.sniper.contas[i].regras || []).slice(0, 200).map(regraParaCelular),
-        captura: capturaParaCelular(i, e)
+        id: r.id,
+        tipo: r.tipo,
+        ativa: r.ativa !== false,
+        alvo: r.alvo || '',
+        itemId: r.itemId || 0,
+        modo: r.modo === 'media' ? 'media' : 'fixo',
+        desconto: r.desconto,
+        moedaMedia: r.moedaMedia,
+        minVendas: r.minVendas,
+        aprovar: r.aprovar === true,
+        maxGold: r.maxGold || 0,
+        maxGemas: r.maxGemas || 0,
+        maxQtd: r.maxQtd || 0,
+        compradas: r.compradas || 0,
+        resumo: descreverRegra(r)
       };
-    })
-  };
-}
-
-// O catálogo do RMT vai ao painel uma vez por ligada (e de novo quando o catálogo muda).
-let catalogoNoCelular = false;
-function enviarCatalogoCelular() {
-  catalogoNoCelular = true;
-  window.central.enviarCatalogoCelular(catalogo.lista.map((it) => ({ id: it.id, nome: it.name, grupo: it.grupo })));
-}
-
-// Análise de hunts de uma conta, só o que a lista do celular usa (os números vêm crus; o painel arredonda).
-function huntsParaCelular(i) {
-  const d = hunts.dados[i];
-  if (!d) return null;
-  const lista = (x) => (x || []).map((y) => ({ tipo: y.tipo, mult: y.mult }));
-  return {
-    em: d.em,
-    nivelTreinador: numeroCelular(d.nivelTreinador),
-    fatorRitmo: d.ritmo && d.ritmo.fator > 0 ? d.ritmo.fator : null,
-    hunts: (d.hunts || []).map((h) => ({
-      slug: h.slug, nome: h.nome, regiao: regiaoDaHunt(h), nivel: h.nivel,
-      liberada: h.liberada === true, atual: h.atual === true,
-      xpTrH: h.xpTrH, xpPkH: h.xpPkH, goldH: h.goldH, killsH: h.killsH,
-      fracos: lista(h.fracos), resiste: lista(h.resiste)
-    }))
-  };
-}
-
-// Mercado para o celular: preços (com a hora da leitura), ofertas do radar que esperam aprovação (só ver),
-// o radar e as últimas compras. Compra e aprovação continuam só no PC.
-function mercadoParaCelular() {
-  const agora = Date.now();
-  const precos = linhasDoMercado('', false).map((l) => ({
-    id: l.id, nome: l.nome, cat: l.cat, qtd: l.qtd, eG: l.eG, eO: l.eO,
-    gold: l.gold, gema: l.gema, goldUlt: l.goldUlt, gemaUlt: l.gemaUlt,
-    mediaGema: l.mediaGema, vendasGema: l.vendasGema, em: l.em
-  }));
-  const ofertas = sugestoesPendentes.map((s) => ({
-    conta: config.contas[s.conta].nome, nome: `${s.qtd > 1 ? s.qtd + '× ' : ''}${s.nome}`, qtd: s.qtd,
-    preco: s.preco, moeda: s.moeda, pctMedia: s.pctMedia, media: s.media,
-    origem: s.regraId === 'radar' ? 'radar' : 'regra', recebidaEm: s.recebidaEm,
-    liberaEm: s.compravelEm ? Math.max(0, s.compravelEm - (agora - s.offset)) : 0
-  }));
-  const historico = compras.slice(0, 50).map((c) => ({
-    em: c.em, conta: (config.contas[c.conta] || {}).nome || '', nome: c.nome, qtd: c.qtd,
-    preco: c.preco, total: c.total, moeda: c.moeda, origem: c.origem, resultado: c.resultado
-  }));
-  return {
-    leituraEm: mercado.em, leituraConta: mercado.em ? config.contas[mercado.conta].nome : '',
-    limiteMs: limiteDesatualizado(), radar: radarAtual(), precos, ofertas, compras: historico
-  };
-}
-
-// Manda ao painel só o que mudou (análise de hunts e registro por conta, mercado). O mercado também sai a
-// cada 30 s, porque a hora da leitura envelhece sozinha.
-function enviarDetalhesCelular() {
-  for (const i of celularSujo.hunts) {
-    const d = huntsParaCelular(i);
-    if (d) window.central.enviarDetalheCelular({ tipo: 'hunts', conta: i, dados: d });
-  }
-  celularSujo.hunts.clear();
-  for (const i of celularSujo.registro) window.central.enviarDetalheCelular({ tipo: 'registro', conta: i, linhas: registroCelular[i] });
-  celularSujo.registro.clear();
-  if (celularSujo.mercado || Date.now() - mercadoEnviadoEm > 30_000) {
-    window.central.enviarDetalheCelular({ tipo: 'mercado', dados: mercadoParaCelular() });
-    celularSujo.mercado = false;
-    mercadoEnviadoEm = Date.now();
-  }
-}
-
-function enviarCelular() {
-  if (!celularLigado) return;
-  window.central.enviarSnapshotCelular(montarSnapshotCelular());
-  if (!catalogoNoCelular && catalogo.pronto) enviarCatalogoCelular();
-  enviarDetalhesCelular();
-}
-
-// Ações pedidas pelo celular. Cada uma espera a confirmação do motor da conta (pedido -> quem espera).
-const acoesJogoEmCurso = new Map();
-
-// Ações de configuração (sniper e captura): salvam no PC pelas mesmas funções dos botões da central.
-const ACOES_DE_CONFIG = ['sniper', 'captura', 'sniperRegraSalvar', 'sniperRegraApagar', 'sniperRegraAtiva', 'sniperOpcoes', 'capturaConfig',
-  'liveAbrir', 'livesOpcoes', 'radarOpcoes', 'configOpcoes'];
-
-async function executarConfigCelular(i, acao, p) {
-  const falha = (motivo) => ({ ok: false, motivo });
-  const ok = { ok: true, motivo: null };
-  const regrasDaConta = () => config.sniper.contas[i].regras;
-  const achar = (id) => regrasDaConta().find((x) => x.id === id);
-  const salvarRegras = async (regras) => {
-    await salvarConta(i, { regras });
-    enviarSniper();
-    desenharRegras();
-    return ok;
-  };
-
-  if (acao === 'sniper') {
-    await salvarConta(i, { ativo: p.ligado === true });
-    enviarSniper();
-    atualizarSeletorConta();
-    return ok;
-  }
-  if (acao === 'captura') {
-    await mudarCaptura(i, { ativo: p.ligado === true });
-    return ok;
-  }
-  if (acao === 'sniperOpcoes') {
-    const v = Regras.validarOpcoesSniper(p);
-    if (v.erro) return falha(v.erro);
-    await salvar({ sniper: { ...config.sniper, ...v.valor } });
-    enviarSniper();
-    return ok;
-  }
-  if (acao === 'sniperRegraApagar') {
-    if (!achar(p.id)) return falha('Essa regra não existe mais.');
-    return salvarRegras(regrasDaConta().filter((x) => x.id !== p.id));
-  }
-  if (acao === 'sniperRegraAtiva') {
-    if (!achar(p.id)) return falha('Essa regra não existe mais.');
-    return salvarRegras(regrasDaConta().map((x) => (x.id === p.id ? { ...x, ativa: p.ativa } : x)));
-  }
-  if (acao === 'sniperRegraSalvar') {
-    // Confere de novo o que a página mandou, com as mesmas regras do formulário do PC.
-    const v = Regras.validarRegraDoCelular(p.regra);
-    if (v.erro) return falha(v.erro);
-    const r = v.valor;
-    const anterior = r.id !== undefined ? achar(r.id) : null;
-    if (r.id !== undefined && !anterior) return falha('Essa regra não existe mais.');
-    if (anterior && anterior.tipo !== r.tipo) return falha('O tipo da regra não pode mudar.');
-    const res = r.tipo === 'pokemon' ? Regras.regraDePokemonComTetos(anterior, r) : Regras.regraDeItem(r, anterior);
-    if (res.erro) return falha(res.erro);
-    const atuais = regrasDaConta();
-    const regras = anterior ? atuais.map((x) => (x.id === anterior.id ? res.valor : x)) : [...atuais, res.valor];
-    return salvarRegras(regras);
-  }
-  if (acao === 'liveAbrir') {
-    // Mesmos botões da aba Lives: uma live (a que está no ar), só Twitch, só Kick ou todas.
-    const plataforma = p.plataforma;
-    if (p.canal) {
-      const ch = estadoLives[`${plataforma}:${p.canal.toLowerCase()}`];
-      if (!ch || !ch.aoVivo) return falha('Essa live não está no ar.');
-      abrirLive(ch, Number(config.contaLives) || 0);
-      return ok;
     }
-    const noAr = Object.values(estadoLives).some((x) => x.aoVivo && (plataforma === 'ambas' || x.plataforma === plataforma));
-    if (!noAr) return falha(plataforma === 'ambas' ? 'Nenhuma live no ar agora.' : `Nenhuma live da ${plataforma === 'kick' ? 'Kick' : 'Twitch'} no ar agora.`);
-    abrirAoVivo(plataforma === 'ambas' ? undefined : plataforma);
-    return ok;
-  }
-  if (acao === 'livesOpcoes') {
-    const v = Regras.validarLivesDoCelular(p.parcial);
-    if (v.erro) return falha(v.erro);
-    const parcial = { ...v.valor };
-    if (parcial.autoLive) parcial.autoLive = { ...(config.autoLive || { ativo: false, conta: 0 }), ...parcial.autoLive };
-    await salvar(parcial);
-    desenharOpcoesLives();
-    desenharLives();
-    return ok;
-  }
-  if (acao === 'radarOpcoes') {
-    const v = Regras.validarRadarDoCelular(p.parcial);
-    if (v.erro) return falha(v.erro);
-    await salvarRadar(v.valor);
-    return ok;
-  }
-  if (acao === 'configOpcoes') {
-    const v = Regras.validarConfigDoCelular(p.parcial);
-    if (v.erro) return falha(v.erro);
-    if ('escalaInterface' in v.valor) {
-      await salvar({ escalaInterface: v.valor.escalaInterface });
-      $('#escala-interface').value = String(v.valor.escalaInterface);
+
+    // Captura da conta: a configuração (o que está ligado no PC) e o status que o jogo manda.
+    function capturaParaCelular(i, e) {
+      const cfg = (config.captura && config.captura.contas[i]) || {};
+      const rep = { ...REPOSICAO_PADRAO(), ...(cfg.reposicao || {}) };
+      const cap = (e && e.captura) || {};
+      const st = cap.reposicao || {};
+      const bolas = cap.bolas || {};
+      const pocoes = cap.pocoes || {};
+      const lerRep = (r) => ({ ativo: r.ativo === true, id: r.id, abaixoDe: r.abaixoDe, qtd: r.qtd, limite: r.limite });
+      const statusRep = (s) => ({
+        aviso: s.aviso || null,
+        pendente: s.pendente === true,
+        compras: numeroCelular(s.compras) ?? 0,
+        ultimaQtd: s.ultima ? numeroCelular(s.ultima.qtd) : null,
+        ultimaEm: s.ultima ? numeroCelular(s.ultima.em) : null
+      });
+      return {
+        ativo: cfg.ativo === true,
+        modo: cfg.modo === 'sempre' ? 'sempre' : 'capturar',
+        ballId: cfg.ballId || 1,
+        reposicao: { bola: lerRep(rep.bola), pocao: lerRep(rep.pocao) },
+        pausa: cap.pausa || null,
+        lancadas: numeroCelular(cap.lancadas),
+        capturas: numeroCelular(cap.capturas),
+        perdidos: numeroCelular(cap.perdidos),
+        chance: numeroCelular(cap.chance),
+        ultimaEm: numeroCelular(cap.ultimaEm),
+        ultimaCaptura: cap.ultimaCaptura && cap.ultimaCaptura.nome
+          ? { nome: cap.ultimaCaptura.nome, shiny: cap.ultimaCaptura.shiny === true, bolas: numeroCelular(cap.ultimaCaptura.bolas) }
+          : null,
+        bolas: Object.keys(NOMES_BOLA).map(Number).map((id) => ({ id, nome: NOMES_BOLA[id], qtd: numeroCelular(bolas[id]) ?? 0 })),
+        lojaBolas: (cap.lojaBolas || []).map((b) => ({ id: b.id, nome: b.nome, preco: b.preco })),
+        lojaPocoes: POCOES_LOJA.map(([id, nome, preco]) => ({ id, nome, preco })),
+        estoqueRep: { bola: numeroCelular(bolas[rep.bola.id]), pocao: numeroCelular(pocoes[rep.pocao.id]) },
+        reposicaoStatus: { bola: statusRep(st.bola || {}), pocao: statusRep(st.pocao || {}) }
+      };
     }
-    if (v.valor.mudo) await definirMudo(v.valor.mudo.conta, v.valor.mudo.valor);
-    return ok;
-  }
-  if (acao === 'capturaConfig') {
-    const e = contas[i].estado || {};
-    const lojaBolas = (e.captura && e.captura.lojaBolas) || [];
-    const v = Regras.validarParcialCaptura(p.parcial, lojaBolas);
-    if (v.erro) return falha(v.erro);
-    const parcial = { ...v.valor };
-    // A reposição chega por tipo (bola e poção): junta com o que já estava, como o formulário do PC faz.
-    if (parcial.reposicao) {
-      const rep = config.captura.contas[i].reposicao || REPOSICAO_PADRAO();
-      parcial.reposicao = { ...rep, ...Object.fromEntries(Object.entries(parcial.reposicao).map(([tipo, s]) => [tipo, { ...rep[tipo], ...s }])) };
+
+    // Lives como o celular mostra: a conta que abre, a qualidade, as duas opções e os canais (no ar primeiro).
+    function livesParaCelular() {
+      const auto = config.autoLive || {};
+      return {
+        contaLives: Number(config.contaLives) || 0,
+        qualidade: config.qualidadeLives || '160p30',
+        manterLives: config.manterLives !== false,
+        autoLive: { ativo: Boolean(auto.ativo), conta: Number(auto.conta) || 0 },
+        lista: Object.values(estadoLives)
+          .sort((a, b) => Number(b.aoVivo) - Number(a.aoVivo) || b.viewers - a.viewers)
+          .map((x) => ({ plataforma: x.plataforma, nome: x.nome, aoVivo: x.aoVivo === true, viewers: x.viewers || 0 }))
+      };
     }
-    await mudarCaptura(i, parcial);
-    return ok;
-  }
-  return falha('Ação desconhecida.');
-}
 
-// Confere de novo o que a página pediu (a conta existe) e executa: sniper e captura pelas mesmas funções dos
-// interruptores e formulários da interface; as do jogo, pelo motor da conta.
-async function executarAcaoCelular(a) {
-  const falha = (motivo) => ({ ok: false, motivo });
-  const c = contas[a.conta];
-  const p = a.params || {};
-  if (!c) return falha('Essa conta não existe.');
-  if (ACOES_DE_CONFIG.includes(a.acao)) return executarConfigCelular(a.conta, a.acao, p);
-  if (!c.pronta) return falha('A conta ainda está carregando.');
-  if (!c.estado || !c.estado.conectado) return falha('Conta sem conexão com o jogo.');
-  // Análise de hunts: a mesma pedida do botão Atualizar da aba Hunts. O resultado chega depois, pelo motor.
-  if (a.acao === 'huntsAtualizar') {
-    c.webview.send('central', { tipo: 'analisarHunts' });
-    return { ok: true, motivo: null };
-  }
+    function montarSnapshotCelular() {
+      const item = (x) => (x ? { nome: x.nome, qtd: x.qtd } : null);
+      return {
+        versao: versaoApp,
+        escala: config.escalaInterface ?? 'auto',
+        lives: livesParaCelular(),
+        sniper: { margemMs: config.sniper.margemMs, varreduraSeg: config.sniper.varreduraSeg },
+        contas: contas.map((c, i) => {
+          const e = c.estado || {};
+          const t = e.tel || {};
+          const at = t.ativo || {};
+          const stq = t.estoque || {};
+          const on = Boolean(e.conectado);
+          return {
+            nome: config.contas[i].nome,
+            online: on,
+            nick: t.nick || '',
+            nivel: numeroCelular(t.nivel),
+            hunt: t.hunt || '',
+            sessaoMs: on && t.inicio ? Date.now() - t.inicio : null,
+            pokemon: at.nome ? {
+              nome: at.nome,
+              nivel: numeroCelular(at.nivel),
+              hp: numeroCelular(at.hp),
+              hpMax: numeroCelular(at.hpMax),
+              shiny: Boolean(at.shiny),
+              // O primeiro quadro do sprite que o Dashboard já mostra (data: da Pokédex ou do jogo).
+              imagem: c.sprite && c.sprite.quadros.length ? c.sprite.quadros[0] : null
+            } : null,
+            gold: numeroCelular(e.gold),
+            gemas: numeroCelular(e.gemas),
+            xpHora: numeroCelular(t.xpH),
+            goldHora: numeroCelular(t.goldH),
+            abates: numeroCelular(t.abates),
+            capturas: numeroCelular(t.capturas),
+            pocao: item(stq.pocao),
+            bola: item(stq.bola),
+            drops: DROPS.map(([k, rotulo]) => ({ nome: rotulo, qtd: (t.drops && t.drops[k]) || 0 })),
+            sniperLigado: Boolean(config.sniper.contas[i].ativo),
+            capturaLigada: Boolean(config.captura && config.captura.contas[i] && config.captura.contas[i].ativo),
+            mudo: Boolean((config.mudo || [])[i]),
+            fila: numeroCelular(e.agendados),
+            gastos: { pocoes: numeroCelular((t.gastos || {}).pocoes), bolas: numeroCelular((t.gastos || {}).bolas) },
+            shinies: { vistos: numeroCelular(t.shiniesVistos), capturados: numeroCelular(t.shiniesCapturados) },
+            xpBonus: numeroCelular(t.buffs && t.buffs.xpTr),
+            ultimoSniper: c.ultimoSniper ? { nivel: c.ultimoSniper.nivel, msg: c.ultimoSniper.msg } : null,
+            controle: c.controle || null,
+            regras: (config.sniper.contas[i].regras || []).slice(0, 200).map(regraParaCelular),
+            captura: capturaParaCelular(i, e)
+          };
+        })
+      };
+    }
 
-  // Ações do jogo: o motor confere com o estado da conta e responde por postar('acaoResultado').
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      acoesJogoEmCurso.delete(a.pedido);
-      resolve(falha('A conta não respondeu a tempo.'));
-    }, 4000);
-    acoesJogoEmCurso.set(a.pedido, (r) => { clearTimeout(timer); resolve({ ok: r.ok === true, motivo: r.motivo || null }); });
-    c.webview.send('central', { tipo: 'acaoJogo', acao: a.acao, params: p, pedido: a.pedido });
-  });
-}
+    // O catálogo do RMT vai ao painel uma vez por ligada (e de novo quando o catálogo muda).
+    let catalogoNoCelular = false;
+    function enviarCatalogoCelular() {
+      catalogoNoCelular = true;
+      window.central.enviarCatalogoCelular(catalogo.lista.map((it) => ({ id: it.id, nome: it.name, grupo: it.grupo })));
+    }
 
-// ------------------------------------------------------------------ Mini Game
-const minigame = {
-  k: null,
-  tipo: '',
-  estagio: 0,
-  vista: {},
-  fases: null,
-  timerInterval: null,
-  segundosRestantes: 0,
-  candidatos: [],
-  visualMatch: null,
-  respostaConfirmada: null,
-  ultimaResposta: null,
-  ultimoAcertos: 0,
-  contas: [
-    { acertou: false, palpitou: false, ultimoPalpite: '', pts: 0, totalHoje: 0, posicao: null, diamantes: null, posicaoRodada: null },
-    { acertou: false, palpitou: false, ultimoPalpite: '', pts: 0, totalHoje: 0, posicao: null, diamantes: null, posicaoRodada: null },
-    { acertou: false, palpitou: false, ultimoPalpite: '', pts: 0, totalHoje: 0, posicao: null, diamantes: null, posicaoRodada: null },
-    { acertou: false, palpitou: false, ultimoPalpite: '', pts: 0, totalHoje: 0, posicao: null, diamantes: null, posicaoRodada: null }
-  ],
-  feed: [],
-  disparosAgendados: []
-};
+    // Análise de hunts de uma conta, só o que a lista do celular usa (os números vêm crus; o painel arredonda).
+    function huntsParaCelular(i) {
+      const d = hunts.dados[i];
+      if (!d) return null;
+      const lista = (x) => (x || []).map((y) => ({ tipo: y.tipo, mult: y.mult }));
+      return {
+        em: d.em,
+        nivelTreinador: numeroCelular(d.nivelTreinador),
+        fatorRitmo: d.ritmo && d.ritmo.fator > 0 ? d.ritmo.fator : null,
+        hunts: (d.hunts || []).map((h) => ({
+          slug: h.slug, nome: h.nome, regiao: regiaoDaHunt(h), nivel: h.nivel,
+          liberada: h.liberada === true, atual: h.atual === true,
+          xpTrH: h.xpTrH, xpPkH: h.xpPkH, goldH: h.goldH, killsH: h.killsH,
+          fracos: lista(h.fracos), resiste: lista(h.resiste)
+        }))
+      };
+    }
 
-function aoReceberMg(i, m) {
-  if (!m || !m.op) return;
+    // Mercado para o celular: preços (com a hora da leitura), ofertas do radar que esperam aprovação (só ver),
+    // o radar e as últimas compras. Compra e aprovação continuam só no PC.
+    function mercadoParaCelular() {
+      const agora = Date.now();
+      const precos = linhasDoMercado('', false).map((l) => ({
+        id: l.id, nome: l.nome, cat: l.cat, qtd: l.qtd, eG: l.eG, eO: l.eO,
+        gold: l.gold, gema: l.gema, goldUlt: l.goldUlt, gemaUlt: l.gemaUlt,
+        mediaGema: l.mediaGema, vendasGema: l.vendasGema, em: l.em
+      }));
+      const ofertas = sugestoesPendentes.map((s) => ({
+        conta: config.contas[s.conta].nome, nome: `${s.qtd > 1 ? s.qtd + '× ' : ''}${s.nome}`, qtd: s.qtd,
+        preco: s.preco, moeda: s.moeda, pctMedia: s.pctMedia, media: s.media,
+        origem: s.regraId === 'radar' ? 'radar' : 'regra', recebidaEm: s.recebidaEm,
+        liberaEm: s.compravelEm ? Math.max(0, s.compravelEm - (agora - s.offset)) : 0
+      }));
+      const historico = compras.slice(0, 50).map((c) => ({
+        em: c.em, conta: (config.contas[c.conta] || {}).nome || '', nome: c.nome, qtd: c.qtd,
+        preco: c.preco, total: c.total, moeda: c.moeda, origem: c.origem, resultado: c.resultado
+      }));
+      return {
+        leituraEm: mercado.em, leituraConta: mercado.em ? config.contas[mercado.conta].nome : '',
+        limiteMs: limiteDesatualizado(), radar: radarAtual(), precos, ofertas, compras: historico
+      };
+    }
 
-  if (m.op === 'rodada') {
-    minigame.k = m.k;
-    minigame.tipo = m.tipo;
-    minigame.estagio = m.estagio || 1;
-    minigame.vista = m.vista || {};
-    minigame.fases = m.fases || null;
-    minigame.visualMatch = null;
-    minigame.respostaConfirmada = null;
-    minigame.contas.forEach((c) => {
-      c.acertou = false;
-      c.palpitou = false;
-      c.ultimoPalpite = '';
-      c.posicaoRodada = null;
-    });
-    limparDisparosMinigame();
-    iniciarTimerMinigame();
-    atualizarCandidatosMinigame();
-    agendarPalpitesAutomaticos();
-    desenharMinigame();
-    tentarResolucaoVisualMinigame();
-  } else if (m.op === 'estado') {
-    if (m.k) minigame.k = m.k;
-    if (m.tipo) minigame.tipo = m.tipo;
-    if (m.estagio) minigame.estagio = m.estagio;
-    if (m.vista) minigame.vista = { ...minigame.vista, ...m.vista };
-    if (m.fases) minigame.fases = m.fases;
-    if (m.eu) {
-      if (typeof m.eu.total === 'number') minigame.contas[i].totalHoje = m.eu.total;
-      if (typeof m.eu.posicao === 'number') minigame.contas[i].posicao = m.eu.posicao;
-      if (m.eu.premio && typeof m.eu.premio.diamantes === 'number') {
-        minigame.contas[i].diamantes = m.eu.premio.diamantes;
+    // Manda ao painel só o que mudou (análise de hunts e registro por conta, mercado). O mercado também sai a
+    // cada 30 s, porque a hora da leitura envelhece sozinha.
+    function enviarDetalhesCelular() {
+      for (const i of celularSujo.hunts) {
+        const d = huntsParaCelular(i);
+        if (d) window.central.enviarDetalheCelular({ tipo: 'hunts', conta: i, dados: d });
       }
-      if (m.eu.acertou) {
+      celularSujo.hunts.clear();
+      for (const i of celularSujo.registro) window.central.enviarDetalheCelular({ tipo: 'registro', conta: i, linhas: registroCelular[i] });
+      celularSujo.registro.clear();
+      if (celularSujo.mercado || Date.now() - mercadoEnviadoEm > 30_000) {
+        window.central.enviarDetalheCelular({ tipo: 'mercado', dados: mercadoParaCelular() });
+        celularSujo.mercado = false;
+        mercadoEnviadoEm = Date.now();
+      }
+    }
+
+    function enviarCelular() {
+      if (!celularLigado) return;
+      window.central.enviarSnapshotCelular(montarSnapshotCelular());
+      if (!catalogoNoCelular && catalogo.pronto) enviarCatalogoCelular();
+      enviarDetalhesCelular();
+    }
+
+    // Ações pedidas pelo celular. Cada uma espera a confirmação do motor da conta (pedido -> quem espera).
+    const acoesJogoEmCurso = new Map();
+
+    // Ações de configuração (sniper e captura): salvam no PC pelas mesmas funções dos botões da central.
+    const ACOES_DE_CONFIG = ['sniper', 'captura', 'sniperRegraSalvar', 'sniperRegraApagar', 'sniperRegraAtiva', 'sniperOpcoes', 'capturaConfig',
+      'liveAbrir', 'livesOpcoes', 'radarOpcoes', 'configOpcoes'];
+
+    async function executarConfigCelular(i, acao, p) {
+      const falha = (motivo) => ({ ok: false, motivo });
+      const ok = { ok: true, motivo: null };
+      const regrasDaConta = () => config.sniper.contas[i].regras;
+      const achar = (id) => regrasDaConta().find((x) => x.id === id);
+      const salvarRegras = async (regras) => {
+        await salvarConta(i, { regras });
+        enviarSniper();
+        desenharRegras();
+        return ok;
+      };
+
+      if (acao === 'sniper') {
+        await salvarConta(i, { ativo: p.ligado === true });
+        enviarSniper();
+        atualizarSeletorConta();
+        return ok;
+      }
+      if (acao === 'captura') {
+        await mudarCaptura(i, { ativo: p.ligado === true });
+        return ok;
+      }
+      if (acao === 'sniperOpcoes') {
+        const v = Regras.validarOpcoesSniper(p);
+        if (v.erro) return falha(v.erro);
+        await salvar({ sniper: { ...config.sniper, ...v.valor } });
+        enviarSniper();
+        return ok;
+      }
+      if (acao === 'sniperRegraApagar') {
+        if (!achar(p.id)) return falha('Essa regra não existe mais.');
+        return salvarRegras(regrasDaConta().filter((x) => x.id !== p.id));
+      }
+      if (acao === 'sniperRegraAtiva') {
+        if (!achar(p.id)) return falha('Essa regra não existe mais.');
+        return salvarRegras(regrasDaConta().map((x) => (x.id === p.id ? { ...x, ativa: p.ativa } : x)));
+      }
+      if (acao === 'sniperRegraSalvar') {
+        // Confere de novo o que a página mandou, com as mesmas regras do formulário do PC.
+        const v = Regras.validarRegraDoCelular(p.regra);
+        if (v.erro) return falha(v.erro);
+        const r = v.valor;
+        const anterior = r.id !== undefined ? achar(r.id) : null;
+        if (r.id !== undefined && !anterior) return falha('Essa regra não existe mais.');
+        if (anterior && anterior.tipo !== r.tipo) return falha('O tipo da regra não pode mudar.');
+        const res = r.tipo === 'pokemon' ? Regras.regraDePokemonComTetos(anterior, r) : Regras.regraDeItem(r, anterior);
+        if (res.erro) return falha(res.erro);
+        const atuais = regrasDaConta();
+        const regras = anterior ? atuais.map((x) => (x.id === anterior.id ? res.valor : x)) : [...atuais, res.valor];
+        return salvarRegras(regras);
+      }
+      if (acao === 'liveAbrir') {
+        // Mesmos botões da aba Lives: uma live (a que está no ar), só Twitch, só Kick ou todas.
+        const plataforma = p.plataforma;
+        if (p.canal) {
+          const ch = estadoLives[`${plataforma}:${p.canal.toLowerCase()}`];
+          if (!ch || !ch.aoVivo) return falha('Essa live não está no ar.');
+          abrirLive(ch, Number(config.contaLives) || 0);
+          return ok;
+        }
+        const noAr = Object.values(estadoLives).some((x) => x.aoVivo && (plataforma === 'ambas' || x.plataforma === plataforma));
+        if (!noAr) return falha(plataforma === 'ambas' ? 'Nenhuma live no ar agora.' : `Nenhuma live da ${plataforma === 'kick' ? 'Kick' : 'Twitch'} no ar agora.`);
+        abrirAoVivo(plataforma === 'ambas' ? undefined : plataforma);
+        return ok;
+      }
+      if (acao === 'livesOpcoes') {
+        const v = Regras.validarLivesDoCelular(p.parcial);
+        if (v.erro) return falha(v.erro);
+        const parcial = { ...v.valor };
+        if (parcial.autoLive) parcial.autoLive = { ...(config.autoLive || { ativo: false, conta: 0 }), ...parcial.autoLive };
+        await salvar(parcial);
+        desenharOpcoesLives();
+        desenharLives();
+        return ok;
+      }
+      if (acao === 'radarOpcoes') {
+        const v = Regras.validarRadarDoCelular(p.parcial);
+        if (v.erro) return falha(v.erro);
+        await salvarRadar(v.valor);
+        return ok;
+      }
+      if (acao === 'configOpcoes') {
+        const v = Regras.validarConfigDoCelular(p.parcial);
+        if (v.erro) return falha(v.erro);
+        if ('escalaInterface' in v.valor) {
+          await salvar({ escalaInterface: v.valor.escalaInterface });
+          $('#escala-interface').value = String(v.valor.escalaInterface);
+        }
+        if (v.valor.mudo) await definirMudo(v.valor.mudo.conta, v.valor.mudo.valor);
+        return ok;
+      }
+      if (acao === 'capturaConfig') {
+        const e = contas[i].estado || {};
+        const lojaBolas = (e.captura && e.captura.lojaBolas) || [];
+        const v = Regras.validarParcialCaptura(p.parcial, lojaBolas);
+        if (v.erro) return falha(v.erro);
+        const parcial = { ...v.valor };
+        // A reposição chega por tipo (bola e poção): junta com o que já estava, como o formulário do PC faz.
+        if (parcial.reposicao) {
+          const rep = config.captura.contas[i].reposicao || REPOSICAO_PADRAO();
+          parcial.reposicao = { ...rep, ...Object.fromEntries(Object.entries(parcial.reposicao).map(([tipo, s]) => [tipo, { ...rep[tipo], ...s }])) };
+        }
+        await mudarCaptura(i, parcial);
+        return ok;
+      }
+      return falha('Ação desconhecida.');
+    }
+
+    // Confere de novo o que a página pediu (a conta existe) e executa: sniper e captura pelas mesmas funções dos
+    // interruptores e formulários da interface; as do jogo, pelo motor da conta.
+    async function executarAcaoCelular(a) {
+      const falha = (motivo) => ({ ok: false, motivo });
+      const c = contas[a.conta];
+      const p = a.params || {};
+      if (!c) return falha('Essa conta não existe.');
+      if (ACOES_DE_CONFIG.includes(a.acao)) return executarConfigCelular(a.conta, a.acao, p);
+      if (!c.pronta) return falha('A conta ainda está carregando.');
+      if (!c.estado || !c.estado.conectado) return falha('Conta sem conexão com o jogo.');
+      // Análise de hunts: a mesma pedida do botão Atualizar da aba Hunts. O resultado chega depois, pelo motor.
+      if (a.acao === 'huntsAtualizar') {
+        c.webview.send('central', { tipo: 'analisarHunts' });
+        return { ok: true, motivo: null };
+      }
+
+      // Ações do jogo: o motor confere com o estado da conta e responde por postar('acaoResultado').
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          acoesJogoEmCurso.delete(a.pedido);
+          resolve(falha('A conta não respondeu a tempo.'));
+        }, 4000);
+        acoesJogoEmCurso.set(a.pedido, (r) => { clearTimeout(timer); resolve({ ok: r.ok === true, motivo: r.motivo || null }); });
+        c.webview.send('central', { tipo: 'acaoJogo', acao: a.acao, params: p, pedido: a.pedido });
+      });
+    }
+
+    // ------------------------------------------------------------------ Mini Game
+    const minigame = {
+      k: null,
+      tipo: '',
+      estagio: 0,
+      vista: {},
+      fases: null,
+      timerInterval: null,
+      segundosRestantes: 0,
+      candidatos: [],
+      visualMatch: null,
+      respostaConfirmada: null,
+      ultimaResposta: null,
+      ultimoAcertos: 0,
+      contas: [
+        { acertou: false, palpitou: false, ultimoPalpite: '', pts: 0, totalHoje: 0, posicao: null, diamantes: null, posicaoRodada: null },
+        { acertou: false, palpitou: false, ultimoPalpite: '', pts: 0, totalHoje: 0, posicao: null, diamantes: null, posicaoRodada: null },
+        { acertou: false, palpitou: false, ultimoPalpite: '', pts: 0, totalHoje: 0, posicao: null, diamantes: null, posicaoRodada: null },
+        { acertou: false, palpitou: false, ultimoPalpite: '', pts: 0, totalHoje: 0, posicao: null, diamantes: null, posicaoRodada: null }
+      ],
+      feed: [],
+      disparosAgendados: []
+    };
+
+    function aoReceberMg(i, m) {
+      if (!m || !m.op) return;
+
+      if (m.op === 'rodada') {
+        minigame.k = m.k;
+        minigame.tipo = m.tipo;
+        minigame.estagio = m.estagio || 1;
+        minigame.vista = m.vista || {};
+        minigame.fases = m.fases || null;
+        minigame.visualMatch = null;
+        minigame.respostaConfirmada = null;
+        minigame.contas.forEach((c) => {
+          c.acertou = false;
+          c.palpitou = false;
+          c.ultimoPalpite = '';
+          c.posicaoRodada = null;
+        });
+        limparDisparosMinigame();
+        iniciarTimerMinigame();
+        atualizarCandidatosMinigame();
+        agendarPalpitesAutomaticos();
+        desenharMinigame();
+        tentarResolucaoVisualMinigame();
+      } else if (m.op === 'estado') {
+        if (m.k) minigame.k = m.k;
+        if (m.tipo) minigame.tipo = m.tipo;
+        if (m.estagio) minigame.estagio = m.estagio;
+        if (m.vista) minigame.vista = { ...minigame.vista, ...m.vista };
+        if (m.fases) minigame.fases = m.fases;
+        if (m.eu) {
+          if (typeof m.eu.total === 'number') minigame.contas[i].totalHoje = m.eu.total;
+          if (typeof m.eu.posicao === 'number') minigame.contas[i].posicao = m.eu.posicao;
+          if (m.eu.premio && typeof m.eu.premio.diamantes === 'number') {
+            minigame.contas[i].diamantes = m.eu.premio.diamantes;
+          }
+          if (m.eu.acertou) {
+            if (!minigame.contas[i].acertou) window.Sons?.tocarSom('minigame');
+            minigame.contas[i].acertou = true;
+            minigame.contas[i].pts = m.eu.pts || 0;
+          }
+        }
+        iniciarTimerMinigame();
+        desenharMinigame();
+        desenharMinigameContas();
+      } else if (m.op === 'fase') {
+        minigame.k = m.k;
+        minigame.estagio = m.estagio;
+        minigame.vista = { ...minigame.vista, ...(m.vista || {}) };
+        minigame.contas.forEach((c) => { if (!c.acertou) c.palpitou = false; });
+        limparDisparosMinigame();
+        iniciarTimerMinigame();
+        atualizarCandidatosMinigame();
+        agendarPalpitesAutomaticos();
+        desenharMinigame();
+        tentarResolucaoVisualMinigame();
+      } else if (m.op === 'feed') {
+        if (Array.isArray(m.l)) {
+          m.l.forEach((linha) => {
+            if (linha && linha[1] && linha[2]) {
+              adicionarLinhaFeedMg(`${linha[1]}: "${linha[2]}"`);
+            }
+          });
+        }
+        if (Array.isArray(m.a)) {
+          m.a.forEach(([nick, est]) => {
+            adicionarLinhaFeedMg(`🌟 ${nick} acertou no estágio ${est}!`, 'acerto');
+            contas.forEach((c, idx) => {
+              const meuNick = (c.estado?.nick || config.contas[idx]?.nome || '').toLowerCase();
+              if (meuNick && String(nick).toLowerCase() === meuNick) {
+                minigame.contas[idx].acertou = true;
+              }
+            });
+          });
+        }
+        desenharMinigameContas();
+      } else if (m.op === 'acerto') {
         minigame.contas[i].acertou = true;
-        minigame.contas[i].pts = m.eu.pts || 0;
+        minigame.contas[i].pts = m.pts || 0;
+        if (typeof m.total === 'number') minigame.contas[i].totalHoje = m.total;
+        if (typeof m.posicao === 'number') minigame.contas[i].posicaoRodada = m.posicao;
+        const posTexto = m.posicao ? ` (${m.posicao}º na sala)` : '';
+        adicionarLinhaFeedMg(`🎉 ${config.contas[i]?.nome || `Conta ${i + 1}`} acertou! (+${m.pts || 0} pts${posTexto})`, 'acerto');
+
+        // Identifica o Pokémon correto usado no palpite vencedor
+        const palpiteVencedor = minigame.contas[i].ultimoPalpite;
+        if (palpiteVencedor && especies && Array.isArray(especies.lista)) {
+          const poke = especies.lista.find((p) => normalizarNome(p.nome) === normalizarNome(palpiteVencedor));
+          if (poke) {
+            const primeiraConfirmacao = !minigame.respostaConfirmada || minigame.respostaConfirmada.k !== minigame.k;
+            minigame.respostaConfirmada = { k: minigame.k, nome: poke.nome, poke };
+            minigame.candidatos = [poke];
+
+            if (primeiraConfirmacao) {
+              adicionarLinhaFeedMg(`🎯 [Resposta Confirmada] ${poke.nome}! Replicando para as outras contas…`, 'sistema');
+            }
+
+            // Cancela disparos pendentes errados
+            limparDisparosMinigame();
+
+            // Se alguma conta ativa ainda NÃO palpitou neste estágio (ex: estava no timer de delay humano),
+            // agenda o palpite certeiro agora para pontuar logo neste estágio!
+            agendarPalpitesAutomaticos();
+          }
+        }
+
+        desenharMinigameContas();
+        desenharMinigame();
+      } else if (m.op === 'revela') {
+        minigame.estagio = 5;
+        minigame.respostaConfirmada = null;
+        limparDisparosMinigame();
+        const resp = m.resposta;
+        if (resp) {
+          minigame.ultimaResposta = resp;
+          minigame.ultimoAcertos = m.acertaram || 0;
+          adicionarLinhaFeedMg(`🏆 Fim da Rodada #${m.k}! Resposta: ${resp.nome} (#${resp.dex || resp.pokeId}) - ${m.acertaram || 0} acertaram.`, 'revela');
+        }
+        if (m.eu) {
+          if (m.eu.acertou) minigame.contas[i].acertou = true;
+          if (typeof m.eu.pts === 'number') minigame.contas[i].pts = m.eu.pts;
+        }
+        iniciarTimerMinigame();
+        desenharMinigame();
+        desenharMinigameContas();
+      } else if (m.op === 'hoje') {
+        if (typeof m.total === 'number') minigame.contas[i].totalHoje = m.total;
+        if (typeof m.posicao === 'number') minigame.contas[i].posicao = m.posicao;
+        if (m.premio && typeof m.premio.diamantes === 'number') {
+          minigame.contas[i].diamantes = m.premio.diamantes;
+        }
+        desenharMinigameContas();
       }
     }
-    iniciarTimerMinigame();
-    desenharMinigame();
-    desenharMinigameContas();
-  } else if (m.op === 'fase') {
-    minigame.k = m.k;
-    minigame.estagio = m.estagio;
-    minigame.vista = { ...minigame.vista, ...(m.vista || {}) };
-    minigame.contas.forEach((c) => { if (!c.acertou) c.palpitou = false; });
-    limparDisparosMinigame();
-    iniciarTimerMinigame();
-    atualizarCandidatosMinigame();
-    agendarPalpitesAutomaticos();
-    desenharMinigame();
-    tentarResolucaoVisualMinigame();
-  } else if (m.op === 'feed') {
-    if (Array.isArray(m.l)) {
-      m.l.forEach((linha) => {
-        if (linha && linha[1] && linha[2]) {
-          adicionarLinhaFeedMg(`${linha[1]}: "${linha[2]}"`);
+
+    function atualizarCandidatosMinigame() {
+      if (!especies || !especies.lista || !especies.lista.length) return;
+
+      // 1. Resposta 100% confirmada por acerto de uma das nossas contas: prioridade máxima e imutável!
+      if (minigame.respostaConfirmada && minigame.respostaConfirmada.k === minigame.k && minigame.respostaConfirmada.poke) {
+        minigame.candidatos = [minigame.respostaConfirmada.poke];
+        return;
+      }
+
+      // 2. Se já temos um match visual confiável para a rodada atual (>= 85%), mantém o candidato visual
+      if (minigame.visualMatch && minigame.visualMatch.k === minigame.k && minigame.visualMatch.confianca >= 0.85) {
+        const poke = especies.lista.find((p) => p.id === minigame.visualMatch.topId);
+        if (poke) {
+          minigame.candidatos = [poke];
+          return;
+        }
+      }
+
+      // 3. Caso contrário, cruza as pistas textuais da Pokédex
+      minigame.candidatos = window.MinigameSolver ? window.MinigameSolver.resolverCandidatos(minigame.vista, especies.lista) : [];
+    }
+
+    async function tentarResolucaoVisualMinigame() {
+      if (!minigame.k || !minigame.vista || !minigame.vista.img) return;
+      if (!['sombra', 'zoom'].includes(minigame.tipo)) return;
+      if (minigame.estagio < 1 || minigame.estagio > 4) return;
+
+      // Se j tem match quase perfeito para esta rodada, evita recalcular
+      if (minigame.visualMatch && minigame.visualMatch.k === minigame.k && minigame.visualMatch.confianca >= 0.95) return;
+
+      const kAtual = minigame.k;
+      const estAtual = minigame.estagio;
+      const tipoAtual = minigame.tipo;
+      const imgAtual = minigame.vista.img;
+
+      // Candidatos filtrados pelas pistas de texto at agora (se houver)
+      const pistasIds = (minigame.candidatos || []).map((c) => c.id).filter(Boolean);
+
+      try {
+        const res = await window.central.resolverMinigameVisual({
+          tipo: tipoAtual,
+          img: imgAtual,
+          candidatosIds: pistasIds.length > 0 && pistasIds.length < 500 ? pistasIds : null
+        });
+
+        if (!res || !res.ok || minigame.k !== kAtual) return;
+
+        if (res.topId && especies && Array.isArray(especies.lista)) {
+          const poke = especies.lista.find((p) => p.id === res.topId);
+          if (poke) {
+            minigame.visualMatch = {
+              k: kAtual,
+              estagio: estAtual,
+              topId: res.topId,
+              nome: poke.nome,
+              confianca: res.confianca,
+              tipo: tipoAtual
+            };
+
+            if (res.confianca >= 0.85) {
+              const confPct = Math.round(res.confianca * 100);
+              adicionarLinhaFeedMg(`🔍 [Visual] ${tipoAtual === 'sombra' ? 'Silhueta' : 'Recorte'} identificado: ${poke.nome} (${confPct}% certeza no estágio ${estAtual})!`, 'sistema');
+
+              const segundo = res.matches && res.matches[1];
+              const segundoPoke = segundo && segundo.score >= 0.85 && (res.confianca - segundo.score) <= 0.03
+                ? especies.lista.find((p) => p.id === segundo.id)
+                : null;
+
+              if (segundoPoke && config.minigame?.dividirDuasOpcoes) {
+                minigame.candidatos = [poke, segundoPoke];
+              } else {
+                minigame.candidatos = [poke];
+              }
+
+              desenharMinigame();
+              agendarPalpitesAutomaticos();
+            }
+          }
+        }
+      } catch (err) {
+        console.error('Erro na resoluo visual do minigame:', err);
+      }
+    }
+
+    function limparDisparosMinigame() {
+      minigame.disparosAgendados.forEach(clearTimeout);
+      minigame.disparosAgendados = [];
+    }
+
+    function agendarPalpitesAutomaticos() {
+      if (!config.minigame?.ativo) return;
+      if (!minigame.k || minigame.estagio < 1 || minigame.estagio > 4) return;
+      if (!minigame.candidatos || minigame.candidatos.length === 0) return;
+
+      const cands = minigame.candidatos;
+      const temRespostaCerta = Boolean(minigame.respostaConfirmada && minigame.respostaConfirmada.k === minigame.k);
+      const dividir = !temRespostaCerta && config.minigame.dividirDuasOpcoes && cands.length === 2;
+      if (cands.length > 1 && !dividir) return;
+
+      const alvoA = cands[0]?.nome;
+      const alvoB = (dividir && cands[1]?.nome) ? cands[1].nome : alvoA;
+
+      let ordem = 0;
+      [0, 1, 2, 3].forEach((idx) => {
+        if (!config.minigame.contas[idx]) return;
+        const c = minigame.contas[idx];
+        if (c.acertou || c.palpitou) return;
+        if (!contas[idx] || !contas[idx].pronta) return;
+
+        const palpite = (dividir && ordem % 2 === 1) ? alvoB : alvoA;
+
+        let delay = 0;
+        if (temRespostaCerta) {
+          // Resposta já confirmada por outra conta: dispara rápido com pequeno jitter humano para pontuar máximo
+          delay = ordem * 500 + Math.floor(Math.random() * 250) + 250;
+        } else if (config.minigame.delayAleatorio) {
+          delay = ordem * 1100 + Math.floor(Math.random() * 500) + 700;
+        } else {
+          delay = ordem * 300 + 400;
+        }
+
+        ordem++;
+
+        const t = setTimeout(() => {
+          if (minigame.contas[idx].acertou) return;
+          enviarPalpiteMinigame(idx, minigame.k, palpite);
+        }, delay);
+
+        minigame.disparosAgendados.push(t);
+      });
+    }
+
+    function enviarPalpiteMinigame(i, k, texto) {
+      if (!contas[i] || !contas[i].webview || !contas[i].pronta) return;
+      if (minigame.contas[i].acertou) return; // Conta já acertou nesta rodada: não gasta mensagem
+      minigame.contas[i].palpitou = true;
+      minigame.contas[i].ultimoPalpite = texto;
+      contas[i].webview.send('central', { tipo: 'minigamePalpite', k, texto });
+      adicionarLinhaFeedMg(`[${config.contas[i]?.nome || `Conta ${i + 1}`}] Palpite: "${texto}"`);
+      desenharMinigameContas();
+    }
+
+    function garantirEntradaMinigame() {
+      if (!config.minigame?.ativo) return;
+      contas.forEach((c, idx) => {
+        if (config.minigame.contas[idx] && c.pronta && c.webview) {
+          c.webview.send('central', { tipo: 'minigameEntrar', idioma: 'pt' });
         }
       });
     }
-    if (Array.isArray(m.a)) {
-      m.a.forEach(([nick, est]) => {
-        adicionarLinhaFeedMg(`🌟 ${nick} acertou no estágio ${est}!`, 'acerto');
+
+    function iniciarTimerMinigame() {
+      if (minigame.timerInterval) clearInterval(minigame.timerInterval);
+
+      const tick = () => {
+        const agora = Date.now();
+        let tempoRestante = 20;
+        let duracaoTotal = 20;
+        let modoIntervalo = false;
+
+        if (minigame.fases && Number.isFinite(minigame.fases.inicio)) {
+          const { estagios, palpitesAte, fim } = minigame.fases;
+          if (minigame.estagio >= 1 && minigame.estagio <= 4) {
+            const ate = minigame.estagio < 4 ? estagios[minigame.estagio] : palpitesAte;
+            const de = estagios[minigame.estagio - 1] || agora;
+            tempoRestante = Math.max(0, Math.ceil((ate - agora) / 1000));
+            duracaoTotal = Math.max(1, Math.round((ate - de) / 1000));
+          } else {
+            modoIntervalo = true;
+            tempoRestante = Math.max(0, Math.ceil((fim - agora) / 1000));
+            duracaoTotal = Math.max(1, Math.round((fim - (palpitesAte || (fim - 40000))) / 1000));
+          }
+        } else {
+          if (minigame.segundosRestantes > 0) {
+            minigame.segundosRestantes--;
+            tempoRestante = minigame.segundosRestantes;
+          } else {
+            tempoRestante = 0;
+          }
+        }
+
+        minigame.segundosRestantes = tempoRestante;
+
+        const elTimer = $('#mg-timer');
+        const elBarra = $('#mg-barra');
+        const elContadorInt = $('#mg-intervalo-contador');
+        const elSubInt = $('#mg-intervalo-sub');
+
+        if (elTimer) {
+          elTimer.textContent = `${tempoRestante}s`;
+          elTimer.classList.toggle('urgente', tempoRestante <= 5 && !modoIntervalo);
+        }
+
+        if (elContadorInt) {
+          elContadorInt.textContent = `${tempoRestante}s`;
+        }
+
+        if (elSubInt) {
+          if (tempoRestante > 0) {
+            elSubInt.textContent = `A próxima rodada começará automaticamente em ${tempoRestante} segundos.`;
+          } else {
+            elSubInt.textContent = 'Iniciando nova rodada a qualquer momento…';
+          }
+        }
+
+        if (elBarra) {
+          const pct = Math.max(0, Math.min(100, (tempoRestante / duracaoTotal) * 100));
+          elBarra.style.width = `${pct}%`;
+        }
+
+        if (tempoRestante <= 0 && !minigame.fases) {
+          clearInterval(minigame.timerInterval);
+        }
+      };
+
+      tick();
+      minigame.timerInterval = setInterval(tick, 1000);
+    }
+
+    function adicionarLinhaFeedMg(texto, classe = '') {
+      minigame.feed.unshift({ hora: new Date().toLocaleTimeString('pt-BR'), texto, classe });
+      if (minigame.feed.length > 80) minigame.feed.pop();
+      desenharMinigameFeed();
+    }
+
+    function desenharMinigameFeed() {
+      const elFeed = $('#mg-feed-sala');
+      if (!elFeed) return;
+      elFeed.replaceChildren(...minigame.feed.map((f) =>
+        el('div', { class: 'mg-feed-linha' + (f.classe ? ` ${f.classe}` : '') },
+          el('span', { style: 'color: var(--suave);' }, f.hora),
+          el('span', {}, f.texto)
+        )
+      ));
+    }
+
+    function desenharMinigameContas() {
+      const grid = $('#mg-contas-grid');
+      if (!grid) return;
+
+      grid.replaceChildren(...[0, 1, 2, 3].map((idx) => {
+        const c = minigame.contas[idx];
+        const nomeConta = config.contas[idx]?.nome || `Conta ${idx + 1}`;
+        const ativa = Boolean(config.minigame?.contas?.[idx]);
+
+        let statusTexto = '⏳ Aguardando…';
+        let classeExtra = '';
+        if (!ativa) {
+          statusTexto = '⏸️ Pausada no minigame';
+        } else if (c.acertou) {
+          const posSala = c.posicaoRodada ? ` em ${c.posicaoRodada}º na sala` : '';
+          statusTexto = `✅ Acertou${posSala}! (+${c.pts || 0} pts)`;
+          classeExtra = ' acertou';
+        } else if (c.palpitou) {
+          statusTexto = `📤 Palpitou: "${c.ultimoPalpite}"`;
+          classeExtra = ' palpitou';
+        }
+
+        const chk = el('input', {
+          type: 'checkbox',
+          checked: ativa,
+          onchange: async (e) => {
+            config.minigame.contas[idx] = e.target.checked;
+            await salvar({ minigame: config.minigame });
+            if (e.target.checked) garantirEntradaMinigame();
+          }
+        });
+
+        let elPosicao = null;
+        if (typeof c.posicao === 'number' && c.posicao > 0) {
+          const pos = c.posicao;
+          let badgeTexto = `#${pos}º`;
+          let badgeClasse = 'mg-conta-posicao';
+
+          if (pos === 1) {
+            badgeTexto = `🥇 #1º (${c.diamantes || 10} 💎)`;
+            badgeClasse += ' top3';
+          } else if (pos === 2) {
+            badgeTexto = `🥈 #2º (${c.diamantes || 5} 💎)`;
+            badgeClasse += ' top3';
+          } else if (pos === 3) {
+            badgeTexto = `🥉 #3º (${c.diamantes || 1} 💎)`;
+            badgeClasse += ' top3';
+          } else if (pos <= 50) {
+            const dia = c.diamantes ? ` (${c.diamantes} 💎)` : ' (1 💎)';
+            badgeTexto = `🏅 #${pos}º${dia}`;
+            badgeClasse += ' top50';
+          } else {
+            badgeTexto = `#${pos}º`;
+          }
+
+          elPosicao = el('span', {
+            class: badgeClasse,
+            title: `Posição #${pos} no Ranking Geral do Dia (Top 50 ganha Diamantes à meia-noite)`
+          }, badgeTexto);
+        } else {
+          elPosicao = el('span', { class: 'mg-conta-posicao sem-rank', title: 'Sem posição no placar do dia ainda' }, '—');
+        }
+
+        return el('div', { class: 'mg-conta-card' + classeExtra },
+          el('div', { class: 'mg-conta-topo' },
+            el('label', { style: 'display: flex; align-items: center; gap: 8px; cursor: pointer;' },
+              chk,
+              el('span', { class: 'mg-conta-nome' }, nomeConta)
+            ),
+            el('div', { class: 'mg-conta-meta' },
+              elPosicao,
+              el('span', { class: 'mg-conta-pts-dia' }, `${c.totalHoje || 0} pts`)
+            )
+          ),
+          el('span', { class: 'mg-conta-status' }, statusTexto)
+        );
+      }));
+    }
+
+    function desenharMinigame() {
+      const elNum = $('#mg-rodada-num');
+      if (elNum) elNum.textContent = minigame.k ? `#${minigame.k}` : '#----';
+
+      const emIntervalo = minigame.estagio === 5 || minigame.tipo === 'intervalo' || !minigame.tipo;
+      const tipoEfetivo = emIntervalo ? 'intervalo' : minigame.tipo;
+
+      const MODOS = {
+        sombra: {
+          titulo: 'Sombra Misteriosa',
+          tag: 'MODO SILHUETA (100% VISUAL)',
+          desc: 'Descubra o Pokémon pela silhueta escura. O reconhecedor visual analisa no Estágio 1!',
+          icone: '👤',
+          classe: 'sombra'
+        },
+        zoom: {
+          titulo: 'Zoom Misterioso',
+          tag: 'MODO RECORTE ZOOM (VISUAL)',
+          desc: 'Descubra o Pokémon pelo recorte aproximado do desenho colorido.',
+          icone: '🔍',
+          classe: 'zoom'
+        },
+        dex: {
+          titulo: 'Pokédex Detetive',
+          tag: 'MODO DETETIVE (PISTAS)',
+          desc: 'Descubra o Pokémon pelas pistas de tipos, região, estatísticas e letras.',
+          icone: '🕵️',
+          classe: 'dex'
+        },
+        intervalo: {
+          titulo: 'Aguardando Próxima Rodada…',
+          tag: 'AGUARDANDO RODADA',
+          desc: 'A rodada anterior terminou. A próxima começará automaticamente em instantes.',
+          icone: '⏳',
+          classe: 'intervalo'
+        }
+      };
+
+      const modoCfg = MODOS[tipoEfetivo] || MODOS.intervalo;
+
+      // Banner do modo de jogo
+      const banner = $('#mg-modo-banner');
+      if (banner) {
+        banner.classList.remove('sombra', 'zoom', 'dex', 'intervalo');
+        banner.classList.add(modoCfg.classe);
+      }
+      const elIcone = $('#mg-modo-icone');
+      if (elIcone) elIcone.textContent = modoCfg.icone;
+      const elTag = $('#mg-modo-tag');
+      if (elTag) elTag.textContent = modoCfg.tag;
+      const elTitulo = $('#mg-modo-titulo');
+      if (elTitulo) elTitulo.textContent = modoCfg.titulo;
+      const elDesc = $('#mg-modo-desc');
+      if (elDesc) elDesc.textContent = modoCfg.desc;
+
+      // Stepper de Estágios (1 a 5)
+      for (let s = 1; s <= 5; s++) {
+        const elStep = $(`#mg-step-${s}`);
+        const elLinha = $(`#mg-step-linha-${s}`);
+        if (elStep) {
+          elStep.classList.remove('ativo', 'passado');
+          if (minigame.estagio === s) elStep.classList.add('ativo');
+          else if (minigame.estagio > s) elStep.classList.add('passado');
+        }
+        if (elLinha) {
+          elLinha.classList.toggle('concluida', minigame.estagio > s);
+        }
+      }
+
+      // Card de Intervalo / Aguardando Próxima Rodada
+      const elCardInt = $('#mg-card-intervalo');
+      if (elCardInt) {
+        elCardInt.hidden = !emIntervalo;
+      }
+      const elRevAnt = $('#mg-revelado-anterior');
+      if (elRevAnt) {
+        if (emIntervalo && minigame.ultimaResposta) {
+          elRevAnt.hidden = false;
+          const elAntNome = $('#mg-ant-nome');
+          const elAntDet = $('#mg-ant-detalhes');
+          const elAntTag = $('#mg-ant-resultado-tag');
+          const elAntSprite = $('#mg-ant-sprite');
+
+          if (elAntNome) elAntNome.textContent = minigame.ultimaResposta.nome;
+          if (elAntDet) elAntDet.textContent = `#${minigame.ultimaResposta.dex || minigame.ultimaResposta.pokeId} · ${minigame.ultimoAcertos || 0} acertaram na sala`;
+
+          const algumaAcertou = minigame.contas.some((c) => c.acertou);
+          if (elAntTag) {
+            elAntTag.textContent = algumaAcertou ? '✓ Você acertou!' : 'Não pontuou';
+            elAntTag.style.borderColor = algumaAcertou ? '#48bb78' : '#718096';
+            elAntTag.style.color = algumaAcertou ? '#68d391' : '#a0aec0';
+          }
+
+          if (elAntSprite && minigame.ultimaResposta.pokeId && especies?.sprites) {
+            const urlSprite = especies.sprites.get(minigame.ultimaResposta.pokeId);
+            if (urlSprite) {
+              elAntSprite.innerHTML = `<img src="${urlSprite}" alt="" style="width: 32px; height: 32px; image-rendering: pixelated;">`;
+            }
+          }
+        } else {
+          elRevAnt.hidden = true;
+        }
+      }
+
+      // Palco visual (imagem)
+      const elPalcoTitulo = $('#mg-palco-titulo');
+      if (elPalcoTitulo) {
+        if (minigame.tipo === 'sombra') elPalcoTitulo.textContent = 'Silhueta Misteriosa';
+        else if (minigame.tipo === 'zoom') elPalcoTitulo.textContent = 'Recorte Zoom do Desenho';
+        else if (minigame.tipo === 'dex') elPalcoTitulo.textContent = 'Modo Detetive (Pistas Pokédex)';
+        else elPalcoTitulo.textContent = 'Palco do Desafio';
+      }
+
+      const elImg = $('#mg-img-vista');
+      const elPh = $('#mg-img-placeholder');
+      if (elImg && elPh) {
+        if (minigame.vista && minigame.vista.img && !emIntervalo) {
+          elPh.hidden = true;
+          elImg.hidden = false;
+          elImg.src = minigame.vista.img.startsWith('data:') ? minigame.vista.img : `https://pokeidle.io${minigame.vista.img}`;
+        } else {
+          elPh.hidden = false;
+          elImg.hidden = true;
+          if (minigame.tipo === 'dex') {
+            elPh.innerHTML = '<span class="mg-placeholder-ico">🕵️</span><span>Modo Detetive: Sem imagem.<br>Analise as pistas ao lado!</span>';
+          } else if (emIntervalo) {
+            elPh.innerHTML = '<span class="mg-placeholder-ico">⏳</span><span>Aguardando início da próxima rodada…</span>';
+          } else {
+            elPh.innerHTML = '<span class="mg-placeholder-ico">🎮</span><span>Aguardando imagem…</span>';
+          }
+        }
+      }
+
+      // Pistas
+      const elRegiao = $('#mg-pista-regiao');
+      if (elRegiao) elRegiao.textContent = minigame.vista.regiao ? minigame.vista.regiao.toUpperCase() : '—';
+
+      const elTipos = $('#mg-pista-tipos');
+      if (elTipos) {
+        const tiposCores = window.MinigameSolver ? window.MinigameSolver.TIPOS_CORES : {};
+        if (Array.isArray(minigame.vista.tipos) && minigame.vista.tipos.length) {
+          elTipos.replaceChildren(...minigame.vista.tipos.map((t) =>
+            el('span', { class: 'mg-tipo-chip', style: `background: ${tiposCores[t.toUpperCase()] || '#555'}` }, t.toUpperCase())
+          ));
+        } else {
+          elTipos.replaceChildren(el('span', {}, '—'));
+        }
+      }
+
+      const elLetras = $('#mg-pista-letras');
+      if (elLetras) {
+        if (minigame.vista.letra && minigame.vista.tamanho) {
+          elLetras.textContent = window.MinigameSolver ? window.MinigameSolver.formatarPadrao(minigame.vista.letra, minigame.vista.tamanho) : `${minigame.vista.letra} (${minigame.vista.tamanho} letras)`;
+        } else {
+          elLetras.textContent = '—';
+        }
+      }
+
+      // Pista Visual
+      const elVisual = $('#mg-pista-visual');
+      if (elVisual) {
+        if (minigame.visualMatch && minigame.visualMatch.k === minigame.k) {
+          const conf = Math.round(minigame.visualMatch.confianca * 100);
+          elVisual.textContent = `${minigame.visualMatch.nome} (${conf}% certeza)`;
+        } else if (['sombra', 'zoom'].includes(minigame.tipo) && minigame.vista?.img && !emIntervalo) {
+          elVisual.textContent = 'Analisando visualmente…';
+        } else {
+          elVisual.textContent = '—';
+        }
+      }
+
+      // Candidatos
+      const elCount = $('#mg-candidatos-count');
+      if (elCount) elCount.textContent = String(minigame.candidatos.length);
+
+      const elDestaque = $('#mg-destaque-certeiro');
+      if (elDestaque) {
+        if (minigame.candidatos.length === 1 && !emIntervalo) {
+          const top = minigame.candidatos[0];
+          elDestaque.hidden = false;
+          $('#mg-certeiro-nome').textContent = top.nome;
+          $('#mg-certeiro-detalhes').textContent = `#${top.id} · ${(top.tipos || []).join('/')} · ${top.raridade || ''}`;
+          $('#mg-enviar-certeiro').onclick = () => {
+            [0, 1, 2, 3].forEach((idx) => enviarPalpiteMinigame(idx, minigame.k, top.nome));
+          };
+        } else {
+          elDestaque.hidden = true;
+        }
+      }
+
+      const elLista = $('#mg-lista-candidatos');
+      if (elLista) {
+        if (emIntervalo) {
+          elLista.replaceChildren(el('p', { class: 'nota' }, 'Rodada finalizada. Aguardando o início da próxima…'));
+        } else if (minigame.candidatos.length === 0) {
+          elLista.replaceChildren(el('p', { class: 'nota' }, 'Aguardando pistas para filtrar Pokémon…'));
+        } else {
+          const items = minigame.candidatos.slice(0, 30).map((pk) => {
+            return el('div', { class: 'mg-candidato-item' },
+              el('div', { class: 'mg-candidato-info' },
+                el('span', { class: 'mg-candidato-id' }, `#${pk.id}`),
+                el('b', {}, pk.nome),
+                el('small', { style: 'color: var(--suave); margin-left: 6px;' }, (pk.tipos || []).join('/'))
+              ),
+              el('button', {
+                class: 'discreto mg-candidato-palpitar',
+                onclick: () => {
+                  [0, 1, 2, 3].forEach((idx) => enviarPalpiteMinigame(idx, minigame.k, pk.nome));
+                }
+              }, 'Palpitar')
+            );
+          });
+          if (minigame.candidatos.length > 30) {
+            items.push(el('p', { class: 'nota', style: 'text-align: center; margin-top: 6px;' }, `+ ${minigame.candidatos.length - 30} outros candidatos possíveis…`));
+          }
+          elLista.replaceChildren(...items);
+        }
+      }
+
+      desenharMinigameContas();
+    }
+
+    function atualizarSeloMinigame() {
+      const selo = $('#selo-minigame');
+      if (!selo) return;
+      const on = Boolean(config.minigame?.ativo);
+      selo.textContent = on ? 'on' : 'off';
+      selo.classList.toggle('on', on);
+    }
+
+    function montarMinigame() {
+      const mgCfg = config.minigame || { ativo: false, contas: [true, true, true, true], delayAleatorio: true, dividirDuasOpcoes: true };
+      config.minigame = mgCfg;
+
+      const chkAtivo = $('#mg-ativo');
+      if (chkAtivo) {
+        chkAtivo.checked = Boolean(mgCfg.ativo);
+        chkAtivo.addEventListener('change', async (e) => {
+          config.minigame.ativo = e.target.checked;
+          await salvar({ minigame: config.minigame });
+          atualizarSeloMinigame();
+          if (e.target.checked) {
+            garantirEntradaMinigame();
+            agendarPalpitesAutomaticos();
+          }
+        });
+      }
+
+      const chkDelay = $('#mg-delay');
+      if (chkDelay) {
+        chkDelay.checked = Boolean(mgCfg.delayAleatorio);
+        chkDelay.addEventListener('change', async (e) => {
+          config.minigame.delayAleatorio = e.target.checked;
+          await salvar({ minigame: config.minigame });
+        });
+      }
+
+      const chkDividir = $('#mg-dividir');
+      if (chkDividir) {
+        chkDividir.checked = Boolean(mgCfg.dividirDuasOpcoes);
+        chkDividir.addEventListener('change', async (e) => {
+          config.minigame.dividirDuasOpcoes = e.target.checked;
+          await salvar({ minigame: config.minigame });
+        });
+      }
+
+      carregarEspecies().then(() => {
+        atualizarCandidatosMinigame();
+        desenharMinigame();
+      });
+
+      desenharMinigame();
+      desenharMinigameContas();
+      atualizarSeloMinigame();
+      garantirEntradaMinigame();
+
+      setInterval(garantirEntradaMinigame, 30_000);
+    }
+
+    // ==========================================================================
+    // Calculadora Pokémon & Avaliador de Capturas
+    // ==========================================================================
+
+    const CORES_CONTAS = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6'];
+
+    const calculadora = {
+      abaAtiva: 'capturados',
+      filtros: {
+        conta: -1,
+        apenasBons: true,
+        local: 'todos',
+        ordenacao: 'notaFinalDesc',
+        busca: ''
+      },
+      simulador: {
+        speciesId: 4,
+        qualidade: 1.400,
+        potencia: 2,
+        shiny: false,
+        ivs: { hp: 25, atk: 25, def: 25, spAtk: 25, spDef: 25, speed: 25 }
+      }
+    };
+
+    function aoAbrirCalculadora() {
+      if (calculadora.abaAtiva === 'capturados') {
+        desenharCalculadora();
+      } else {
+        desenharSimulador();
+      }
+    }
+
+    function obterTodosPokemonsCapturados() {
+      if (!window.PokemonCalc) return [];
+      const lista = [];
+      contas.forEach((c, idx) => {
+        let pks = [];
+        if (c.controle?.todosPokemons && Array.isArray(c.controle.todosPokemons)) {
+          pks = c.controle.todosPokemons;
+        } else if (c.controle) {
+          const eq = Array.isArray(c.controle.equipe) ? c.controle.equipe : [];
+          const dp = Array.isArray(c.controle.deposito) ? c.controle.deposito : [];
+          pks = [...eq, ...dp];
+        } else if (c.estado?.pokemons && Array.isArray(c.estado.pokemons)) {
+          pks = c.estado.pokemons;
+        }
+
+        pks.forEach((pk) => {
+          if (!pk || pk.id == null) return;
+          const avaliado = window.PokemonCalc.avaliarPokemon({
+            ...pk,
+            contaIndex: idx,
+            contaNome: config?.contas?.[idx]?.nome || `Conta ${idx + 1}`
+          });
+          if (avaliado) lista.push(avaliado);
+        });
+      });
+      return lista;
+    }
+
+    function montarCardPokemon(p) {
+      const card = el('div', { class: `calc-poke-card ${p.valeAPena ? 'aprovado' : 'reprovado'}` });
+
+      // Topo: Sprite e identificação
+      const spriteBox = el('div', { class: 'calc-card-sprite-wrap' },
+        spriteDaEspecie(p.speciesId, 'calc-sprite'),
+        p.shiny ? el('span', { class: 'calc-shiny-icone', title: 'Shiny (×3 Stats)' }, '✨') : null
+      );
+
+      const corConta = CORES_CONTAS[p.contaIndex % CORES_CONTAS.length];
+      const contaNome = config?.contas?.[p.contaIndex]?.nome || `Conta ${p.contaIndex + 1}`;
+      const slotTexto = p.naEquipe ? `Time #${p.slot + 1}` : 'Depósito';
+
+      const infoBox = el('div', { class: 'calc-card-ident' },
+        el('div', { class: 'calc-card-linha-nome' },
+          el('h4', { class: 'calc-card-nome' }, `${p.nome} #${p.speciesId}`),
+          el('span', { class: 'calc-card-nivel' }, `Nv. ${p.nivel || 1}`)
+        ),
+        el('div', { class: 'calc-card-tags' },
+          el('span', { class: 'calc-tag-conta', style: `background: ${corConta}; color: #fff;` }, contaNome),
+          el('span', { class: `calc-tag-slot ${p.naEquipe ? 'equipe' : ''}` }, slotTexto)
+        ),
+        el('div', { class: 'calc-card-qual-pot' },
+          el('span', { class: 'calc-badge-q', title: 'Qualidade do Pokémon' }, `Q: ${p.qualidade.toFixed(3)}`),
+          el('span', { class: 'calc-badge-p', title: 'Potência' }, `P${p.potencia}`),
+          el('span', { class: 'calc-badge-iv-tot', title: 'Total de IVs' }, `IV: ${p.ivTotal || 0}/192`)
+        )
+      );
+
+      const topo = el('div', { class: 'calc-card-topo' }, spriteBox, infoBox);
+
+      // IVs detalhados
+      const ivs = p.ivs || {};
+      const keys = ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed'];
+      const rotulos = { hp: 'HP', atk: 'ATK', def: 'DEF', spAtk: 'SPA', spDef: 'SPD', speed: 'SPE' };
+      const ivsBox = el('div', { class: 'calc-ivs-chips' },
+        ...keys.map((k) => {
+          const val = Number(ivs[k]) || 1;
+          return el('div', { class: `calc-iv-chip ${val >= 28 ? 'top' : ''}` },
+            el('span', {}, rotulos[k]),
+            el('b', {}, String(val))
+          );
+        })
+      );
+
+      // Projeção: Forma Atual vs Final (sem contar Mega)
+      const finalForma = p.melhorFormaFinal;
+      const finalSprite = spriteDaEspecie(finalForma.speciesId, 'calc-final-sprite');
+
+      const projecaoBox = el('div', { class: 'calc-card-projecao' },
+        el('div', { class: 'calc-proj-col' },
+          el('small', {}, 'Nota Atual'),
+          el('b', {}, p.notaAtual.toFixed(3))
+        ),
+        el('span', { class: 'calc-proj-seta' }, '➔'),
+        el('div', { class: 'calc-proj-col' },
+          el('small', {}, p.ehFormaFinal ? 'Forma Final' : `Evolução (${finalForma.nome})`),
+          el('div', { class: 'calc-proj-final-destaque' },
+            finalSprite,
+            el('b', { class: `calc-nota-destaque ${finalForma.notaFinal >= 3.5 ? '' : 'reprovada'}` },
+              finalForma.notaFinal.toFixed(3)
+            )
+          )
+        )
+      );
+
+      // Bloco de Mega Evolução (se existir)
+      let megaBox = null;
+      if (p.temMega && p.megas.length > 0) {
+        megaBox = el('div', { class: 'calc-card-mega-box' },
+          el('div', { class: 'calc-mega-header' },
+            el('span', { class: 'calc-mega-icone' }, '🔮'),
+            el('span', { class: 'calc-mega-titulo' }, 'Mega Evolução:')
+          ),
+          el('div', { class: 'calc-mega-itens' },
+            ...p.megas.map((m) => el('div', { class: 'calc-mega-item' },
+              el('b', {}, m.nome),
+              el('span', { class: 'calc-mega-pedra' }, `(${m.pedra})`),
+              el('span', { class: 'calc-mega-nota-badge' }, `Nota: ${m.notaMega.toFixed(3)}`)
+            ))
+          )
+        );
+      }
+
+      // Vocação Tática (Farm vs PvP)
+      const vocacaoBox = el('div', { class: `calc-card-vocacao vocacao-${p.vocacao?.tag || 'versatil'}` },
+        el('div', { class: 'calc-vocacao-topo' },
+          el('b', {}, p.vocacao?.titulo || '⚔️ Versátil')
+        ),
+        el('span', { class: 'calc-vocacao-desc' }, p.vocacao?.desc || '')
+      );
+
+      // Veredicto
+      const veredictoTexto = p.valeAPena
+        ? `✅ VALE A PENA TREINAR (${finalForma.notaFinal.toFixed(2)})`
+        : `❌ NÃO COMPENSA (${finalForma.notaFinal.toFixed(2)} < 3.5)`;
+
+      const btnSimular = el('button', {
+        class: 'calc-btn-simular-card',
+        onclick: () => {
+          calculadora.simulador.speciesId = p.speciesId;
+          calculadora.simulador.qualidade = p.qualidade;
+          calculadora.simulador.potencia = p.potencia;
+          calculadora.simulador.shiny = p.shiny;
+          calculadora.simulador.ivs = { ...(p.ivs || { hp: 16, atk: 16, def: 16, spAtk: 16, spDef: 16, speed: 16 }) };
+          ativarAbaCalculadora('simulador');
+        }
+      }, 'Simular');
+
+      const veredictoBox = el('div', { class: `calc-card-veredicto ${p.valeAPena ? 'aprovado' : 'reprovado'}` },
+        el('span', {}, veredictoTexto),
+        btnSimular
+      );
+
+      const filhosCard = [topo, ivsBox, projecaoBox];
+      if (megaBox) filhosCard.push(megaBox);
+      filhosCard.push(vocacaoBox, veredictoBox);
+
+      card.append(...filhosCard);
+      return card;
+    }
+
+    function desenharCalculadora() {
+      const container = $('#calc-grade-pokemons');
+      if (!container) return;
+
+      const todos = obterTodosPokemonsCapturados();
+      const total = todos.length;
+      const aprovados = todos.filter((p) => p.valeAPena).length;
+      const reprovados = total - aprovados;
+
+      $('#calc-resumo-total').textContent = `Total: ${total} Pokémon`;
+      $('#calc-resumo-aprovados').textContent = `✅ ${aprovados} Valem a pena (≥ 3.5)`;
+      $('#calc-resumo-reprovados').textContent = `❌ ${reprovados} Abaixo de 3.5`;
+
+      // Atualiza as abas de filtro por conta dinamicamente com os nomes reais e contagens
+      const wrapContas = $('#calc-filtros-contas');
+      if (wrapContas) {
+        const btnTodas = el('button', {
+          class: `calc-filtro-conta ${calculadora.filtros.conta === -1 ? 'ativa' : ''}`,
+          'data-conta': '-1',
+          onclick: () => {
+            calculadora.filtros.conta = -1;
+            desenharCalculadora();
+          }
+        }, `Todas as Contas (${total})`);
+
+        const botoesContas = contas.map((c, idx) => {
+          const nomeConta = config?.contas?.[idx]?.nome || `Conta ${idx + 1}`;
+          const pksConta = todos.filter((p) => p.contaIndex === idx);
+          const bonsConta = pksConta.filter((p) => p.valeAPena).length;
+          const cor = CORES_CONTAS[idx % CORES_CONTAS.length];
+          return el('button', {
+            class: `calc-filtro-conta ${calculadora.filtros.conta === idx ? 'ativa' : ''}`,
+            'data-conta': String(idx),
+            onclick: () => {
+              calculadora.filtros.conta = idx;
+              desenharCalculadora();
+            }
+          },
+            el('span', { class: 'calc-dot-conta', style: `background: ${cor};` }),
+            `${nomeConta} (${pksConta.length})`
+          );
+        });
+
+        wrapContas.replaceChildren(btnTodas, ...botoesContas);
+      }
+
+      let lista = [...todos];
+
+      if (calculadora.filtros.conta >= 0) {
+        lista = lista.filter((p) => p.contaIndex === calculadora.filtros.conta);
+      }
+      if (calculadora.filtros.apenasBons) {
+        lista = lista.filter((p) => p.valeAPena);
+      }
+      if (calculadora.filtros.local === 'equipe') {
+        lista = lista.filter((p) => p.naEquipe);
+      } else if (calculadora.filtros.local === 'deposito') {
+        lista = lista.filter((p) => !p.naEquipe);
+      }
+      if (calculadora.filtros.busca) {
+        const q = calculadora.filtros.busca.toLowerCase();
+        lista = lista.filter((p) => (p.nome || '').toLowerCase().includes(q) || String(p.speciesId) === q);
+      }
+
+      const ord = calculadora.filtros.ordenacao;
+      lista.sort((a, b) => {
+        if (ord === 'notaFinalDesc') return b.notaFinal - a.notaFinal || (b.ivTotal || 0) - (a.ivTotal || 0);
+        if (ord === 'notaAtualDesc') return b.notaAtual - a.notaAtual;
+        if (ord === 'ganhoDesc') return (b.melhorFormaFinal?.ganhoNota || 0) - (a.melhorFormaFinal?.ganhoNota || 0);
+        if (ord === 'qualidadeDesc') return b.qualidade - a.qualidade;
+        if (ord === 'potenciaDesc') return b.potencia - a.potencia;
+        if (ord === 'ivDesc') return (b.ivTotal || 0) - (a.ivTotal || 0);
+        if (ord === 'nomeAsc') return (a.nome || '').localeCompare(b.nome || '');
+        return 0;
+      });
+
+      if (lista.length === 0) {
+        container.replaceChildren(
+          el('div', { class: 'nota', style: 'grid-column: 1 / -1; text-align: center; padding: 40px 20px;' },
+            total === 0
+              ? 'Nenhum Pokémon carregado ainda. Aguardando conexão das contas com o jogo…'
+              : 'Nenhum Pokémon encontrado com os filtros selecionados.'
+          )
+        );
+        return;
+      }
+
+      // Se "Todas as Contas" estiver selecionado, agrupa por seções de conta bem definidas
+      if (calculadora.filtros.conta === -1) {
+        const secoes = [];
         contas.forEach((c, idx) => {
-          const meuNick = (c.estado?.nick || config.contas[idx]?.nome || '').toLowerCase();
-          if (meuNick && String(nick).toLowerCase() === meuNick) {
-            minigame.contas[idx].acertou = true;
+          const pksConta = lista.filter((p) => p.contaIndex === idx);
+          if (!pksConta.length) return;
+          const nomeConta = config?.contas?.[idx]?.nome || `Conta ${idx + 1}`;
+          const cor = CORES_CONTAS[idx % CORES_CONTAS.length];
+          const bonsConta = pksConta.filter((p) => p.valeAPena).length;
+
+          const header = el('div', { class: 'calc-secao-conta-header', style: `border-left-color: ${cor};` },
+            el('div', { class: 'calc-secao-conta-titulo' },
+              el('span', { class: 'calc-dot-conta grande', style: `background: ${cor};` }),
+              el('h3', {}, nomeConta),
+              el('span', { class: 'calc-secao-meta' }, `${pksConta.length} exibidos · ${bonsConta} valem a pena (≥ 3.5)`)
+            ),
+            el('button', {
+              class: 'calc-btn-focar-conta',
+              onclick: () => {
+                calculadora.filtros.conta = idx;
+                desenharCalculadora();
+              }
+            }, 'Ver só esta conta')
+          );
+
+          const grade = el('div', { class: 'calc-grade-pokemons-inner' }, ...pksConta.map(montarCardPokemon));
+          secoes.push(el('div', { class: 'calc-secao-conta' }, header, grade));
+        });
+
+        container.replaceChildren(...secoes);
+      } else {
+        // Conta única selecionada: exibe barra de aviso e grade direta
+        const idxConta = calculadora.filtros.conta;
+        const nomeConta = config?.contas?.[idxConta]?.nome || `Conta ${idxConta + 1}`;
+        const cor = CORES_CONTAS[idxConta % CORES_CONTAS.length];
+
+        const avisoConta = el('div', { class: 'calc-aviso-conta-isolada', style: `border-left-color: ${cor};` },
+          el('span', { class: 'calc-dot-conta grande', style: `background: ${cor};` }),
+          el('span', {}, `Exibindo apenas: `),
+          el('b', {}, nomeConta),
+          el('span', { class: 'nota' }, `(${lista.length} Pokémon encontrados)`),
+          el('button', {
+            class: 'calc-btn-voltar-todas',
+            onclick: () => {
+              calculadora.filtros.conta = -1;
+              desenharCalculadora();
+            }
+          }, 'Ver todas as contas')
+        );
+
+        const grade = el('div', { class: 'calc-grade-pokemons-inner' }, ...lista.map(montarCardPokemon));
+        container.replaceChildren(avisoConta, grade);
+      }
+    }
+
+    function desenharSimulador() {
+      if (!window.PokemonCalc) return;
+      const sim = calculadora.simulador;
+      const esp = window.PokemonCalc.ESPECIES[sim.speciesId] || window.PokemonCalc.ESPECIES[4];
+      if (!esp) return;
+
+      const res = window.PokemonCalc.avaliarPokemon({
+        speciesId: esp.id,
+        nome: esp.nome,
+        quality: sim.qualidade,
+        potencia: sim.potencia,
+        shiny: sim.shiny,
+        ivs: sim.ivs
+      });
+
+      // Atualiza preview da espécie
+      $('#calc-sim-nome').textContent = `${esp.nome} #${esp.id}`;
+      const imgSim = $('#calc-sim-img');
+      if (imgSim) {
+        const spr = spriteDaEspecie(esp.id, 'calc-sim-sprite');
+        imgSim.replaceWith(spr);
+        spr.id = 'calc-sim-img';
+      }
+
+      const tiposWrap = $('#calc-sim-tipos');
+      if (tiposWrap) {
+        tiposWrap.replaceChildren(...(esp.tipos || []).map((t) => el('span', { class: `chip-tipo tipo-${t.toLowerCase()}` }, t)));
+      }
+      $('#calc-sim-bases').textContent = `Bases: HP ${esp.baseHp} · ATK ${esp.baseAtk} · DEF ${esp.baseDef} · SPA ${esp.baseSpAtk} · SPD ${esp.baseSpDef} · SPE ${esp.baseSpeed}`;
+
+      // Atualiza sliders e labels
+      $('#calc-sim-qualidade-val').textContent = sim.qualidade.toFixed(3);
+      $('#calc-sim-qualidade').value = sim.qualidade;
+
+      const bonusP = ['', '(0%)', '(+5%)', '(+10%)', '(+25%)', '(+100%)'];
+      $('#calc-sim-potencia-val').textContent = `P${sim.potencia} ${bonusP[sim.potencia] || ''}`;
+      document.querySelectorAll('#calc-sim-potencia-botoes button').forEach((b) => {
+        b.classList.toggle('ativa', Number(b.dataset.potencia) === sim.potencia);
+      });
+
+      $('#calc-sim-shiny').checked = sim.shiny;
+
+      // IVs grid
+      const keys = ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed'];
+      const rotulos = { hp: 'HP', atk: 'Ataque', def: 'Defesa', spAtk: 'Sp. Atk', spDef: 'Sp. Def', speed: 'Velocidade' };
+      const ivTotal = Object.values(sim.ivs).reduce((a, b) => a + Number(b || 0), 0);
+      $('#calc-sim-iv-total').textContent = `Total: ${ivTotal}/192`;
+
+      const ivsGrid = $('#calc-sim-ivs-grid');
+      if (ivsGrid) {
+        ivsGrid.replaceChildren(...keys.map((k) => {
+          const val = Number(sim.ivs[k]) || 1;
+          const inp = el('input', {
+            type: 'range', min: '1', max: '32', step: '1', value: String(val),
+            oninput: (e) => {
+              sim.ivs[k] = Number(e.target.value);
+              desenharSimulador();
+            }
+          });
+          return el('div', { class: 'calc-iv-item' },
+            el('div', { class: 'calc-iv-item-topo' },
+              el('span', {}, rotulos[k]),
+              el('b', {}, String(val))
+            ),
+            inp
+          );
+        }));
+      }
+
+      // Veredicto e Vocação
+      const veredictoBox = $('#calc-sim-veredicto');
+      const melhor = res.melhorFormaFinal;
+      if (res.valeAPena) {
+        veredictoBox.className = 'calc-sim-veredicto-caixa aprovado';
+        veredictoBox.innerHTML = `✅ <strong>VALE A PENA TREINAR!</strong><br><small>Atinge <strong>Nota ${melhor.notaFinal.toFixed(3)}</strong> na forma final <strong>${melhor.nome}</strong> (supera o critério mínimo de 3.5).</small><div class="calc-sim-vocacao-destaque">${res.vocacao?.titulo || ''} · <span class="nota">${res.vocacao?.desc || ''}</span></div>`;
+      } else {
+        veredictoBox.className = 'calc-sim-veredicto-caixa reprovado';
+        veredictoBox.innerHTML = `❌ <strong>NÃO COMPENSA TREINAR</strong><br><small>Atinge apenas <strong>Nota ${melhor.notaFinal.toFixed(3)}</strong> na forma final <strong>${melhor.nome}</strong> (mínimo necessário é 3.5).</small><div class="calc-sim-vocacao-destaque">${res.vocacao?.titulo || ''} · <span class="nota">${res.vocacao?.desc || ''}</span></div>`;
+      }
+
+      // Card Atual
+      const cardAtual = $('#calc-sim-card-atual');
+      const statsAtual = window.PokemonCalc.calcularStatsNivel({
+        bases: { hp: esp.baseHp, atk: esp.baseAtk, def: esp.baseDef, spAtk: esp.baseSpAtk, spDef: esp.baseSpDef, speed: esp.baseSpeed },
+        ivs: sim.ivs,
+        qualidade: sim.qualidade,
+        potencia: sim.potencia,
+        shiny: sim.shiny,
+        nivel: 100
+      });
+
+      cardAtual.replaceChildren(
+        el('div', { class: 'calc-comp-topo' },
+          spriteDaEspecie(esp.id, 'calc-comp-sprite'),
+          el('div', {},
+            el('div', { class: 'calc-comp-nome' }, `${esp.nome} #${esp.id}`),
+            el('div', { class: 'calc-comp-nota-linha' },
+              el('span', { class: 'calc-comp-nota-rotulo' }, 'Nota:'),
+              el('span', { class: 'calc-comp-nota-val' }, res.notaAtual.toFixed(3))
+            )
+          )
+        ),
+        el('div', { class: 'calc-comp-stats-lista' },
+          el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'HP:'), el('b', {}, String(statsAtual.hp))),
+          el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'ATK:'), el('b', {}, String(statsAtual.atk))),
+          el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'DEF:'), el('b', {}, String(statsAtual.def))),
+          el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPA:'), el('b', {}, String(statsAtual.spAtk))),
+          el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPD:'), el('b', {}, String(statsAtual.spDef))),
+          el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPE:'), el('b', {}, String(statsAtual.speed)))
+        )
+      );
+
+      // Card Final
+      const cardFinal = $('#calc-sim-card-final');
+      const statsFinal = melhor.stats100 || statsAtual;
+
+      cardFinal.replaceChildren(
+        el('div', { class: 'calc-comp-topo' },
+          spriteDaEspecie(melhor.speciesId, 'calc-comp-sprite'),
+          el('div', {},
+            el('div', { class: 'calc-comp-nome' }, `${melhor.nome} #${melhor.speciesId}`),
+            el('div', { class: 'calc-comp-nota-linha' },
+              el('span', { class: 'calc-comp-nota-rotulo' }, 'Nota Projetada:'),
+              el('span', { class: `calc-comp-nota-val ${melhor.notaFinal >= 3.5 ? '' : 'reprovada'}` }, melhor.notaFinal.toFixed(3))
+            )
+          )
+        ),
+        el('div', { class: 'calc-comp-stats-lista' },
+          el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'HP:'), el('b', {}, String(statsFinal.hp))),
+          el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'ATK:'), el('b', {}, String(statsFinal.atk))),
+          el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'DEF:'), el('b', {}, String(statsFinal.def))),
+          el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPA:'), el('b', {}, String(statsFinal.spAtk))),
+          el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPD:'), el('b', {}, String(statsFinal.spDef))),
+          el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPE:'), el('b', {}, String(statsFinal.speed)))
+        )
+      );
+
+      // Mega Evolução no Simulador
+      const megaSimWrap = $('#calc-sim-mega-wrap');
+      if (megaSimWrap) {
+        if (res.temMega && res.megas.length > 0) {
+          megaSimWrap.hidden = false;
+          const megaCards = res.megas.map((m) => {
+            return el('div', { class: 'calc-comp-bloco calc-mega-sim-bloco' },
+              el('div', { class: 'calc-comp-topo' },
+                spriteDaEspecie(m.id, 'calc-comp-sprite'),
+                el('div', {},
+                  el('div', { class: 'calc-comp-nome' }, m.nome),
+                  el('div', { class: 'calc-mega-pedra-linha' }, `Pedra: ${m.pedra}`),
+                  el('div', { class: 'calc-comp-nota-linha' },
+                    el('span', { class: 'calc-comp-nota-rotulo' }, 'Nota Mega:'),
+                    el('span', { class: 'calc-comp-nota-val' }, m.notaMega.toFixed(3))
+                  )
+                )
+              ),
+              el('div', { class: 'calc-comp-stats-lista' },
+                el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'HP:'), el('b', {}, String(m.stats100.hp))),
+                el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'ATK:'), el('b', {}, String(m.stats100.atk))),
+                el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'DEF:'), el('b', {}, String(m.stats100.def))),
+                el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPA:'), el('b', {}, String(m.stats100.spAtk))),
+                el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPD:'), el('b', {}, String(m.stats100.spDef))),
+                el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPE:'), el('b', {}, String(m.stats100.speed)))
+              )
+            );
+          });
+          $('#calc-sim-mega-grid').replaceChildren(...megaCards);
+        } else {
+          megaSimWrap.hidden = true;
+        }
+      }
+
+      // Ramificações (ex: Eevee, Gloom...)
+      const ramWrap = $('#calc-sim-ramificacoes-wrap');
+      if (res.formasFinais.length > 1) {
+        ramWrap.hidden = false;
+        const grid = $('#calc-sim-ramificacoes-grid');
+        grid.replaceChildren(...res.formasFinais.map((f) => {
+          return el('div', { class: `calc-ramificacao-item ${f.notaFinal >= 3.5 ? 'aprovado' : ''}` },
+            spriteDaEspecie(f.speciesId, ''),
+            el('b', {}, f.nome),
+            el('span', { class: `ram-nota ${f.notaFinal >= 3.5 ? '' : 'reprovada'}` }, f.notaFinal.toFixed(3)),
+            el('span', { class: 'calc-mini-vocacao' }, f.vocacao?.titulo.split(' ')[0] || '')
+          );
+        }));
+      } else {
+        ramWrap.hidden = true;
+      }
+    }
+
+    function ativarAbaCalculadora(aba) {
+      calculadora.abaAtiva = aba;
+      $('#calc-aba-capturados')?.classList.toggle('ativa', aba === 'capturados');
+      $('#calc-aba-simulador')?.classList.toggle('ativa', aba === 'simulador');
+      $('#calc-painel-capturados').hidden = aba !== 'capturados';
+      $('#calc-painel-simulador').hidden = aba !== 'simulador';
+      if (aba === 'capturados') desenharCalculadora();
+      else desenharSimulador();
+    }
+
+    function inicializarCalculadoraUI() {
+      $('#calc-aba-capturados')?.addEventListener('click', () => ativarAbaCalculadora('capturados'));
+      $('#calc-aba-simulador')?.addEventListener('click', () => ativarAbaCalculadora('simulador'));
+
+      $('#calc-filtro-apenas-bons')?.addEventListener('change', (e) => {
+        calculadora.filtros.apenasBons = e.target.checked;
+        desenharCalculadora();
+      });
+
+      $('#calc-filtro-local')?.addEventListener('change', (e) => {
+        calculadora.filtros.local = e.target.value;
+        desenharCalculadora();
+      });
+
+      $('#calc-filtro-ordenacao')?.addEventListener('change', (e) => {
+        calculadora.filtros.ordenacao = e.target.value;
+        desenharCalculadora();
+      });
+
+      $('#calc-busca-nome')?.addEventListener('input', (e) => {
+        calculadora.filtros.busca = e.target.value.trim();
+        desenharCalculadora();
+      });
+
+      $('#calc-btn-atualizar')?.addEventListener('click', () => desenharCalculadora());
+
+      // Simulador controles
+      $('#calc-sim-escolher-especie')?.addEventListener('click', () => {
+        abrirEspecies((esp) => {
+          if (esp && esp.id) {
+            calculadora.simulador.speciesId = esp.id;
+            desenharSimulador();
           }
         });
       });
-    }
-    desenharMinigameContas();
-  } else if (m.op === 'acerto') {
-    minigame.contas[i].acertou = true;
-    minigame.contas[i].pts = m.pts || 0;
-    if (typeof m.total === 'number') minigame.contas[i].totalHoje = m.total;
-    if (typeof m.posicao === 'number') minigame.contas[i].posicaoRodada = m.posicao;
-    const posTexto = m.posicao ? ` (${m.posicao}º na sala)` : '';
-    adicionarLinhaFeedMg(`🎉 ${config.contas[i]?.nome || `Conta ${i + 1}`} acertou! (+${m.pts || 0} pts${posTexto})`, 'acerto');
 
-    // Identifica o Pokémon correto usado no palpite vencedor
-    const palpiteVencedor = minigame.contas[i].ultimoPalpite;
-    if (palpiteVencedor && especies && Array.isArray(especies.lista)) {
-      const poke = especies.lista.find((p) => normalizarNome(p.nome) === normalizarNome(palpiteVencedor));
-      if (poke) {
-        const primeiraConfirmacao = !minigame.respostaConfirmada || minigame.respostaConfirmada.k !== minigame.k;
-        minigame.respostaConfirmada = { k: minigame.k, nome: poke.nome, poke };
-        minigame.candidatos = [poke];
-
-        if (primeiraConfirmacao) {
-          adicionarLinhaFeedMg(`🎯 [Resposta Confirmada] ${poke.nome}! Replicando para as outras contas…`, 'sistema');
-        }
-
-        // Cancela disparos pendentes errados
-        limparDisparosMinigame();
-
-        // Se alguma conta ativa ainda NÃO palpitou neste estágio (ex: estava no timer de delay humano),
-        // agenda o palpite certeiro agora para pontuar logo neste estágio!
-        agendarPalpitesAutomaticos();
-      }
-    }
-
-    desenharMinigameContas();
-    desenharMinigame();
-  } else if (m.op === 'revela') {
-    minigame.estagio = 5;
-    minigame.respostaConfirmada = null;
-    limparDisparosMinigame();
-    const resp = m.resposta;
-    if (resp) {
-      minigame.ultimaResposta = resp;
-      minigame.ultimoAcertos = m.acertaram || 0;
-      adicionarLinhaFeedMg(`🏆 Fim da Rodada #${m.k}! Resposta: ${resp.nome} (#${resp.dex || resp.pokeId}) - ${m.acertaram || 0} acertaram.`, 'revela');
-    }
-    if (m.eu) {
-      if (m.eu.acertou) minigame.contas[i].acertou = true;
-      if (typeof m.eu.pts === 'number') minigame.contas[i].pts = m.eu.pts;
-    }
-    iniciarTimerMinigame();
-    desenharMinigame();
-    desenharMinigameContas();
-  } else if (m.op === 'hoje') {
-    if (typeof m.total === 'number') minigame.contas[i].totalHoje = m.total;
-    if (typeof m.posicao === 'number') minigame.contas[i].posicao = m.posicao;
-    if (m.premio && typeof m.premio.diamantes === 'number') {
-      minigame.contas[i].diamantes = m.premio.diamantes;
-    }
-    desenharMinigameContas();
-  }
-}
-
-function atualizarCandidatosMinigame() {
-  if (!especies || !especies.lista || !especies.lista.length) return;
-
-  // 1. Resposta 100% confirmada por acerto de uma das nossas contas: prioridade máxima e imutável!
-  if (minigame.respostaConfirmada && minigame.respostaConfirmada.k === minigame.k && minigame.respostaConfirmada.poke) {
-    minigame.candidatos = [minigame.respostaConfirmada.poke];
-    return;
-  }
-
-  // 2. Se já temos um match visual confiável para a rodada atual (>= 85%), mantém o candidato visual
-  if (minigame.visualMatch && minigame.visualMatch.k === minigame.k && minigame.visualMatch.confianca >= 0.85) {
-    const poke = especies.lista.find((p) => p.id === minigame.visualMatch.topId);
-    if (poke) {
-      minigame.candidatos = [poke];
-      return;
-    }
-  }
-
-  // 3. Caso contrário, cruza as pistas textuais da Pokédex
-  minigame.candidatos = window.MinigameSolver ? window.MinigameSolver.resolverCandidatos(minigame.vista, especies.lista) : [];
-}
-
-async function tentarResolucaoVisualMinigame() {
-  if (!minigame.k || !minigame.vista || !minigame.vista.img) return;
-  if (!['sombra', 'zoom'].includes(minigame.tipo)) return;
-  if (minigame.estagio < 1 || minigame.estagio > 4) return;
-
-  // Se j tem match quase perfeito para esta rodada, evita recalcular
-  if (minigame.visualMatch && minigame.visualMatch.k === minigame.k && minigame.visualMatch.confianca >= 0.95) return;
-
-  const kAtual = minigame.k;
-  const estAtual = minigame.estagio;
-  const tipoAtual = minigame.tipo;
-  const imgAtual = minigame.vista.img;
-
-  // Candidatos filtrados pelas pistas de texto at agora (se houver)
-  const pistasIds = (minigame.candidatos || []).map((c) => c.id).filter(Boolean);
-
-  try {
-    const res = await window.central.resolverMinigameVisual({
-      tipo: tipoAtual,
-      img: imgAtual,
-      candidatosIds: pistasIds.length > 0 && pistasIds.length < 500 ? pistasIds : null
-    });
-
-    if (!res || !res.ok || minigame.k !== kAtual) return;
-
-    if (res.topId && especies && Array.isArray(especies.lista)) {
-      const poke = especies.lista.find((p) => p.id === res.topId);
-      if (poke) {
-        minigame.visualMatch = {
-          k: kAtual,
-          estagio: estAtual,
-          topId: res.topId,
-          nome: poke.nome,
-          confianca: res.confianca,
-          tipo: tipoAtual
-        };
-
-        if (res.confianca >= 0.85) {
-          const confPct = Math.round(res.confianca * 100);
-          adicionarLinhaFeedMg(`🔍 [Visual] ${tipoAtual === 'sombra' ? 'Silhueta' : 'Recorte'} identificado: ${poke.nome} (${confPct}% certeza no estágio ${estAtual})!`, 'sistema');
-
-          const segundo = res.matches && res.matches[1];
-          const segundoPoke = segundo && segundo.score >= 0.85 && (res.confianca - segundo.score) <= 0.03
-            ? especies.lista.find((p) => p.id === segundo.id)
-            : null;
-
-          if (segundoPoke && config.minigame?.dividirDuasOpcoes) {
-            minigame.candidatos = [poke, segundoPoke];
-          } else {
-            minigame.candidatos = [poke];
-          }
-
-          desenharMinigame();
-          agendarPalpitesAutomaticos();
-        }
-      }
-    }
-  } catch (err) {
-    console.error('Erro na resoluo visual do minigame:', err);
-  }
-}
-
-function limparDisparosMinigame() {
-  minigame.disparosAgendados.forEach(clearTimeout);
-  minigame.disparosAgendados = [];
-}
-
-function agendarPalpitesAutomaticos() {
-  if (!config.minigame?.ativo) return;
-  if (!minigame.k || minigame.estagio < 1 || minigame.estagio > 4) return;
-  if (!minigame.candidatos || minigame.candidatos.length === 0) return;
-
-  const cands = minigame.candidatos;
-  const temRespostaCerta = Boolean(minigame.respostaConfirmada && minigame.respostaConfirmada.k === minigame.k);
-  const dividir = !temRespostaCerta && config.minigame.dividirDuasOpcoes && cands.length === 2;
-  if (cands.length > 1 && !dividir) return;
-
-  const alvoA = cands[0]?.nome;
-  const alvoB = (dividir && cands[1]?.nome) ? cands[1].nome : alvoA;
-
-  let ordem = 0;
-  [0, 1, 2, 3].forEach((idx) => {
-    if (!config.minigame.contas[idx]) return;
-    const c = minigame.contas[idx];
-    if (c.acertou || c.palpitou) return;
-    if (!contas[idx] || !contas[idx].pronta) return;
-
-    const palpite = (dividir && ordem % 2 === 1) ? alvoB : alvoA;
-
-    let delay = 0;
-    if (temRespostaCerta) {
-      // Resposta já confirmada por outra conta: dispara rápido com pequeno jitter humano para pontuar máximo
-      delay = ordem * 500 + Math.floor(Math.random() * 250) + 250;
-    } else if (config.minigame.delayAleatorio) {
-      delay = ordem * 1100 + Math.floor(Math.random() * 500) + 700;
-    } else {
-      delay = ordem * 300 + 400;
-    }
-
-    ordem++;
-
-    const t = setTimeout(() => {
-      if (minigame.contas[idx].acertou) return;
-      enviarPalpiteMinigame(idx, minigame.k, palpite);
-    }, delay);
-
-    minigame.disparosAgendados.push(t);
-  });
-}
-
-function enviarPalpiteMinigame(i, k, texto) {
-  if (!contas[i] || !contas[i].webview || !contas[i].pronta) return;
-  if (minigame.contas[i].acertou) return; // Conta já acertou nesta rodada: não gasta mensagem
-  minigame.contas[i].palpitou = true;
-  minigame.contas[i].ultimoPalpite = texto;
-  contas[i].webview.send('central', { tipo: 'minigamePalpite', k, texto });
-  adicionarLinhaFeedMg(`[${config.contas[i]?.nome || `Conta ${i + 1}`}] Palpite: "${texto}"`);
-  desenharMinigameContas();
-}
-
-function garantirEntradaMinigame() {
-  if (!config.minigame?.ativo) return;
-  contas.forEach((c, idx) => {
-    if (config.minigame.contas[idx] && c.pronta && c.webview) {
-      c.webview.send('central', { tipo: 'minigameEntrar', idioma: 'pt' });
-    }
-  });
-}
-
-function iniciarTimerMinigame() {
-  if (minigame.timerInterval) clearInterval(minigame.timerInterval);
-
-  const tick = () => {
-    const agora = Date.now();
-    let tempoRestante = 20;
-    let duracaoTotal = 20;
-    let modoIntervalo = false;
-
-    if (minigame.fases && Number.isFinite(minigame.fases.inicio)) {
-      const { estagios, palpitesAte, fim } = minigame.fases;
-      if (minigame.estagio >= 1 && minigame.estagio <= 4) {
-        const ate = minigame.estagio < 4 ? estagios[minigame.estagio] : palpitesAte;
-        const de = estagios[minigame.estagio - 1] || agora;
-        tempoRestante = Math.max(0, Math.ceil((ate - agora) / 1000));
-        duracaoTotal = Math.max(1, Math.round((ate - de) / 1000));
-      } else {
-        modoIntervalo = true;
-        tempoRestante = Math.max(0, Math.ceil((fim - agora) / 1000));
-        duracaoTotal = Math.max(1, Math.round((fim - (palpitesAte || (fim - 40000))) / 1000));
-      }
-    } else {
-      if (minigame.segundosRestantes > 0) {
-        minigame.segundosRestantes--;
-        tempoRestante = minigame.segundosRestantes;
-      } else {
-        tempoRestante = 0;
-      }
-    }
-
-    minigame.segundosRestantes = tempoRestante;
-
-    const elTimer = $('#mg-timer');
-    const elBarra = $('#mg-barra');
-    const elContadorInt = $('#mg-intervalo-contador');
-    const elSubInt = $('#mg-intervalo-sub');
-
-    if (elTimer) {
-      elTimer.textContent = `${tempoRestante}s`;
-      elTimer.classList.toggle('urgente', tempoRestante <= 5 && !modoIntervalo);
-    }
-
-    if (elContadorInt) {
-      elContadorInt.textContent = `${tempoRestante}s`;
-    }
-
-    if (elSubInt) {
-      if (tempoRestante > 0) {
-        elSubInt.textContent = `A próxima rodada começará automaticamente em ${tempoRestante} segundos.`;
-      } else {
-        elSubInt.textContent = 'Iniciando nova rodada a qualquer momento…';
-      }
-    }
-
-    if (elBarra) {
-      const pct = Math.max(0, Math.min(100, (tempoRestante / duracaoTotal) * 100));
-      elBarra.style.width = `${pct}%`;
-    }
-
-    if (tempoRestante <= 0 && !minigame.fases) {
-      clearInterval(minigame.timerInterval);
-    }
-  };
-
-  tick();
-  minigame.timerInterval = setInterval(tick, 1000);
-}
-
-function adicionarLinhaFeedMg(texto, classe = '') {
-  minigame.feed.unshift({ hora: new Date().toLocaleTimeString('pt-BR'), texto, classe });
-  if (minigame.feed.length > 80) minigame.feed.pop();
-  desenharMinigameFeed();
-}
-
-function desenharMinigameFeed() {
-  const elFeed = $('#mg-feed-sala');
-  if (!elFeed) return;
-  elFeed.replaceChildren(...minigame.feed.map((f) =>
-    el('div', { class: 'mg-feed-linha' + (f.classe ? ` ${f.classe}` : '') },
-      el('span', { style: 'color: var(--suave);' }, f.hora),
-      el('span', {}, f.texto)
-    )
-  ));
-}
-
-function desenharMinigameContas() {
-  const grid = $('#mg-contas-grid');
-  if (!grid) return;
-
-  grid.replaceChildren(...[0, 1, 2, 3].map((idx) => {
-    const c = minigame.contas[idx];
-    const nomeConta = config.contas[idx]?.nome || `Conta ${idx + 1}`;
-    const ativa = Boolean(config.minigame?.contas?.[idx]);
-
-    let statusTexto = '⏳ Aguardando…';
-    let classeExtra = '';
-    if (!ativa) {
-      statusTexto = '⏸️ Pausada no minigame';
-    } else if (c.acertou) {
-      const posSala = c.posicaoRodada ? ` em ${c.posicaoRodada}º na sala` : '';
-      statusTexto = `✅ Acertou${posSala}! (+${c.pts || 0} pts)`;
-      classeExtra = ' acertou';
-    } else if (c.palpitou) {
-      statusTexto = `📤 Palpitou: "${c.ultimoPalpite}"`;
-      classeExtra = ' palpitou';
-    }
-
-    const chk = el('input', {
-      type: 'checkbox',
-      checked: ativa,
-      onchange: async (e) => {
-        config.minigame.contas[idx] = e.target.checked;
-        await salvar({ minigame: config.minigame });
-        if (e.target.checked) garantirEntradaMinigame();
-      }
-    });
-
-    let elPosicao = null;
-    if (typeof c.posicao === 'number' && c.posicao > 0) {
-      const pos = c.posicao;
-      let badgeTexto = `#${pos}º`;
-      let badgeClasse = 'mg-conta-posicao';
-
-      if (pos === 1) {
-        badgeTexto = `🥇 #1º (${c.diamantes || 10} 💎)`;
-        badgeClasse += ' top3';
-      } else if (pos === 2) {
-        badgeTexto = `🥈 #2º (${c.diamantes || 5} 💎)`;
-        badgeClasse += ' top3';
-      } else if (pos === 3) {
-        badgeTexto = `🥉 #3º (${c.diamantes || 1} 💎)`;
-        badgeClasse += ' top3';
-      } else if (pos <= 50) {
-        const dia = c.diamantes ? ` (${c.diamantes} 💎)` : ' (1 💎)';
-        badgeTexto = `🏅 #${pos}º${dia}`;
-        badgeClasse += ' top50';
-      } else {
-        badgeTexto = `#${pos}º`;
-      }
-
-      elPosicao = el('span', {
-        class: badgeClasse,
-        title: `Posição #${pos} no Ranking Geral do Dia (Top 50 ganha Diamantes à meia-noite)`
-      }, badgeTexto);
-    } else {
-      elPosicao = el('span', { class: 'mg-conta-posicao sem-rank', title: 'Sem posição no placar do dia ainda' }, '—');
-    }
-
-    return el('div', { class: 'mg-conta-card' + classeExtra },
-      el('div', { class: 'mg-conta-topo' },
-        el('label', { style: 'display: flex; align-items: center; gap: 8px; cursor: pointer;' },
-          chk,
-          el('span', { class: 'mg-conta-nome' }, nomeConta)
-        ),
-        el('div', { class: 'mg-conta-meta' },
-          elPosicao,
-          el('span', { class: 'mg-conta-pts-dia' }, `${c.totalHoje || 0} pts`)
-        )
-      ),
-      el('span', { class: 'mg-conta-status' }, statusTexto)
-    );
-  }));
-}
-
-function desenharMinigame() {
-  const elNum = $('#mg-rodada-num');
-  if (elNum) elNum.textContent = minigame.k ? `#${minigame.k}` : '#----';
-
-  const emIntervalo = minigame.estagio === 5 || minigame.tipo === 'intervalo' || !minigame.tipo;
-  const tipoEfetivo = emIntervalo ? 'intervalo' : minigame.tipo;
-
-  const MODOS = {
-    sombra: {
-      titulo: 'Sombra Misteriosa',
-      tag: 'MODO SILHUETA (100% VISUAL)',
-      desc: 'Descubra o Pokémon pela silhueta escura. O reconhecedor visual analisa no Estágio 1!',
-      icone: '👤',
-      classe: 'sombra'
-    },
-    zoom: {
-      titulo: 'Zoom Misterioso',
-      tag: 'MODO RECORTE ZOOM (VISUAL)',
-      desc: 'Descubra o Pokémon pelo recorte aproximado do desenho colorido.',
-      icone: '🔍',
-      classe: 'zoom'
-    },
-    dex: {
-      titulo: 'Pokédex Detetive',
-      tag: 'MODO DETETIVE (PISTAS)',
-      desc: 'Descubra o Pokémon pelas pistas de tipos, região, estatísticas e letras.',
-      icone: '🕵️',
-      classe: 'dex'
-    },
-    intervalo: {
-      titulo: 'Aguardando Próxima Rodada…',
-      tag: 'AGUARDANDO RODADA',
-      desc: 'A rodada anterior terminou. A próxima começará automaticamente em instantes.',
-      icone: '⏳',
-      classe: 'intervalo'
-    }
-  };
-
-  const modoCfg = MODOS[tipoEfetivo] || MODOS.intervalo;
-
-  // Banner do modo de jogo
-  const banner = $('#mg-modo-banner');
-  if (banner) {
-    banner.classList.remove('sombra', 'zoom', 'dex', 'intervalo');
-    banner.classList.add(modoCfg.classe);
-  }
-  const elIcone = $('#mg-modo-icone');
-  if (elIcone) elIcone.textContent = modoCfg.icone;
-  const elTag = $('#mg-modo-tag');
-  if (elTag) elTag.textContent = modoCfg.tag;
-  const elTitulo = $('#mg-modo-titulo');
-  if (elTitulo) elTitulo.textContent = modoCfg.titulo;
-  const elDesc = $('#mg-modo-desc');
-  if (elDesc) elDesc.textContent = modoCfg.desc;
-
-  // Stepper de Estágios (1 a 5)
-  for (let s = 1; s <= 5; s++) {
-    const elStep = $(`#mg-step-${s}`);
-    const elLinha = $(`#mg-step-linha-${s}`);
-    if (elStep) {
-      elStep.classList.remove('ativo', 'passado');
-      if (minigame.estagio === s) elStep.classList.add('ativo');
-      else if (minigame.estagio > s) elStep.classList.add('passado');
-    }
-    if (elLinha) {
-      elLinha.classList.toggle('concluida', minigame.estagio > s);
-    }
-  }
-
-  // Card de Intervalo / Aguardando Próxima Rodada
-  const elCardInt = $('#mg-card-intervalo');
-  if (elCardInt) {
-    elCardInt.hidden = !emIntervalo;
-  }
-  const elRevAnt = $('#mg-revelado-anterior');
-  if (elRevAnt) {
-    if (emIntervalo && minigame.ultimaResposta) {
-      elRevAnt.hidden = false;
-      const elAntNome = $('#mg-ant-nome');
-      const elAntDet = $('#mg-ant-detalhes');
-      const elAntTag = $('#mg-ant-resultado-tag');
-      const elAntSprite = $('#mg-ant-sprite');
-
-      if (elAntNome) elAntNome.textContent = minigame.ultimaResposta.nome;
-      if (elAntDet) elAntDet.textContent = `#${minigame.ultimaResposta.dex || minigame.ultimaResposta.pokeId} · ${minigame.ultimoAcertos || 0} acertaram na sala`;
-
-      const algumaAcertou = minigame.contas.some((c) => c.acertou);
-      if (elAntTag) {
-        elAntTag.textContent = algumaAcertou ? '✓ Você acertou!' : 'Não pontuou';
-        elAntTag.style.borderColor = algumaAcertou ? '#48bb78' : '#718096';
-        elAntTag.style.color = algumaAcertou ? '#68d391' : '#a0aec0';
-      }
-
-      if (elAntSprite && minigame.ultimaResposta.pokeId && especies?.sprites) {
-        const urlSprite = especies.sprites.get(minigame.ultimaResposta.pokeId);
-        if (urlSprite) {
-          elAntSprite.innerHTML = `<img src="${urlSprite}" alt="" style="width: 32px; height: 32px; image-rendering: pixelated;">`;
-        }
-      }
-    } else {
-      elRevAnt.hidden = true;
-    }
-  }
-
-  // Palco visual (imagem)
-  const elPalcoTitulo = $('#mg-palco-titulo');
-  if (elPalcoTitulo) {
-    if (minigame.tipo === 'sombra') elPalcoTitulo.textContent = 'Silhueta Misteriosa';
-    else if (minigame.tipo === 'zoom') elPalcoTitulo.textContent = 'Recorte Zoom do Desenho';
-    else if (minigame.tipo === 'dex') elPalcoTitulo.textContent = 'Modo Detetive (Pistas Pokédex)';
-    else elPalcoTitulo.textContent = 'Palco do Desafio';
-  }
-
-  const elImg = $('#mg-img-vista');
-  const elPh = $('#mg-img-placeholder');
-  if (elImg && elPh) {
-    if (minigame.vista && minigame.vista.img && !emIntervalo) {
-      elPh.hidden = true;
-      elImg.hidden = false;
-      elImg.src = minigame.vista.img.startsWith('data:') ? minigame.vista.img : `https://pokeidle.io${minigame.vista.img}`;
-    } else {
-      elPh.hidden = false;
-      elImg.hidden = true;
-      if (minigame.tipo === 'dex') {
-        elPh.innerHTML = '<span class="mg-placeholder-ico">🕵️</span><span>Modo Detetive: Sem imagem.<br>Analise as pistas ao lado!</span>';
-      } else if (emIntervalo) {
-        elPh.innerHTML = '<span class="mg-placeholder-ico">⏳</span><span>Aguardando início da próxima rodada…</span>';
-      } else {
-        elPh.innerHTML = '<span class="mg-placeholder-ico">🎮</span><span>Aguardando imagem…</span>';
-      }
-    }
-  }
-
-  // Pistas
-  const elRegiao = $('#mg-pista-regiao');
-  if (elRegiao) elRegiao.textContent = minigame.vista.regiao ? minigame.vista.regiao.toUpperCase() : '—';
-
-  const elTipos = $('#mg-pista-tipos');
-  if (elTipos) {
-    const tiposCores = window.MinigameSolver ? window.MinigameSolver.TIPOS_CORES : {};
-    if (Array.isArray(minigame.vista.tipos) && minigame.vista.tipos.length) {
-      elTipos.replaceChildren(...minigame.vista.tipos.map((t) =>
-        el('span', { class: 'mg-tipo-chip', style: `background: ${tiposCores[t.toUpperCase()] || '#555'}` }, t.toUpperCase())
-      ));
-    } else {
-      elTipos.replaceChildren(el('span', {}, '—'));
-    }
-  }
-
-  const elLetras = $('#mg-pista-letras');
-  if (elLetras) {
-    if (minigame.vista.letra && minigame.vista.tamanho) {
-      elLetras.textContent = window.MinigameSolver ? window.MinigameSolver.formatarPadrao(minigame.vista.letra, minigame.vista.tamanho) : `${minigame.vista.letra} (${minigame.vista.tamanho} letras)`;
-    } else {
-      elLetras.textContent = '—';
-    }
-  }
-
-  // Pista Visual
-  const elVisual = $('#mg-pista-visual');
-  if (elVisual) {
-    if (minigame.visualMatch && minigame.visualMatch.k === minigame.k) {
-      const conf = Math.round(minigame.visualMatch.confianca * 100);
-      elVisual.textContent = `${minigame.visualMatch.nome} (${conf}% certeza)`;
-    } else if (['sombra', 'zoom'].includes(minigame.tipo) && minigame.vista?.img && !emIntervalo) {
-      elVisual.textContent = 'Analisando visualmente…';
-    } else {
-      elVisual.textContent = '—';
-    }
-  }
-
-  // Candidatos
-  const elCount = $('#mg-candidatos-count');
-  if (elCount) elCount.textContent = String(minigame.candidatos.length);
-
-  const elDestaque = $('#mg-destaque-certeiro');
-  if (elDestaque) {
-    if (minigame.candidatos.length === 1 && !emIntervalo) {
-      const top = minigame.candidatos[0];
-      elDestaque.hidden = false;
-      $('#mg-certeiro-nome').textContent = top.nome;
-      $('#mg-certeiro-detalhes').textContent = `#${top.id} · ${(top.tipos || []).join('/')} · ${top.raridade || ''}`;
-      $('#mg-enviar-certeiro').onclick = () => {
-        [0, 1, 2, 3].forEach((idx) => enviarPalpiteMinigame(idx, minigame.k, top.nome));
-      };
-    } else {
-      elDestaque.hidden = true;
-    }
-  }
-
-  const elLista = $('#mg-lista-candidatos');
-  if (elLista) {
-    if (emIntervalo) {
-      elLista.replaceChildren(el('p', { class: 'nota' }, 'Rodada finalizada. Aguardando o início da próxima…'));
-    } else if (minigame.candidatos.length === 0) {
-      elLista.replaceChildren(el('p', { class: 'nota' }, 'Aguardando pistas para filtrar Pokémon…'));
-    } else {
-      const items = minigame.candidatos.slice(0, 30).map((pk) => {
-        return el('div', { class: 'mg-candidato-item' },
-          el('div', { class: 'mg-candidato-info' },
-            el('span', { class: 'mg-candidato-id' }, `#${pk.id}`),
-            el('b', {}, pk.nome),
-            el('small', { style: 'color: var(--suave); margin-left: 6px;' }, (pk.tipos || []).join('/'))
-          ),
-          el('button', {
-            class: 'discreto mg-candidato-palpitar',
-            onclick: () => {
-              [0, 1, 2, 3].forEach((idx) => enviarPalpiteMinigame(idx, minigame.k, pk.nome));
-            }
-          }, 'Palpitar')
-        );
-      });
-      if (minigame.candidatos.length > 30) {
-        items.push(el('p', { class: 'nota', style: 'text-align: center; margin-top: 6px;' }, `+ ${minigame.candidatos.length - 30} outros candidatos possíveis…`));
-      }
-      elLista.replaceChildren(...items);
-    }
-  }
-
-  desenharMinigameContas();
-}
-
-function atualizarSeloMinigame() {
-  const selo = $('#selo-minigame');
-  if (!selo) return;
-  const on = Boolean(config.minigame?.ativo);
-  selo.textContent = on ? 'on' : 'off';
-  selo.classList.toggle('on', on);
-}
-
-function montarMinigame() {
-  const mgCfg = config.minigame || { ativo: false, contas: [true, true, true, true], delayAleatorio: true, dividirDuasOpcoes: true };
-  config.minigame = mgCfg;
-
-  const chkAtivo = $('#mg-ativo');
-  if (chkAtivo) {
-    chkAtivo.checked = Boolean(mgCfg.ativo);
-    chkAtivo.addEventListener('change', async (e) => {
-      config.minigame.ativo = e.target.checked;
-      await salvar({ minigame: config.minigame });
-      atualizarSeloMinigame();
-      if (e.target.checked) {
-        garantirEntradaMinigame();
-        agendarPalpitesAutomaticos();
-      }
-    });
-  }
-
-  const chkDelay = $('#mg-delay');
-  if (chkDelay) {
-    chkDelay.checked = Boolean(mgCfg.delayAleatorio);
-    chkDelay.addEventListener('change', async (e) => {
-      config.minigame.delayAleatorio = e.target.checked;
-      await salvar({ minigame: config.minigame });
-    });
-  }
-
-  const chkDividir = $('#mg-dividir');
-  if (chkDividir) {
-    chkDividir.checked = Boolean(mgCfg.dividirDuasOpcoes);
-    chkDividir.addEventListener('change', async (e) => {
-      config.minigame.dividirDuasOpcoes = e.target.checked;
-      await salvar({ minigame: config.minigame });
-    });
-  }
-
-  carregarEspecies().then(() => {
-    atualizarCandidatosMinigame();
-    desenharMinigame();
-  });
-
-  desenharMinigame();
-  desenharMinigameContas();
-  atualizarSeloMinigame();
-  garantirEntradaMinigame();
-
-  setInterval(garantirEntradaMinigame, 30_000);
-}
-
-// ==========================================================================
-// Calculadora Pokémon & Avaliador de Capturas
-// ==========================================================================
-
-const CORES_CONTAS = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6'];
-
-const calculadora = {
-  abaAtiva: 'capturados',
-  filtros: {
-    conta: -1,
-    apenasBons: true,
-    local: 'todos',
-    ordenacao: 'notaFinalDesc',
-    busca: ''
-  },
-  simulador: {
-    speciesId: 4,
-    qualidade: 1.400,
-    potencia: 2,
-    shiny: false,
-    ivs: { hp: 25, atk: 25, def: 25, spAtk: 25, spDef: 25, speed: 25 }
-  }
-};
-
-function aoAbrirCalculadora() {
-  if (calculadora.abaAtiva === 'capturados') {
-    desenharCalculadora();
-  } else {
-    desenharSimulador();
-  }
-}
-
-function obterTodosPokemonsCapturados() {
-  if (!window.PokemonCalc) return [];
-  const lista = [];
-  contas.forEach((c, idx) => {
-    let pks = [];
-    if (c.controle?.todosPokemons && Array.isArray(c.controle.todosPokemons)) {
-      pks = c.controle.todosPokemons;
-    } else if (c.controle) {
-      const eq = Array.isArray(c.controle.equipe) ? c.controle.equipe : [];
-      const dp = Array.isArray(c.controle.deposito) ? c.controle.deposito : [];
-      pks = [...eq, ...dp];
-    } else if (c.estado?.pokemons && Array.isArray(c.estado.pokemons)) {
-      pks = c.estado.pokemons;
-    }
-
-    pks.forEach((pk) => {
-      if (!pk || pk.id == null) return;
-      const avaliado = window.PokemonCalc.avaliarPokemon({
-        ...pk,
-        contaIndex: idx,
-        contaNome: config?.contas?.[idx]?.nome || `Conta ${idx + 1}`
-      });
-      if (avaliado) lista.push(avaliado);
-    });
-  });
-  return lista;
-}
-
-function montarCardPokemon(p) {
-  const card = el('div', { class: `calc-poke-card ${p.valeAPena ? 'aprovado' : 'reprovado'}` });
-
-  // Topo: Sprite e identificação
-  const spriteBox = el('div', { class: 'calc-card-sprite-wrap' },
-    spriteDaEspecie(p.speciesId, 'calc-sprite'),
-    p.shiny ? el('span', { class: 'calc-shiny-icone', title: 'Shiny (×3 Stats)' }, '✨') : null
-  );
-
-  const corConta = CORES_CONTAS[p.contaIndex % CORES_CONTAS.length];
-  const contaNome = config?.contas?.[p.contaIndex]?.nome || `Conta ${p.contaIndex + 1}`;
-  const slotTexto = p.naEquipe ? `Time #${p.slot + 1}` : 'Depósito';
-
-  const infoBox = el('div', { class: 'calc-card-ident' },
-    el('div', { class: 'calc-card-linha-nome' },
-      el('h4', { class: 'calc-card-nome' }, `${p.nome} #${p.speciesId}`),
-      el('span', { class: 'calc-card-nivel' }, `Nv. ${p.nivel || 1}`)
-    ),
-    el('div', { class: 'calc-card-tags' },
-      el('span', { class: 'calc-tag-conta', style: `background: ${corConta}; color: #fff;` }, contaNome),
-      el('span', { class: `calc-tag-slot ${p.naEquipe ? 'equipe' : ''}` }, slotTexto)
-    ),
-    el('div', { class: 'calc-card-qual-pot' },
-      el('span', { class: 'calc-badge-q', title: 'Qualidade do Pokémon' }, `Q: ${p.qualidade.toFixed(3)}`),
-      el('span', { class: 'calc-badge-p', title: 'Potência' }, `P${p.potencia}`),
-      el('span', { class: 'calc-badge-iv-tot', title: 'Total de IVs' }, `IV: ${p.ivTotal || 0}/192`)
-    )
-  );
-
-  const topo = el('div', { class: 'calc-card-topo' }, spriteBox, infoBox);
-
-  // IVs detalhados
-  const ivs = p.ivs || {};
-  const keys = ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed'];
-  const rotulos = { hp: 'HP', atk: 'ATK', def: 'DEF', spAtk: 'SPA', spDef: 'SPD', speed: 'SPE' };
-  const ivsBox = el('div', { class: 'calc-ivs-chips' },
-    ...keys.map((k) => {
-      const val = Number(ivs[k]) || 1;
-      return el('div', { class: `calc-iv-chip ${val >= 28 ? 'top' : ''}` },
-        el('span', {}, rotulos[k]),
-        el('b', {}, String(val))
-      );
-    })
-  );
-
-  // Projeção: Forma Atual vs Final (sem contar Mega)
-  const finalForma = p.melhorFormaFinal;
-  const finalSprite = spriteDaEspecie(finalForma.speciesId, 'calc-final-sprite');
-
-  const projecaoBox = el('div', { class: 'calc-card-projecao' },
-    el('div', { class: 'calc-proj-col' },
-      el('small', {}, 'Nota Atual'),
-      el('b', {}, p.notaAtual.toFixed(3))
-    ),
-    el('span', { class: 'calc-proj-seta' }, '➔'),
-    el('div', { class: 'calc-proj-col' },
-      el('small', {}, p.ehFormaFinal ? 'Forma Final' : `Evolução (${finalForma.nome})`),
-      el('div', { class: 'calc-proj-final-destaque' },
-        finalSprite,
-        el('b', { class: `calc-nota-destaque ${finalForma.notaFinal >= 3.5 ? '' : 'reprovada'}` },
-          finalForma.notaFinal.toFixed(3)
-        )
-      )
-    )
-  );
-
-  // Bloco de Mega Evolução (se existir)
-  let megaBox = null;
-  if (p.temMega && p.megas.length > 0) {
-    megaBox = el('div', { class: 'calc-card-mega-box' },
-      el('div', { class: 'calc-mega-header' },
-        el('span', { class: 'calc-mega-icone' }, '🔮'),
-        el('span', { class: 'calc-mega-titulo' }, 'Mega Evolução:')
-      ),
-      el('div', { class: 'calc-mega-itens' },
-        ...p.megas.map((m) => el('div', { class: 'calc-mega-item' },
-          el('b', {}, m.nome),
-          el('span', { class: 'calc-mega-pedra' }, `(${m.pedra})`),
-          el('span', { class: 'calc-mega-nota-badge' }, `Nota: ${m.notaMega.toFixed(3)}`)
-        ))
-      )
-    );
-  }
-
-  // Vocação Tática (Farm vs PvP)
-  const vocacaoBox = el('div', { class: `calc-card-vocacao vocacao-${p.vocacao?.tag || 'versatil'}` },
-    el('div', { class: 'calc-vocacao-topo' },
-      el('b', {}, p.vocacao?.titulo || '⚔️ Versátil')
-    ),
-    el('span', { class: 'calc-vocacao-desc' }, p.vocacao?.desc || '')
-  );
-
-  // Veredicto
-  const veredictoTexto = p.valeAPena
-    ? `✅ VALE A PENA TREINAR (${finalForma.notaFinal.toFixed(2)})`
-    : `❌ NÃO COMPENSA (${finalForma.notaFinal.toFixed(2)} < 3.5)`;
-
-  const btnSimular = el('button', {
-    class: 'calc-btn-simular-card',
-    onclick: () => {
-      calculadora.simulador.speciesId = p.speciesId;
-      calculadora.simulador.qualidade = p.qualidade;
-      calculadora.simulador.potencia = p.potencia;
-      calculadora.simulador.shiny = p.shiny;
-      calculadora.simulador.ivs = { ...(p.ivs || { hp: 16, atk: 16, def: 16, spAtk: 16, spDef: 16, speed: 16 }) };
-      ativarAbaCalculadora('simulador');
-    }
-  }, 'Simular');
-
-  const veredictoBox = el('div', { class: `calc-card-veredicto ${p.valeAPena ? 'aprovado' : 'reprovado'}` },
-    el('span', {}, veredictoTexto),
-    btnSimular
-  );
-
-  const filhosCard = [topo, ivsBox, projecaoBox];
-  if (megaBox) filhosCard.push(megaBox);
-  filhosCard.push(vocacaoBox, veredictoBox);
-
-  card.append(...filhosCard);
-  return card;
-}
-
-function desenharCalculadora() {
-  const container = $('#calc-grade-pokemons');
-  if (!container) return;
-
-  const todos = obterTodosPokemonsCapturados();
-  const total = todos.length;
-  const aprovados = todos.filter((p) => p.valeAPena).length;
-  const reprovados = total - aprovados;
-
-  $('#calc-resumo-total').textContent = `Total: ${total} Pokémon`;
-  $('#calc-resumo-aprovados').textContent = `✅ ${aprovados} Valem a pena (≥ 3.5)`;
-  $('#calc-resumo-reprovados').textContent = `❌ ${reprovados} Abaixo de 3.5`;
-
-  // Atualiza as abas de filtro por conta dinamicamente com os nomes reais e contagens
-  const wrapContas = $('#calc-filtros-contas');
-  if (wrapContas) {
-    const btnTodas = el('button', {
-      class: `calc-filtro-conta ${calculadora.filtros.conta === -1 ? 'ativa' : ''}`,
-      'data-conta': '-1',
-      onclick: () => {
-        calculadora.filtros.conta = -1;
-        desenharCalculadora();
-      }
-    }, `Todas as Contas (${total})`);
-
-    const botoesContas = contas.map((c, idx) => {
-      const nomeConta = config?.contas?.[idx]?.nome || `Conta ${idx + 1}`;
-      const pksConta = todos.filter((p) => p.contaIndex === idx);
-      const bonsConta = pksConta.filter((p) => p.valeAPena).length;
-      const cor = CORES_CONTAS[idx % CORES_CONTAS.length];
-      return el('button', {
-        class: `calc-filtro-conta ${calculadora.filtros.conta === idx ? 'ativa' : ''}`,
-        'data-conta': String(idx),
-        onclick: () => {
-          calculadora.filtros.conta = idx;
-          desenharCalculadora();
-        }
-      },
-        el('span', { class: 'calc-dot-conta', style: `background: ${cor};` }),
-        `${nomeConta} (${pksConta.length})`
-      );
-    });
-
-    wrapContas.replaceChildren(btnTodas, ...botoesContas);
-  }
-
-  let lista = [...todos];
-
-  if (calculadora.filtros.conta >= 0) {
-    lista = lista.filter((p) => p.contaIndex === calculadora.filtros.conta);
-  }
-  if (calculadora.filtros.apenasBons) {
-    lista = lista.filter((p) => p.valeAPena);
-  }
-  if (calculadora.filtros.local === 'equipe') {
-    lista = lista.filter((p) => p.naEquipe);
-  } else if (calculadora.filtros.local === 'deposito') {
-    lista = lista.filter((p) => !p.naEquipe);
-  }
-  if (calculadora.filtros.busca) {
-    const q = calculadora.filtros.busca.toLowerCase();
-    lista = lista.filter((p) => (p.nome || '').toLowerCase().includes(q) || String(p.speciesId) === q);
-  }
-
-  const ord = calculadora.filtros.ordenacao;
-  lista.sort((a, b) => {
-    if (ord === 'notaFinalDesc') return b.notaFinal - a.notaFinal || (b.ivTotal || 0) - (a.ivTotal || 0);
-    if (ord === 'notaAtualDesc') return b.notaAtual - a.notaAtual;
-    if (ord === 'ganhoDesc') return (b.melhorFormaFinal?.ganhoNota || 0) - (a.melhorFormaFinal?.ganhoNota || 0);
-    if (ord === 'qualidadeDesc') return b.qualidade - a.qualidade;
-    if (ord === 'potenciaDesc') return b.potencia - a.potencia;
-    if (ord === 'ivDesc') return (b.ivTotal || 0) - (a.ivTotal || 0);
-    if (ord === 'nomeAsc') return (a.nome || '').localeCompare(b.nome || '');
-    return 0;
-  });
-
-  if (lista.length === 0) {
-    container.replaceChildren(
-      el('div', { class: 'nota', style: 'grid-column: 1 / -1; text-align: center; padding: 40px 20px;' },
-        total === 0
-          ? 'Nenhum Pokémon carregado ainda. Aguardando conexão das contas com o jogo…'
-          : 'Nenhum Pokémon encontrado com os filtros selecionados.'
-      )
-    );
-    return;
-  }
-
-  // Se "Todas as Contas" estiver selecionado, agrupa por seções de conta bem definidas
-  if (calculadora.filtros.conta === -1) {
-    const secoes = [];
-    contas.forEach((c, idx) => {
-      const pksConta = lista.filter((p) => p.contaIndex === idx);
-      if (!pksConta.length) return;
-      const nomeConta = config?.contas?.[idx]?.nome || `Conta ${idx + 1}`;
-      const cor = CORES_CONTAS[idx % CORES_CONTAS.length];
-      const bonsConta = pksConta.filter((p) => p.valeAPena).length;
-
-      const header = el('div', { class: 'calc-secao-conta-header', style: `border-left-color: ${cor};` },
-        el('div', { class: 'calc-secao-conta-titulo' },
-          el('span', { class: 'calc-dot-conta grande', style: `background: ${cor};` }),
-          el('h3', {}, nomeConta),
-          el('span', { class: 'calc-secao-meta' }, `${pksConta.length} exibidos · ${bonsConta} valem a pena (≥ 3.5)`)
-        ),
-        el('button', {
-          class: 'calc-btn-focar-conta',
-          onclick: () => {
-            calculadora.filtros.conta = idx;
-            desenharCalculadora();
-          }
-        }, 'Ver só esta conta')
-      );
-
-      const grade = el('div', { class: 'calc-grade-pokemons-inner' }, ...pksConta.map(montarCardPokemon));
-      secoes.push(el('div', { class: 'calc-secao-conta' }, header, grade));
-    });
-
-    container.replaceChildren(...secoes);
-  } else {
-    // Conta única selecionada: exibe barra de aviso e grade direta
-    const idxConta = calculadora.filtros.conta;
-    const nomeConta = config?.contas?.[idxConta]?.nome || `Conta ${idxConta + 1}`;
-    const cor = CORES_CONTAS[idxConta % CORES_CONTAS.length];
-
-    const avisoConta = el('div', { class: 'calc-aviso-conta-isolada', style: `border-left-color: ${cor};` },
-      el('span', { class: 'calc-dot-conta grande', style: `background: ${cor};` }),
-      el('span', {}, `Exibindo apenas: `),
-      el('b', {}, nomeConta),
-      el('span', { class: 'nota' }, `(${lista.length} Pokémon encontrados)`),
-      el('button', {
-        class: 'calc-btn-voltar-todas',
-        onclick: () => {
-          calculadora.filtros.conta = -1;
-          desenharCalculadora();
-        }
-      }, 'Ver todas as contas')
-    );
-
-    const grade = el('div', { class: 'calc-grade-pokemons-inner' }, ...lista.map(montarCardPokemon));
-    container.replaceChildren(avisoConta, grade);
-  }
-}
-
-function desenharSimulador() {
-  if (!window.PokemonCalc) return;
-  const sim = calculadora.simulador;
-  const esp = window.PokemonCalc.ESPECIES[sim.speciesId] || window.PokemonCalc.ESPECIES[4];
-  if (!esp) return;
-
-  const res = window.PokemonCalc.avaliarPokemon({
-    speciesId: esp.id,
-    nome: esp.nome,
-    quality: sim.qualidade,
-    potencia: sim.potencia,
-    shiny: sim.shiny,
-    ivs: sim.ivs
-  });
-
-  // Atualiza preview da espécie
-  $('#calc-sim-nome').textContent = `${esp.nome} #${esp.id}`;
-  const imgSim = $('#calc-sim-img');
-  if (imgSim) {
-    const spr = spriteDaEspecie(esp.id, 'calc-sim-sprite');
-    imgSim.replaceWith(spr);
-    spr.id = 'calc-sim-img';
-  }
-
-  const tiposWrap = $('#calc-sim-tipos');
-  if (tiposWrap) {
-    tiposWrap.replaceChildren(...(esp.tipos || []).map((t) => el('span', { class: `chip-tipo tipo-${t.toLowerCase()}` }, t)));
-  }
-  $('#calc-sim-bases').textContent = `Bases: HP ${esp.baseHp} · ATK ${esp.baseAtk} · DEF ${esp.baseDef} · SPA ${esp.baseSpAtk} · SPD ${esp.baseSpDef} · SPE ${esp.baseSpeed}`;
-
-  // Atualiza sliders e labels
-  $('#calc-sim-qualidade-val').textContent = sim.qualidade.toFixed(3);
-  $('#calc-sim-qualidade').value = sim.qualidade;
-
-  const bonusP = ['', '(0%)', '(+5%)', '(+10%)', '(+25%)', '(+100%)'];
-  $('#calc-sim-potencia-val').textContent = `P${sim.potencia} ${bonusP[sim.potencia] || ''}`;
-  document.querySelectorAll('#calc-sim-potencia-botoes button').forEach((b) => {
-    b.classList.toggle('ativa', Number(b.dataset.potencia) === sim.potencia);
-  });
-
-  $('#calc-sim-shiny').checked = sim.shiny;
-
-  // IVs grid
-  const keys = ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed'];
-  const rotulos = { hp: 'HP', atk: 'Ataque', def: 'Defesa', spAtk: 'Sp. Atk', spDef: 'Sp. Def', speed: 'Velocidade' };
-  const ivTotal = Object.values(sim.ivs).reduce((a, b) => a + Number(b || 0), 0);
-  $('#calc-sim-iv-total').textContent = `Total: ${ivTotal}/192`;
-
-  const ivsGrid = $('#calc-sim-ivs-grid');
-  if (ivsGrid) {
-    ivsGrid.replaceChildren(...keys.map((k) => {
-      const val = Number(sim.ivs[k]) || 1;
-      const inp = el('input', {
-        type: 'range', min: '1', max: '32', step: '1', value: String(val),
-        oninput: (e) => {
-          sim.ivs[k] = Number(e.target.value);
-          desenharSimulador();
-        }
-      });
-      return el('div', { class: 'calc-iv-item' },
-        el('div', { class: 'calc-iv-item-topo' },
-          el('span', {}, rotulos[k]),
-          el('b', {}, String(val))
-        ),
-        inp
-      );
-    }));
-  }
-
-  // Veredicto e Vocação
-  const veredictoBox = $('#calc-sim-veredicto');
-  const melhor = res.melhorFormaFinal;
-  if (res.valeAPena) {
-    veredictoBox.className = 'calc-sim-veredicto-caixa aprovado';
-    veredictoBox.innerHTML = `✅ <strong>VALE A PENA TREINAR!</strong><br><small>Atinge <strong>Nota ${melhor.notaFinal.toFixed(3)}</strong> na forma final <strong>${melhor.nome}</strong> (supera o critério mínimo de 3.5).</small><div class="calc-sim-vocacao-destaque">${res.vocacao?.titulo || ''} · <span class="nota">${res.vocacao?.desc || ''}</span></div>`;
-  } else {
-    veredictoBox.className = 'calc-sim-veredicto-caixa reprovado';
-    veredictoBox.innerHTML = `❌ <strong>NÃO COMPENSA TREINAR</strong><br><small>Atinge apenas <strong>Nota ${melhor.notaFinal.toFixed(3)}</strong> na forma final <strong>${melhor.nome}</strong> (mínimo necessário é 3.5).</small><div class="calc-sim-vocacao-destaque">${res.vocacao?.titulo || ''} · <span class="nota">${res.vocacao?.desc || ''}</span></div>`;
-  }
-
-  // Card Atual
-  const cardAtual = $('#calc-sim-card-atual');
-  const statsAtual = window.PokemonCalc.calcularStatsNivel({
-    bases: { hp: esp.baseHp, atk: esp.baseAtk, def: esp.baseDef, spAtk: esp.baseSpAtk, spDef: esp.baseSpDef, speed: esp.baseSpeed },
-    ivs: sim.ivs,
-    qualidade: sim.qualidade,
-    potencia: sim.potencia,
-    shiny: sim.shiny,
-    nivel: 100
-  });
-
-  cardAtual.replaceChildren(
-    el('div', { class: 'calc-comp-topo' },
-      spriteDaEspecie(esp.id, 'calc-comp-sprite'),
-      el('div', {},
-        el('div', { class: 'calc-comp-nome' }, `${esp.nome} #${esp.id}`),
-        el('div', { class: 'calc-comp-nota-linha' },
-          el('span', { class: 'calc-comp-nota-rotulo' }, 'Nota:'),
-          el('span', { class: 'calc-comp-nota-val' }, res.notaAtual.toFixed(3))
-        )
-      )
-    ),
-    el('div', { class: 'calc-comp-stats-lista' },
-      el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'HP:'), el('b', {}, String(statsAtual.hp))),
-      el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'ATK:'), el('b', {}, String(statsAtual.atk))),
-      el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'DEF:'), el('b', {}, String(statsAtual.def))),
-      el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPA:'), el('b', {}, String(statsAtual.spAtk))),
-      el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPD:'), el('b', {}, String(statsAtual.spDef))),
-      el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPE:'), el('b', {}, String(statsAtual.speed)))
-    )
-  );
-
-  // Card Final
-  const cardFinal = $('#calc-sim-card-final');
-  const statsFinal = melhor.stats100 || statsAtual;
-
-  cardFinal.replaceChildren(
-    el('div', { class: 'calc-comp-topo' },
-      spriteDaEspecie(melhor.speciesId, 'calc-comp-sprite'),
-      el('div', {},
-        el('div', { class: 'calc-comp-nome' }, `${melhor.nome} #${melhor.speciesId}`),
-        el('div', { class: 'calc-comp-nota-linha' },
-          el('span', { class: 'calc-comp-nota-rotulo' }, 'Nota Projetada:'),
-          el('span', { class: `calc-comp-nota-val ${melhor.notaFinal >= 3.5 ? '' : 'reprovada'}` }, melhor.notaFinal.toFixed(3))
-        )
-      )
-    ),
-    el('div', { class: 'calc-comp-stats-lista' },
-      el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'HP:'), el('b', {}, String(statsFinal.hp))),
-      el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'ATK:'), el('b', {}, String(statsFinal.atk))),
-      el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'DEF:'), el('b', {}, String(statsFinal.def))),
-      el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPA:'), el('b', {}, String(statsFinal.spAtk))),
-      el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPD:'), el('b', {}, String(statsFinal.spDef))),
-      el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPE:'), el('b', {}, String(statsFinal.speed)))
-    )
-  );
-
-  // Mega Evolução no Simulador
-  const megaSimWrap = $('#calc-sim-mega-wrap');
-  if (megaSimWrap) {
-    if (res.temMega && res.megas.length > 0) {
-      megaSimWrap.hidden = false;
-      const megaCards = res.megas.map((m) => {
-        return el('div', { class: 'calc-comp-bloco calc-mega-sim-bloco' },
-          el('div', { class: 'calc-comp-topo' },
-            spriteDaEspecie(m.id, 'calc-comp-sprite'),
-            el('div', {},
-              el('div', { class: 'calc-comp-nome' }, m.nome),
-              el('div', { class: 'calc-mega-pedra-linha' }, `Pedra: ${m.pedra}`),
-              el('div', { class: 'calc-comp-nota-linha' },
-                el('span', { class: 'calc-comp-nota-rotulo' }, 'Nota Mega:'),
-                el('span', { class: 'calc-comp-nota-val' }, m.notaMega.toFixed(3))
-              )
-            )
-          ),
-          el('div', { class: 'calc-comp-stats-lista' },
-            el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'HP:'), el('b', {}, String(m.stats100.hp))),
-            el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'ATK:'), el('b', {}, String(m.stats100.atk))),
-            el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'DEF:'), el('b', {}, String(m.stats100.def))),
-            el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPA:'), el('b', {}, String(m.stats100.spAtk))),
-            el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPD:'), el('b', {}, String(m.stats100.spDef))),
-            el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPE:'), el('b', {}, String(m.stats100.speed)))
-          )
-        );
-      });
-      $('#calc-sim-mega-grid').replaceChildren(...megaCards);
-    } else {
-      megaSimWrap.hidden = true;
-    }
-  }
-
-  // Ramificações (ex: Eevee, Gloom...)
-  const ramWrap = $('#calc-sim-ramificacoes-wrap');
-  if (res.formasFinais.length > 1) {
-    ramWrap.hidden = false;
-    const grid = $('#calc-sim-ramificacoes-grid');
-    grid.replaceChildren(...res.formasFinais.map((f) => {
-      return el('div', { class: `calc-ramificacao-item ${f.notaFinal >= 3.5 ? 'aprovado' : ''}` },
-        spriteDaEspecie(f.speciesId, ''),
-        el('b', {}, f.nome),
-        el('span', { class: `ram-nota ${f.notaFinal >= 3.5 ? '' : 'reprovada'}` }, f.notaFinal.toFixed(3)),
-        el('span', { class: 'calc-mini-vocacao' }, f.vocacao?.titulo.split(' ')[0] || '')
-      );
-    }));
-  } else {
-    ramWrap.hidden = true;
-  }
-}
-
-function ativarAbaCalculadora(aba) {
-  calculadora.abaAtiva = aba;
-  $('#calc-aba-capturados')?.classList.toggle('ativa', aba === 'capturados');
-  $('#calc-aba-simulador')?.classList.toggle('ativa', aba === 'simulador');
-  $('#calc-painel-capturados').hidden = aba !== 'capturados';
-  $('#calc-painel-simulador').hidden = aba !== 'simulador';
-  if (aba === 'capturados') desenharCalculadora();
-  else desenharSimulador();
-}
-
-function inicializarCalculadoraUI() {
-  $('#calc-aba-capturados')?.addEventListener('click', () => ativarAbaCalculadora('capturados'));
-  $('#calc-aba-simulador')?.addEventListener('click', () => ativarAbaCalculadora('simulador'));
-
-  $('#calc-filtro-apenas-bons')?.addEventListener('change', (e) => {
-    calculadora.filtros.apenasBons = e.target.checked;
-    desenharCalculadora();
-  });
-
-  $('#calc-filtro-local')?.addEventListener('change', (e) => {
-    calculadora.filtros.local = e.target.value;
-    desenharCalculadora();
-  });
-
-  $('#calc-filtro-ordenacao')?.addEventListener('change', (e) => {
-    calculadora.filtros.ordenacao = e.target.value;
-    desenharCalculadora();
-  });
-
-  $('#calc-busca-nome')?.addEventListener('input', (e) => {
-    calculadora.filtros.busca = e.target.value.trim();
-    desenharCalculadora();
-  });
-
-  $('#calc-btn-atualizar')?.addEventListener('click', () => desenharCalculadora());
-
-  // Simulador controles
-  $('#calc-sim-escolher-especie')?.addEventListener('click', () => {
-    abrirEspecies((esp) => {
-      if (esp && esp.id) {
-        calculadora.simulador.speciesId = esp.id;
+      $('#calc-sim-qualidade')?.addEventListener('input', (e) => {
+        calculadora.simulador.qualidade = Number(e.target.value);
         desenharSimulador();
-      }
-    });
-  });
+      });
 
-  $('#calc-sim-qualidade')?.addEventListener('input', (e) => {
-    calculadora.simulador.qualidade = Number(e.target.value);
-    desenharSimulador();
-  });
+      document.querySelectorAll('.calc-presets-btn button[data-qualidade]').forEach((b) => {
+        b.addEventListener('click', (e) => {
+          calculadora.simulador.qualidade = Number(e.target.dataset.qualidade);
+          desenharSimulador();
+        });
+      });
 
-  document.querySelectorAll('.calc-presets-btn button[data-qualidade]').forEach((b) => {
-    b.addEventListener('click', (e) => {
-      calculadora.simulador.qualidade = Number(e.target.dataset.qualidade);
-      desenharSimulador();
-    });
-  });
+      document.querySelectorAll('#calc-sim-potencia-botoes button').forEach((b) => {
+        b.addEventListener('click', (e) => {
+          calculadora.simulador.potencia = Number(e.target.dataset.potencia);
+          desenharSimulador();
+        });
+      });
 
-  document.querySelectorAll('#calc-sim-potencia-botoes button').forEach((b) => {
-    b.addEventListener('click', (e) => {
-      calculadora.simulador.potencia = Number(e.target.dataset.potencia);
-      desenharSimulador();
-    });
-  });
+      $('#calc-sim-shiny')?.addEventListener('change', (e) => {
+        calculadora.simulador.shiny = e.target.checked;
+        desenharSimulador();
+      });
 
-  $('#calc-sim-shiny')?.addEventListener('change', (e) => {
-    calculadora.simulador.shiny = e.target.checked;
-    desenharSimulador();
-  });
+      $('#calc-sim-iv-min')?.addEventListener('click', () => {
+        for (const k of ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed']) calculadora.simulador.ivs[k] = 1;
+        desenharSimulador();
+      });
 
-  $('#calc-sim-iv-min')?.addEventListener('click', () => {
-    for (const k of ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed']) calculadora.simulador.ivs[k] = 1;
-    desenharSimulador();
-  });
+      $('#calc-sim-iv-med')?.addEventListener('click', () => {
+        for (const k of ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed']) calculadora.simulador.ivs[k] = 16;
+        desenharSimulador();
+      });
 
-  $('#calc-sim-iv-med')?.addEventListener('click', () => {
-    for (const k of ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed']) calculadora.simulador.ivs[k] = 16;
-    desenharSimulador();
-  });
-
-  $('#calc-sim-iv-max')?.addEventListener('click', () => {
-    for (const k of ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed']) calculadora.simulador.ivs[k] = 32;
-    desenharSimulador();
-  });
-}
+      $('#calc-sim-iv-max')?.addEventListener('click', () => {
+        for (const k of ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed']) calculadora.simulador.ivs[k] = 32;
+        desenharSimulador();
+      });
+    }
 
 
-// ------------------------------------------------------------------ Início
+    // ------------------------------------------------------------------ Início
 
-(async function iniciar() {
-  config = await window.central.getConfig();
-  montarContas();
-  desenharSom();
-  montarSniper();
-  $('#lv-conta').replaceChildren(...config.contas.map((c, i) => el('option', { value: String(i) }, c.nome)));
-  $('#lv-conta').addEventListener('change', async (e) => { await salvar({ contaLives: Number(e.target.value) }); desenharLives(); });
-  $('#fechar-lives').addEventListener('click', () => {
-    $('#players').replaceChildren(el('p', { class: 'vazio' }, 'Nenhuma live aberta.'));
-    verificarLoginTwitch();
-  });
-  $('#lv-qualidade').addEventListener('change', (e) => salvar({ qualidadeLives: e.target.value }));
-  $('#lv-auto-conta').replaceChildren(...config.contas.map((c, i) => el('option', { value: String(i) }, c.nome)));
-  const salvarAuto = () => salvar({ autoLive: { ativo: $('#lv-auto').checked, conta: Number($('#lv-auto-conta').value) } });
-  $('#lv-auto').addEventListener('change', salvarAuto);
-  $('#lv-auto-conta').addEventListener('change', salvarAuto);
-  $('#lv-manter').addEventListener('change', (e) => salvar({ manterLives: e.target.checked }));
-  desenharOpcoesLives();
-  setInterval(manterLives, INTERVALO_MANTER_LIVES);
-  desenharLives();
-  atualizarResumo();
-  enviarSniper();
-  verificarLoginTwitch();
-  setInterval(verificarLoginTwitch, 30_000);
-  montarConfig();
-  montarEscala();
-  montarCaptura();
-  montarPainelCelular();
-  montarHunts();
-  montarMercado();
-  montarMinigame();
-  await carregarHistoricos();
-  desenharFiltroConta();
-  desenharSorteios();
-  desenharHistoricoCompras();
-  desenharHistoricoGlobal();
-  carregarCatalogo().then(desenharRegras);
-  $('#mutar-lives').addEventListener('click', () => {
-    livesMudas = !livesMudas;
-    document.querySelectorAll('#players webview').forEach((w) => { try { w.setAudioMuted(livesMudas); } catch { /* ainda carregando */ } });
-    $('#mutar-lives').textContent = livesMudas ? '🔇 Lives mudas' : '🔊 Mutar todas';
-    $('#mutar-lives').classList.toggle('ativa', livesMudas);
-  });
-  desenharDashboard();
-  setInterval(desenharDashboard, 1000);
-  mostrarNovidades();
-  for (const b of document.querySelectorAll('.janela-botoes button')) b.addEventListener('click', () => window.central.janela(b.dataset.janela));
-  window.central.onJanela(({ maximizada }) => document.body.classList.toggle('maximizada', maximizada));
-  montarAlcas();
-  // Atualização: aviso no topo (baixando → "Reiniciar e atualizar") e o quadro da aba Config.
-  const mostrarAtualizacao = (a) => {
-    const b = $('#atualizacao');
-    const v = a.versao ? ` ${a.versao}` : '';
-    const noTopo = a.estado === 'baixando' || a.estado === 'pronta';
-    b.hidden = !noTopo;
-    b.classList.toggle('pronta', a.estado === 'pronta');
-    b.textContent = a.estado === 'pronta' ? `Reiniciar e atualizar para a${v}` : `Baixando atualização${v} · ${a.pct || 0}%`;
-    b.disabled = a.estado !== 'pronta';
-    const textos = {
-      procurando: 'Procurando…',
-      atualizado: 'Você está na versão mais recente.',
-      baixando: `Baixando a${v}: ${a.pct || 0}%`,
-      pronta: `A${v} está pronta: clique em "Reiniciar e atualizar" no topo.`,
-      erro: a.erro || 'Não deu para procurar agora.',
-      dev: 'Só o app instalado se atualiza (este está rodando pelo código).'
-    };
-    $('#estado-atualizacao').textContent = textos[a.estado] || '';
-    $('#estado-atualizacao').className = 'nota' + (a.estado === 'erro' ? ' erro' : a.estado === 'atualizado' || a.estado === 'pronta' ? ' ok' : '');
-    $('#checar-atualizacao').disabled = a.estado === 'procurando' || a.estado === 'baixando';
-  };
-  window.central.onAtualizacao(mostrarAtualizacao);
-  $('#atualizacao').addEventListener('click', () => window.central.instalarAtualizacao());
-  $('#checar-atualizacao').addEventListener('click', async () => mostrarAtualizacao(await window.central.checarAtualizacao()));
-  window.central.infoAtualizacao().then((a) => { versaoApp = a.versao || ''; $('#versao-app').textContent = a.versao; if (a.estado !== 'parado') mostrarAtualizacao(a); });
-  // Contador discreto: quantas vezes o instalador foi baixado nas Releases do GitHub (sem rastrear ninguém).
-  window.central.totalDownloads().then((d) => {
-    if (!d || !(d.total > 0)) return;
-    $('#downloads-app').textContent = `${fmt(d.total)} downloads no GitHub`;
-    $('#downloads-app').hidden = false;
-  }).catch(() => { });
-  $('.topo').addEventListener('dblclick', (e) => { if (e.target.closest('button, select, input')) return; window.central.janela('maximizar'); });
-})();
+    (async function iniciar() {
+      config = await window.central.getConfig();
+      window.__pcConfig = config;
+      if (window.Sons) window.Sons.aplicarVolume(config.som?.volume ?? 0.7);
+      montarContas();
+      desenharSom();
+      montarSniper();
+      $('#lv-conta').replaceChildren(...config.contas.map((c, i) => el('option', { value: String(i) }, c.nome)));
+      $('#lv-conta').addEventListener('change', async (e) => { await salvar({ contaLives: Number(e.target.value) }); desenharLives(); });
+      $('#fechar-lives').addEventListener('click', () => {
+        $('#players').replaceChildren(el('p', { class: 'vazio' }, 'Nenhuma live aberta.'));
+        verificarLoginTwitch();
+      });
+      $('#lv-qualidade').addEventListener('change', (e) => salvar({ qualidadeLives: e.target.value }));
+      $('#lv-auto-conta').replaceChildren(...config.contas.map((c, i) => el('option', { value: String(i) }, c.nome)));
+      const salvarAuto = () => salvar({ autoLive: { ativo: $('#lv-auto').checked, conta: Number($('#lv-auto-conta').value) } });
+      $('#lv-auto').addEventListener('change', salvarAuto);
+      $('#lv-auto-conta').addEventListener('change', salvarAuto);
+      $('#lv-manter').addEventListener('change', (e) => salvar({ manterLives: e.target.checked }));
+      desenharOpcoesLives();
+      setInterval(manterLives, INTERVALO_MANTER_LIVES);
+      desenharLives();
+      atualizarResumo();
+      enviarSniper();
+      verificarLoginTwitch();
+      setInterval(verificarLoginTwitch, 30_000);
+      montarConfig();
+      montarEscala();
+      montarConfigSom();
+      montarCaptura();
+      montarPainelCelular();
+      montarHunts();
+      montarMercado();
+      montarMinigame();
+      await carregarHistoricos();
+      desenharFiltroConta();
+      desenharSorteios();
+      desenharHistoricoCompras();
+      desenharHistoricoGlobal();
+      carregarCatalogo().then(desenharRegras);
+      $('#mutar-lives').addEventListener('click', () => {
+        livesMudas = !livesMudas;
+        document.querySelectorAll('#players webview').forEach((w) => { try { w.setAudioMuted(livesMudas); } catch { /* ainda carregando */ } });
+        $('#mutar-lives').textContent = livesMudas ? '🔇 Lives mudas' : '🔊 Mutar todas';
+        $('#mutar-lives').classList.toggle('ativa', livesMudas);
+      });
+      desenharDashboard();
+      setInterval(desenharDashboard, 1000);
+      mostrarNovidades();
+      for (const b of document.querySelectorAll('.janela-botoes button')) b.addEventListener('click', () => window.central.janela(b.dataset.janela));
+      window.central.onJanela(({ maximizada }) => document.body.classList.toggle('maximizada', maximizada));
+      montarAlcas();
+      // Atualização: aviso no topo (baixando → "Reiniciar e atualizar") e o quadro da aba Config.
+      const mostrarAtualizacao = (a) => {
+        const b = $('#atualizacao');
+        const v = a.versao ? ` ${a.versao}` : '';
+        const noTopo = a.estado === 'baixando' || a.estado === 'pronta';
+        b.hidden = !noTopo;
+        b.classList.toggle('pronta', a.estado === 'pronta');
+        b.textContent = a.estado === 'pronta' ? `Reiniciar e atualizar para a${v}` : `Baixando atualização${v} · ${a.pct || 0}%`;
+        b.disabled = a.estado !== 'pronta';
+        const textos = {
+          procurando: 'Procurando…',
+          atualizado: 'Você está na versão mais recente.',
+          baixando: `Baixando a${v}: ${a.pct || 0}%`,
+          pronta: `A${v} está pronta: clique em "Reiniciar e atualizar" no topo.`,
+          erro: a.erro || 'Não deu para procurar agora.',
+          dev: 'Só o app instalado se atualiza (este está rodando pelo código).'
+        };
+        $('#estado-atualizacao').textContent = textos[a.estado] || '';
+        $('#estado-atualizacao').className = 'nota' + (a.estado === 'erro' ? ' erro' : a.estado === 'atualizado' || a.estado === 'pronta' ? ' ok' : '');
+        $('#checar-atualizacao').disabled = a.estado === 'procurando' || a.estado === 'baixando';
+      };
+      window.central.onAtualizacao(mostrarAtualizacao);
+      $('#atualizacao').addEventListener('click', () => window.central.instalarAtualizacao());
+      $('#checar-atualizacao').addEventListener('click', async () => mostrarAtualizacao(await window.central.checarAtualizacao()));
+      window.central.infoAtualizacao().then((a) => { versaoApp = a.versao || ''; $('#versao-app').textContent = a.versao; if (a.estado !== 'parado') mostrarAtualizacao(a); });
+      // Contador discreto: quantas vezes o instalador foi baixado nas Releases do GitHub (sem rastrear ninguém).
+      window.central.totalDownloads().then((d) => {
+        if (!d || !(d.total > 0)) return;
+        $('#downloads-app').textContent = `${fmt(d.total)} downloads no GitHub`;
+        $('#downloads-app').hidden = false;
+      }).catch(() => { });
+      $('.topo').addEventListener('dblclick', (e) => { if (e.target.closest('button, select, input')) return; window.central.janela('maximizar'); });
+    })();

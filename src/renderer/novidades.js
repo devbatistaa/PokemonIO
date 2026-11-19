@@ -2,6 +2,22 @@
 // viu (uma vez por versão). Para a próxima atualização: acrescente a versão no topo da lista.
 window.NOVIDADES = [
   {
+    versao: '0.4.3',
+    itens: [
+      ['💥 Rotas com Fraqueza Dupla (4×)', 'O recomendador de hunts agora analisa Fraquezas Duplas (4× de dano, 5.5× amplificado no jogo) e prioriza rotas de 1-hit kill com 0 dano recebido.'],
+      ['⚡ Escolha Inteligente de Investida', 'A investida de auto-ataque agora escolhe automaticamente o melhor tipo entre os tipos do seu pokémon (ex: Terra contra Elétrico em vez de Fogo).'],
+      ['📊 Coluna e Filtro 4× na Central', 'Nova coluna de Vantagem na tabela, selos de 4× nos cards de Top XP/Ouro e filtro "💥 Só 4× (Fraqueza Dupla)" com ordenação dedicada.']
+    ]
+  },
+  {
+    versao: '0.4.2',
+    itens: [
+      ['🔊 Sinais Sonoros Inteligentes', 'Sinais sonoros distintos e cristalinos para Shiny, Drops Raros, Sniper, Captura/Top Catch e Alertas.'],
+      ['🔇 Silenciamento do Jogo', 'Opção de mutar os sons genéricos e repetitivos dos jogos para ouvir apenas os avisos da Central.'],
+      ['⚙️ Painel de Sons', 'Controle de volume geral, testes instantâneos e chaves liga/desliga individuais para cada evento na Configuração.']
+    ]
+  },
+  {
     versao: '0.4.1',
     itens: [
       ['🏆 Farm Top Catch', 'Automação semanal de captura rota por rota de espécies únicas.'],

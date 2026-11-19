@@ -25,10 +25,10 @@
     poderMinimo: 15,
     multHpSelvagem: 5,
     multDanoSelvagem: 1.8,
-    ttkMinimo: 2.5,
-    msOnda: 2600,
+    ttkMinimo: 0.4,
+    msOnda: 1800,
     tempoCaminhadaPadrao: 3.33,
-    custoPocaoPorHp: 0.30 // Custo real de poção por ponto de vida no PokeIdle
+    custoPocaoPorHp: 0.40 // Custo real de poção por ponto de vida no PokeIdle
   };
 
   const AMPLIFICADA = new Map([
@@ -191,14 +191,29 @@
         return { nome: g.name, d, cdS };
       });
 
-    // Investida padrão
-    const tipoInv = pkTipos[0] || 'NORMAL';
-    const efInv = efetividadeTipos(tipoInv, tiposAlvo[0], tiposAlvo[1] || null, tabelaTipos, diagonal);
+    // Investida padrão: escolhe o tipo mais vantajoso entre os tipos nativos do jogador
+    let tipoInv = pkTipos[0] || 'NORMAL';
+    let efInv = efetividadeTipos(tipoInv, tiposAlvo[0], tiposAlvo[1] || null, tabelaTipos, diagonal);
+    for (let k = 1; k < pkTipos.length; k++) {
+      const efCand = efetividadeTipos(pkTipos[k], tiposAlvo[0], tiposAlvo[1] || null, tabelaTipos, diagonal);
+      if (efCand > efInv) {
+        efInv = efCand;
+        tipoInv = pkTipos[k];
+      }
+    }
     const investida = {
       nome: 'Investida',
       d: calcularDano(pkNivel, REGRAS.investidaPower, pkStats.atk, stSelv.def, true, amplificarHunt(efInv), multEu),
       cdS: cdInvS
     };
+
+    // Avalia a maior efetividade ofensiva do jogador contra este monstro (tipos nativos + golpes)
+    const tiposOfensivos = Array.from(new Set([...pkTipos, ...(golpesPk || []).map((g) => g.type)].filter(Boolean)));
+    let melhorEfMob = efInv;
+    for (const tAtq of tiposOfensivos) {
+      const ef = efetividadeTipos(tAtq, tiposAlvo[0], tiposAlvo[1] || null, tabelaTipos, diagonal);
+      if (ef > melhorEfMob) melhorEfMob = ef;
+    }
 
     // TTK: Simulação turno a turno
     const hpAlvo = stSelv.hpCombate;
@@ -243,14 +258,19 @@
       return calcularDano(nivelHunt, Math.max(REGRAS.poderMinimo, Number(a.power) || 40), atqStat, defStat, stab, amplificarHunt(ef), multMob) * REGRAS.multDanoSelvagem;
     });
 
-    const efInvSelv = efetividadeTipos(tiposAlvo[0] || 'NORMAL', pkTipos[0], pkTipos[1] || null, tabelaTipos, diagonal);
-    const danoInvSelv = calcularDano(nivelHunt, REGRAS.investidaPower, stSelv.atk, pkStats.def, true, amplificarHunt(efInvSelv), multMob) * REGRAS.multDanoSelvagem;
+    const maxEfSelv = tiposAlvo.length ? Math.max(...tiposAlvo.map((t) => efetividadeTipos(t, pkTipos[0], pkTipos[1] || null, tabelaTipos, diagonal))) : 1;
+    const danoInvSelv = calcularDano(nivelHunt, REGRAS.investidaPower, stSelv.atk, pkStats.def, true, amplificarHunt(maxEfSelv), multMob) * REGRAS.multDanoSelvagem;
 
     const listaDanos = danosInimigos.length ? [...danosInimigos, danoInvSelv] : [danoInvSelv];
     const hitMax = Math.max(...listaDanos);
     const danoMedioGolpe = listaDanos.reduce((acc, x) => acc + x, 0) / listaDanos.length;
     const dps = danoMedioGolpe / REGRAS.gapSelvagemS;
-    const danoPorAbate = Number.isFinite(ttk) ? dps * ttk : Infinity;
+
+    // Se o jogador abate o monstro em 1 único golpe (ttk <= 0.8s), o monstro não tem tempo de revidar (0 dano sofrido).
+    // Se o monstro sobrevive ao primeiro golpe, ele desfere ataques a cada 1.4s.
+    const danoPorAbate = Number.isFinite(ttk)
+      ? (ttk <= 0.8 ? 0 : danoMedioGolpe * Math.max(1, Math.ceil(ttk / REGRAS.gapSelvagemS)))
+      : Infinity;
 
     return {
       ttk,
@@ -258,6 +278,8 @@
       dps,
       danoPorAbate,
       hpSelvagem: hpAlvo,
+      melhorEf: melhorEfMob,
+      tipoInv,
       ehDoTipoDoDia: tipoDoDia && tiposAlvo.some((t) => String(t).toUpperCase() === String(tipoDoDia).toUpperCase())
     };
   }
@@ -292,7 +314,7 @@
       tipoDoDia && pkTipos.some((t) => String(t).toUpperCase() === String(tipoDoDia).toUpperCase())
     );
 
-    // 3. Vantagem elemental média
+    // 3. Vantagem elemental média e detecção de fraquezas 4x
     let vantagem = 1;
     if (typeof hunt.vantagem === 'number') {
       vantagem = hunt.vantagem;
@@ -311,18 +333,28 @@
     let somaDanoPorAbate = 0;
     let maxHitInimigo = 0;
     let temMonstroInviavel = false;
+    let somaEfMax = 0;
+    let maxEfMob = 1;
+    let peso4x = 0;
+    let pesoSuperEfetivo = 0;
 
     if (especies.length > 0) {
       for (const esp of especies) {
         const peso = (Number(esp.pontos) || 1) / totalPontos;
         const sim = simularLutaMonstro(pkStats, nivelPk, pkTipos, golpesPk, esp, nivelHunt, tabelaTipos, diagonal, tipoDoDia);
 
+        const mobEf = sim.melhorEf || 1;
+        somaEfMax += mobEf * peso;
+        if (mobEf > maxEfMob) maxEfMob = mobEf;
+        if (mobEf >= 4) peso4x += peso;
+        if (mobEf >= 2) pesoSuperEfetivo += peso;
+
         if (!Number.isFinite(sim.ttk) || sim.ttk > 120) {
           temMonstroInviavel = true;
           somaTtk += 120 * peso;
           somaDanoPorAbate += (pkStats.hpCombate * 2) * peso;
         } else {
-          // TTK efetivo respeita o mínimo de combate/animação real do jogo (~2.5s)
+          // TTK efetivo respeita o mínimo de combate/animação real do jogo (~0.4s para 1-hit kill)
           const ttkEfetivo = Math.max(REGRAS.ttkMinimo, sim.ttk);
           somaTtk += ttkEfetivo * peso;
           somaDanoPorAbate += Math.max(0, sim.danoPorAbate) * peso;
@@ -339,8 +371,27 @@
       maxHitInimigo = 0;
     }
 
+    const tem4x = peso4x > 0;
+    const pct4x = Math.round(peso4x * 100) / 100;
+    const pctSuperEfetivo = Math.round(pesoSuperEfetivo * 100) / 100;
+    const efetividadeMax = maxEfMob;
+    const efetividadeMedia = Math.round(somaEfMax * 100) / 100;
+
+    let vantagemRotulo = 'Neutro (1×)';
+    if (pct4x >= 0.75) {
+      vantagemRotulo = '💥 4× Fraqueza Dupla (Dominante)';
+    } else if (pct4x > 0) {
+      vantagemRotulo = `💥 4× Fraqueza Dupla (${Math.round(pct4x * 100)}% dos spawns)`;
+    } else if (pctSuperEfetivo >= 0.75) {
+      vantagemRotulo = '⚡ 2× Super Efetivo';
+    } else if (pctSuperEfetivo > 0) {
+      vantagemRotulo = `⚡ 2× Parcial (${Math.round(pctSuperEfetivo * 100)}% dos spawns)`;
+    } else if (efetividadeMedia < 0.9) {
+      vantagemRotulo = `▼ Pouco Efetivo (${efetividadeMedia}×)`;
+    }
+
     const ttk = Math.round(somaTtk * 10) / 10;
-    const tempoPorAbate = somaTtk + (REGRAS.msOnda / 1000); // TTK + 2.6s de transição de onda
+    const tempoPorAbate = somaTtk + (REGRAS.msOnda / 1000); // TTK + transição de onda
     const kph = tempoPorAbate > 0 ? Math.round(3600 / tempoPorAbate) : 0;
 
     // 5. XP/hora com multiplicadores reais da conta (VIP, Guild, Loja)
@@ -361,6 +412,33 @@
     const hpCombate = Math.max(1, pkStats.hpCombate);
     const hitPctMax = Math.round((maxHitInimigo / hpCombate) * 100) / 100;
     const umHit = hitPctMax >= 0.85 || temMonstroInviavel || (temPerigoSazonal && hitPctMax >= 0.45);
+
+    // 8. Score de Eficiência de Farm XP (prioriza 4×, 1-hit kills ultra rápidos e zero poções)
+    let multScoreXp = 1;
+    if (tem4x) {
+      multScoreXp += pct4x >= 0.75 ? 0.45 : (0.25 * pct4x);
+    } else if (pctSuperEfetivo >= 0.75) {
+      multScoreXp += 0.15;
+    }
+    if (ttk <= 0.6) {
+      multScoreXp += 0.20;
+    }
+
+    // PENALIDADE SEVERA DE POÇÕES E DANO RECEBIDO:
+    // Uma rota de farm que drena vida e queima poções não é sustentável.
+    const danoRelativoHp = somaDanoPorAbate / hpCombate;
+    const pctGastoPocao = custoPocoesH / Math.max(1, ouroBrutoH);
+    if (somaDanoPorAbate > 0) {
+      if (danoRelativoHp > 0.04 || pctGastoPocao > 0.05) {
+        // Reduz drasticamente a pontuação de rotas onde você toma dano e queima poções
+        const fatorDano = Math.max(0.08, 1 - (danoRelativoHp * 6));
+        const fatorPocao = Math.max(0.08, 1 - (pctGastoPocao * 5));
+        multScoreXp *= (fatorDano * fatorPocao);
+      } else {
+        multScoreXp *= Math.max(0.65, 1 - pctGastoPocao * 2);
+      }
+    }
+    const scoreXp = Math.round(xpPokemonH * multScoreXp);
 
     return {
       slug: hunt.slug,
@@ -384,6 +462,16 @@
       perigoSazonal: temPerigoSazonal,
       beneficioSazonal,
       vantagem,
+      tem4x,
+      pct4x,
+      pctSuperEfetivo,
+      efetividadeMax,
+      efetividadeMedia,
+      vantagemRotulo,
+      scoreXp,
+      hpJogador: hpCombate,
+      danoRelativoHp: Math.round(danoRelativoHp * 100) / 100,
+      pctGastoPocao: Math.round(pctGastoPocao * 100) / 100,
       especies: hunt.especies
     };
   }
@@ -401,18 +489,30 @@
     const liberadas = huntsSimuladas.filter((h) => h.liberada && !h.inviavel);
     const base = liberadas.length ? liberadas : huntsSimuladas.filter((h) => !h.inviavel);
 
-    // Top XP: Sem perigo sazonal, sem 1-hit kill, sem prejuízo pesado em poções, maior rendimento de XP Pokémon/h
-    const candidatasXp = base.filter((h) => !h.perigoSazonal && !h.umHit && h.ouroLiquidoH >= 0);
-    const segurasXp = candidatasXp.length >= 3 ? candidatasXp : base.filter((h) => !h.perigoSazonal && !h.umHit && h.ouroLiquidoH > -30000);
+    // Top XP: Sem perigo sazonal, sem 1-hit kill, E COM GASTO MÍNIMO DE POÇÕES (farm limpo e sustentável)
+    // 1º Nível: Rotas verdadeiramente limpas (dano <= 5 HP ou <= 4% da vida, gasto de poção <= 6% do ouro)
+    const limpasXp = base.filter((h) =>
+      !h.perigoSazonal &&
+      !h.umHit &&
+      h.custoPocoesH <= Math.max(2500, h.ouroBrutoH * 0.06) &&
+      (h.danoPorAbate <= ((h.hpJogador || 1000) * 0.04) || h.danoPorAbate <= 5) &&
+      h.ouroLiquidoH > 0 &&
+      h.hitPctMax < 0.35
+    );
+    const candidatasXp = limpasXp.length >= 3
+      ? limpasXp
+      : base.filter((h) => !h.perigoSazonal && !h.umHit && h.ouroLiquidoH > 0 && h.hitPctMax < 0.55);
+    const segurasXp = candidatasXp.length >= 3 ? candidatasXp : base.filter((h) => !h.perigoSazonal && !h.umHit && h.ouroLiquidoH >= 0);
     const topXp = (segurasXp.length ? segurasXp : base.filter((h) => !h.perigoSazonal))
-      .sort((a, b) => b.xpPokemonH - a.xpPokemonH || b.ouroLiquidoH - a.ouroLiquidoH)
+      .sort((a, b) => (b.scoreXp ?? b.xpPokemonH) - (a.scoreXp ?? a.xpPokemonH) || b.xpPokemonH - a.xpPokemonH || b.ouroLiquidoH - a.ouroLiquidoH)
       .slice(0, 3);
 
-    // Top Ouro: Foco absoluto em LUCRO LÍQUIDO REAL (> 0), sem queimar poções, sem monstros do Tipo do Dia
+    // Top Ouro: Foco absoluto em LUCRO LÍQUIDO REAL (> 0), sem queimar poções, sem monstros do Tipo do Dia.
+    // Hunts com 4x ou 1-hit kill tomam 0 dano e não gastam poções, potencializando lucro líquido.
     const rentaveisOuro = base.filter((h) => !h.perigoSazonal && !h.umHit && h.ouroLiquidoH > 0 && h.hitPctMax <= 0.65);
     const candidatasOuro = rentaveisOuro.length >= 3 ? rentaveisOuro : base.filter((h) => !h.perigoSazonal && h.ouroLiquidoH > 0);
     const topOuro = (candidatasOuro.length ? candidatasOuro : base.filter((h) => h.ouroLiquidoH > 0))
-      .sort((a, b) => b.ouroLiquidoH - a.ouroLiquidoH || b.xpPokemonH - a.xpPokemonH)
+      .sort((a, b) => (b.tem4x ? b.ouroLiquidoH * 1.1 : b.ouroLiquidoH) - (a.tem4x ? a.ouroLiquidoH * 1.1 : a.ouroLiquidoH) || b.ouroLiquidoH - a.ouroLiquidoH || b.xpPokemonH - a.xpPokemonH)
       .slice(0, 3);
 
     return { topXp, topOuro };
@@ -482,6 +582,9 @@
             xpPokemonH: melhor.xpPokemonH,
             ouroLiquidoH: melhor.ouroLiquidoH,
             hitPctMax: melhor.hitPctMax,
+            tem4x: melhor.tem4x,
+            pct4x: melhor.pct4x,
+            vantagemRotulo: melhor.vantagemRotulo,
             atual: melhor.slug === (ctx.huntAtualSlug || '')
           });
         }

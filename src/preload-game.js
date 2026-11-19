@@ -603,10 +603,13 @@ function motor() {
       }
       const nivel = Number(h.nivel ?? h.level) || 0;
       // Drops de cada espécie (do mais comum ao mais raro) e, na Outland, os raros pelo degrau da conta.
+      const totalPontosSpawn = h.especies.reduce((acc, e) => acc + (Number(e.pontos) || 1), 0) || 1;
       const drops = h.especies.map((e) => {
         const esp = catalogo.get(e.pokeId);
         const itens = esp ? an.listaDropsEspecie(esp).slice(0, 8).map((d) => ({ n: d.name, pct: d.pct })) : [];
-        return { pokeId: e.pokeId, nome: (esp && esp.name) || e.nome || '', itens };
+        const pontos = Number(e.pontos) || 1;
+        const pctSpawn = Math.round((pontos / totalPontosSpawn) * 100);
+        return { pokeId: e.pokeId, nome: (esp && esp.name) || e.nome || '', itens, pontos, pctSpawn };
       }).filter((d) => d.itens.length);
       const raros = [];
       if (h.area === 'outland') {
@@ -728,20 +731,28 @@ function motor() {
   // "Mega Shiny Stone Fragment" era contado como fragmento de Shiny Stone.
   const DROP_POR_ID = { 70011: 'chave', 70012: 'shinyStone', 70013: 'bike', 70017: 'ovoShiny' };
   function classificarDrop(d, qtd) {
+    let catRara = null;
     const porId = DROP_POR_ID[Number(d && (d.itemId ?? d.id))];
-    if (porId) { T.drops[porId] += qtd; return; }
-    const n = String(nomeDoItem(d) || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-    if (n.includes('boss token')) T.drops.boss += qtd;
-    else if (n.includes('mystic ticket')) T.drops.mystic += qtd;
-    else if (n.includes('ovo shiny') || n.includes('shiny egg')) T.drops.ovoShiny += qtd;
-    else if (n.includes('mega')) { /* fragmentos de Mega Stone não entram nos raros do Dashboard */ }
-    else if (n.includes('shiny stone')) T.drops.shinyStone += qtd;
-    else if (n.includes('chave') || n.includes('key fragment')) T.drops.chave += qtd;
-    else if (/bicicleta|bicycle|bike/.test(n) && /fragment/.test(n)) T.drops.bike += qtd;
-    else if (/fragment|token|ticket/.test(n)) {
-      // Raro que o app ainda não conhece: fica no diagnóstico (telemetria-debug.json) para ajustar.
-      diag.dropsSemClasse = diag.dropsSemClasse || {};
-      if (!(n in diag.dropsSemClasse) && Object.keys(diag.dropsSemClasse).length < 40) { diag.dropsSemClasse[n] = Number(d && (d.itemId ?? d.id)) || null; postar('diagnostico', diag); }
+    if (porId) {
+      T.drops[porId] += qtd;
+      catRara = porId;
+    } else {
+      const n = String(nomeDoItem(d) || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      if (n.includes('boss token')) { T.drops.boss += qtd; catRara = 'boss'; }
+      else if (n.includes('mystic ticket')) { T.drops.mystic += qtd; catRara = 'mystic'; }
+      else if (n.includes('ovo shiny') || n.includes('shiny egg')) { T.drops.ovoShiny += qtd; catRara = 'ovoShiny'; }
+      else if (n.includes('mega')) { /* fragmentos de Mega Stone não entram nos raros do Dashboard */ }
+      else if (n.includes('shiny stone')) { T.drops.shinyStone += qtd; catRara = 'shinyStone'; }
+      else if (n.includes('chave') || n.includes('key fragment')) { T.drops.chave += qtd; catRara = 'chave'; }
+      else if (/bicicleta|bicycle|bike/.test(n) && /fragment/.test(n)) { T.drops.bike += qtd; catRara = 'bike'; }
+      else if (/fragment|token|ticket/.test(n)) {
+        // Raro que o app ainda não conhece: fica no diagnóstico (telemetria-debug.json) para ajustar.
+        diag.dropsSemClasse = diag.dropsSemClasse || {};
+        if (!(n in diag.dropsSemClasse) && Object.keys(diag.dropsSemClasse).length < 40) { diag.dropsSemClasse[n] = Number(d && (d.itemId ?? d.id)) || null; postar('diagnostico', diag); }
+      }
+    }
+    if (catRara) {
+      postar('dropRaro', { categoria: catRara, nome: nomeDoItem(d), qtd });
     }
   }
 
@@ -823,7 +834,10 @@ function motor() {
     if (k === 'aviso' && e.msg === 'market.sorteioPerdeu' && S.ultimoDisparo) fecharSorteio(S.ultimoDisparo.id, 'perdeu', 'Sorteio perdido (aviso do jogo)');
 
     // O shiny só se revela no arremesso da bola: é aí que ele conta como "visto".
-    if (k === 'bola' && ehShiny(e) && primeiraVez('visto:' + alvo)) T.shiniesVistos++;
+    if (k === 'bola' && ehShiny(e) && primeiraVez('visto:' + alvo)) {
+      T.shiniesVistos++;
+      postar('shinyVisto', { alvo, shiny: true, nome: (e.pokemon && (e.pokemon.nome || e.pokemon.name)) || '', huntSlug: perfil.huntSlug });
+    }
     const capturou = k === 'capturado' || k === 'captura' || k === 'catch' || (k === 'bola' && (e.sucesso === true || e.sucesso === 1 || e.success));
     if (capturou && primeiraVez('cap:' + alvo)) {
       T.capturas++;
@@ -1419,7 +1433,14 @@ function motor() {
     while (CAP.fila.length && CAP.fila[0].ate < agora) { CAP.fila.shift(); CAP.perdidos++; }
     if (agora - CAP.ultimo < INTERVALO_LANCE_MS) return;
     if (!CAP.fila.length) return;
-    if (!((bolasInventario[CAP.ballId] || 0) > 0)) { CAP.pausa = 'sem_bola'; CAP.fila = []; return; }
+    if (!((bolasInventario[CAP.ballId] || 0) > 0)) {
+      if (CAP.pausa !== 'sem_bola') {
+        postar('alerta', { motivo: 'sem_bola', ballId: CAP.ballId });
+      }
+      CAP.pausa = 'sem_bola';
+      CAP.fila = [];
+      return;
+    }
     const { slot } = CAP.fila.shift();
     if (!enviar({ t: 'ball.throw', ballId: CAP.ballId, slot })) { CAP.pausa = 'desconectada'; CAP.fila = []; return; }
     CAP.pausa = null;

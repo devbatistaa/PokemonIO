@@ -2067,6 +2067,14 @@ img.sem-sprite-img {
   background: var(--painel-2);
 }
 
+.vant.quatro-x {
+  color: #fff;
+  background: linear-gradient(135deg, #8a2be2, #e056fd);
+  border: 1px solid #da70d6;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+  font-weight: 800;
+}
+
 .vant.forte {
   color: var(--bg);
   background: var(--ok);
@@ -2506,6 +2514,27 @@ img.sem-sprite-img {
   display: flex;
   align-items: center;
   gap: 5px;
+}
+
+.badge-4x {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #3b114d;
+  color: #f778ba;
+  border: 1px solid #d2a8ff;
+  text-shadow: 0 0 6px rgba(247, 120, 186, 0.4);
+}
+
+.badge-super-efetivo {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #132717;
+  color: #7ee787;
+  border: 1px solid #238636;
 }
 
 .badge-ttk {
@@ -3035,6 +3064,142 @@ body.maximizada .alcas {
 
 .selo[hidden] {
   display: none;
+}
+
+/* Config: Sinais Sonoros e Alertas */
+.config-som {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+}
+
+.som-cabeca {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.som-cabeca > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.config-som h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+
+.som-controles-linha {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 24px;
+  margin-top: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--borda);
+}
+
+.som-volume-bloco {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.som-volume-bloco label {
+  font-size: 13px;
+  color: var(--texto);
+  min-width: 140px;
+}
+
+.som-volume-bloco input[type="range"] {
+  cursor: pointer;
+  accent-color: var(--destaque);
+}
+
+.som-silenciar-bloco {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--texto);
+}
+
+.som-silenciar-bloco input[type="checkbox"] {
+  cursor: pointer;
+  accent-color: var(--destaque);
+}
+
+.som-lista-eventos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.som-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--painel-1);
+  border: 1px solid var(--borda);
+  border-radius: 10px;
+  padding: 10px 14px;
+  transition: border-color 150ms var(--ease-out);
+}
+
+.som-card:hover {
+  border-color: var(--borda-forte);
+}
+
+.som-card-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.som-card-titulo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--texto);
+}
+
+.som-card-desc {
+  font-size: 11px;
+  color: var(--suave);
+  margin-top: 3px;
+  line-height: 1.35;
+}
+
+.som-card-acoes {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.som-btn-testar {
+  padding: 4px 10px;
+  font-size: 11px;
+  border-radius: 6px;
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+  color: var(--texto);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: background 120ms, border-color 120ms;
+}
+
+.som-btn-testar:hover {
+  background: var(--painel-3);
+  border-color: var(--destaque);
 }
 
 /* Aba Captura: um cartão por conta, no mesmo 2×2 do Dashboard */

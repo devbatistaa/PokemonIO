@@ -94,6 +94,22 @@ const DEFAULT_CONFIG = {
     contas: [true, true, true, true],
     delayAleatorio: true,
     dividirDuasOpcoes: true
+  },
+  // Sinais sonoros inteligentes e customizados da Central
+  som: {
+    ativo: true,
+    volume: 0.7,
+    silenciarJogo: true,
+    eventos: {
+      shinyVisto: true,
+      shinyCapturado: true,
+      dropRaro: true,
+      sniper: true,
+      topCatch: true,
+      captura: true,
+      alertaSemBolas: true,
+      minigame: true
+    }
   }
 };
 
@@ -161,9 +177,14 @@ function loadConfig() {
     if (!Array.isArray(topCatch.contas) || topCatch.contas.length !== 4) {
       topCatch.contas = structuredClone(DEFAULT_CONFIG.topCatch.contas);
     }
+    const som = {
+      ...DEFAULT_CONFIG.som,
+      ...(raw.som || {}),
+      eventos: { ...DEFAULT_CONFIG.som.eventos, ...(raw.som?.eventos || {}) }
+    };
     const { sniperConta, ...resto } = raw;
     return {
-      ...DEFAULT_CONFIG, ...resto, sniper, topCatch,
+      ...DEFAULT_CONFIG, ...resto, sniper, topCatch, som,
       escalaInterface: escalaValida(resto.escalaInterface),
       janela: janelaValida(resto.janela),
       painelCelular: { ativo: raw.painelCelular?.ativo === true },
