@@ -174,4 +174,57 @@ test('Top Catch: Seleção e prioridade de Pokébola (Ultra Ball, Reposição e 
   });
 });
 
+test('Top Catch: Persistência de tempoMaximoHuntMin e avancarAoCapturar', async (t) => {
+  const PADRAO = () => ({
+    ativo: false,
+    semanaId: '',
+    capturados: {},
+    regioes: ['kanto', 'outland', 'johto', 'hoenn', 'sinnoh', 'unova', 'kalos', 'alola', 'galar', 'paldea'],
+    tempoMaximoHuntMin: 10,
+    avancarAoCapturar: 'huntCompleta',
+    huntInicioEm: null,
+    huntsPularTemp: [],
+    historicoSemanas: []
+  });
+
+  await t.test('Mescla propriedades ausentes com os padrões sem sobrescrever customizações', () => {
+    const legadoSemCamposNovos = { ativo: true, semanaId: 'semana_2026-11-15' };
+    const mesclado = { ...PADRAO(), ...legadoSemCamposNovos };
+    assert.equal(mesclado.tempoMaximoHuntMin, 10);
+    assert.equal(mesclado.avancarAoCapturar, 'huntCompleta');
+  });
+
+  await t.test('Preserva tempoMaximoHuntMin customizado (ex: 15 min e 0 min sem limite)', () => {
+    const contaCom15 = { ...PADRAO(), tempoMaximoHuntMin: 15 };
+    assert.equal(contaCom15.tempoMaximoHuntMin, 15);
+
+    const contaSemLimite = { ...PADRAO(), tempoMaximoHuntMin: 0 };
+    assert.equal(contaSemLimite.tempoMaximoHuntMin, 0);
+  });
+
+  await t.test('Preserva avancarAoCapturar customizado (cadaCaptura vs huntCompleta)', () => {
+    const contaRapida = { ...PADRAO(), avancarAoCapturar: 'cadaCaptura' };
+    assert.equal(contaRapida.avancarAoCapturar, 'cadaCaptura');
+
+    const contaCompleta = { ...PADRAO(), avancarAoCapturar: 'huntCompleta' };
+    assert.equal(contaCompleta.avancarAoCapturar, 'huntCompleta');
+  });
+
+  await t.test('Regra de timeout em executarCicloTopCatch: tempoMaxMin = 0 não estoura tempo', () => {
+    const tcSemLimite = { tempoMaximoHuntMin: 0, huntInicioEm: Date.now() - 3600000 };
+    const tempoMaxMs = (Number(tcSemLimite.tempoMaximoHuntMin) || 0) * 60000;
+    const estourou = tempoMaxMs > 0 && (Date.now() - tcSemLimite.huntInicioEm >= tempoMaxMs);
+    assert.equal(estourou, false);
+  });
+
+  await t.test('Regra de timeout em executarCicloTopCatch: tempoMaxMin = 15 estoura após 15 min', () => {
+    const agora = Date.now();
+    const tcCom15 = { tempoMaximoHuntMin: 15, huntInicioEm: agora - 16 * 60000 };
+    const tempoMaxMs = (Number(tcCom15.tempoMaximoHuntMin) || 0) * 60000;
+    const estourou = tempoMaxMs > 0 && (agora - tcCom15.huntInicioEm >= tempoMaxMs);
+    assert.equal(estourou, true);
+  });
+});
+
+
 

@@ -12,6 +12,12 @@ process.on('uncaughtException', (err) => {
 if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.join(app.getPath('appData'), 'pokeidle-central'));
 // Linux: deixa o Chromium escolher entre Wayland e X11 sozinho.
 if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+// Otimizações de desempenho do Chromium para reduzir consumo de CPU/GPU e evitar congelamentos em segundo plano
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+app.commandLine.appendSwitch('enable-gpu-rasterization');
+app.commandLine.appendSwitch('enable-zero-copy');
+app.commandLine.appendSwitch('disable-breakpad');
+app.commandLine.appendSwitch('disable-component-update');
 // Janela opaca (sem transparência) para quem não tem compositor: POKEIDLE_OPACO=1.
 const OPACO = process.env.POKEIDLE_OPACO === '1';
 const atualizador = require('./atualizador');
@@ -176,6 +182,11 @@ function loadConfig() {
     const topCatch = { ...DEFAULT_CONFIG.topCatch, ...(raw.topCatch || {}) };
     if (!Array.isArray(topCatch.contas) || topCatch.contas.length !== 4) {
       topCatch.contas = structuredClone(DEFAULT_CONFIG.topCatch.contas);
+    } else {
+      topCatch.contas = topCatch.contas.map((c, idx) => ({
+        ...DEFAULT_CONFIG.topCatch.contas[idx],
+        ...(c || {})
+      }));
     }
     const som = {
       ...DEFAULT_CONFIG.som,
@@ -363,19 +374,18 @@ ipcMain.handle('janela:acao', (e, acao) => {
   else if (acao === 'fechar') w.close();
 });
 
-// Só deixa nascer <webview> nas partições das contas, apontando para o jogo ou para uma live.
+// Só deixa nascer <webview> nas partições das contas, apontando para o jogo.
 app.on('web-contents-created', (_event, contents) => {
   contents.on('will-attach-webview', (event, webPreferences, params) => {
     const src = String(params.src);
     const known = GAME_PARTITIONS.includes(params.partition);
     const isGame = known && src.startsWith(GAME_ORIGIN);
-    const isLive = known && LIVE_ORIGINS.some(o => src.startsWith(o));
-    if (!isGame && !isLive) {
+    if (!isGame) {
       event.preventDefault();
       return;
     }
     delete webPreferences.preloadURL;
-    webPreferences.preload = isGame ? path.join(__dirname, 'preload-game.js') : undefined;
+    webPreferences.preload = path.join(__dirname, 'preload-game.js');
     webPreferences.nodeIntegration = false;
     webPreferences.contextIsolation = true;
     webPreferences.sandbox = true;
@@ -730,11 +740,13 @@ function iniciarApp() {
     if (win && !win.isDestroyed() && win.webContents && !win.webContents.isDestroyed()) win.webContents.send('navegador:sessao', recebido);
   });
   if (win && !win.isDestroyed()) atualizador.iniciar(win);
-  // Carrega sprites em memória e inicia preload em segundo plano dos faltantes
+  // Carrega sprites em memória e só inicia preload se o minigame estiver configurado como ativo
   minigameVisual.carregarCacheDisco();
-  setTimeout(() => {
-    minigameVisual.iniciarPreload(rendererDeSprites, () => janelaSprites);
-  }, 5000);
+  if (config.minigame && config.minigame.ativo) {
+    setTimeout(() => {
+      minigameVisual.iniciarPreload(rendererDeSprites, () => janelaSprites);
+    }, 5000);
+  }
   // Se o painel estava ligado ao fechar o app, liga de novo (com um código novo). Sem rede, fica desligado.
   if (config.painelCelular && config.painelCelular.ativo) {
     painelCelular.ligar().then((r) => { if (!r.ligado) gravarPainelCelular(false); });

@@ -162,17 +162,11 @@ function motor() {
     anotarCaidos(p.mobs || (p.campo && p.campo.mobs));
     if (t === 'batalha' && Array.isArray(p.ev)) for (const e of p.ev) if (e) aoEventoBatalha(e);
 
-    // O bloco do Bônus Twitch/Kick vem no estado: é dele que a central lê quem está ao vivo.
+    // Bônus Twitch/Kick armazenado no estado local
     const tw = (est && est.twitch) ?? p.twitch;
-    if (tw !== undefined && JSON.stringify(tw) !== JSON.stringify(S.twitch)) {
-      S.twitch = tw;
-      postar('lives', { twitch: S.twitch, kick: S.kick });
-    }
+    if (tw !== undefined) S.twitch = tw;
     const kk = (est && est.kick) ?? p.kick;
-    if (kk !== undefined && JSON.stringify(kk) !== JSON.stringify(S.kick)) {
-      S.kick = kk;
-      postar('lives', { twitch: S.twitch, kick: S.kick });
-    }
+    if (kk !== undefined) S.kick = kk;
 
     if (t === 'welcome') {
       if (Array.isArray(p.catalogoBolas)) {
@@ -1568,7 +1562,7 @@ function motor() {
     controleEm = agora;
     postar('controle', dados);
   }
-  setInterval(enviarControle, 1000);
+  setInterval(enviarControle, 5000);
 
   // Ações que o celular pede. A central manda { tipo: 'acaoJogo', acao, params, pedido }. Antes de mandar a
   // mensagem ao jogo, confere com o estado da conta: hunt liberada, pokémon na equipe ou no depósito, slot

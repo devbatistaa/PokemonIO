@@ -23,7 +23,6 @@
       <button data-vista="captura">Captura <span id="selo-captura" class="selo on" hidden>0</span></button>
       <button data-vista="hunts">Hunts</button>
       <button data-vista="mercado">Mercado <span id="selo-mercado" class="selo on" hidden>0</span></button>
-      <button data-vista="lives">Lives <span id="selo-lives" class="selo">0</span></button>
       <button data-vista="config">Config</button>
     </nav>
     <button id="mutar-jogos" class="mutar-jogos" title="Liga ou desliga o som dos 4 jogos">🔊 Som dos jogos</button>
@@ -730,55 +729,6 @@
           <div class="hist-rodape"><button id="hist-mais" class="discreto" hidden>Carregar mais</button></div>
           <p class="nota">Sorteio perdido não gasta saldo. "Sem resposta" quer dizer que o jogo não confirmou a compra:
             confira no jogo se ela saiu.</p>
-        </div>
-      </div>
-    </section>
-
-    <section id="vista-lives" class="vista">
-      <div class="colunas">
-        <div class="painel">
-          <h2>Lives oficiais</h2>
-          <p class="nota">Lido do painel "Bônus Twitch" do próprio jogo, em cada conta. Se você ligar abaixo, a central
-            abre sozinha a live que entrar no ar, na conta em que você assiste.</p>
-          <label class="linha"><b>Abrir as lives na conta</b>
-            <select id="lv-conta"></select>
-          </label>
-          <label class="linha">Qualidade das lives da Twitch
-            <select id="lv-qualidade">
-              <option value="chat">Só chat (sem vídeo, o mais leve)</option>
-              <option value="160p30">160p (leve)</option>
-              <option value="360p30">360p</option>
-              <option value="480p30">480p</option>
-              <option value="auto">Automática (pesada)</option>
-            </select>
-          </label>
-          <p class="nota">O bônus da Twitch conta quem está no chat. As lives abertas antes de mudar a qualidade
-            continuam como estavam: feche e abra de novo.</p>
-          <div class="auto-live">
-            <label><input type="checkbox" id="lv-auto"> Abrir sozinha a live que entrar no ar, na conta</label>
-            <select id="lv-auto-conta"></select>
-            <small>Só abre se essa conta estiver logada na Twitch (ou com a Kick vinculada no jogo), e só lives que
-              começarem com o app aberto. As outras contas continuam com o "Abrir todas".</small>
-          </div>
-          <div id="lista-lives" class="lista-lives"></div>
-          <h3>Bônus por conta</h3>
-          <div id="bonus-contas" class="bonus-contas"></div>
-        </div>
-        <div class="painel painel-player">
-          <div class="cabecalho-log">
-            <h2>Assistindo</h2>
-            <div class="acoes-mercado">
-              <label
-                title="A cada 5 minutos: fecha as lives que saíram do ar e recarrega (F5) as que seguem no ar, para continuar pontuando"><input
-                  type="checkbox" id="lv-manter"> Conferir a cada 5 min</label>
-              <small id="lv-manutencao" class="nota"></small>
-              <button id="mutar-lives">🔊 Mutar todas</button>
-              <button id="fechar-lives">Fechar todas</button>
-            </div>
-          </div>
-          <div id="players" class="players">
-            <p class="vazio">Nenhuma live aberta.</p>
-          </div>
         </div>
       </div>
     </section>
