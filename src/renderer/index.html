@@ -20,6 +20,7 @@
       <button data-vista="minigame">Mini Game <span id="selo-minigame" class="selo">off</span></button>
       <button data-vista="calculadora">Calculadora</button>
       <button data-vista="sniper">Sniper <span id="selo-sniper" class="selo">off</span></button>
+      <button data-vista="flip">💰 Flip / Revenda <span id="selo-flip" class="selo on" hidden>0</span></button>
       <button data-vista="captura">Captura <span id="selo-captura" class="selo on" hidden>0</span></button>
       <button data-vista="hunts">Hunts</button>
       <button data-vista="mercado">Mercado <span id="selo-mercado" class="selo on" hidden>0</span></button>
@@ -264,6 +265,10 @@
             <button id="calc-aba-capturados" class="ativa">🎒 Meus Pokémon Capturados</button>
             <button id="calc-aba-simulador">🧪 Simulador & Projeções</button>
           </div>
+          <div class="calc-subnav-acoes">
+            <button id="calc-btn-abrir-comparador" class="calc-btn-subnav-acao">⚖️ Comparar Pokémon</button>
+            <button id="calc-btn-sugerir-equipe" class="calc-btn-subnav-acao destaque-ouro">🏆 Sugerir Equipe & Farm</button>
+          </div>
           <div class="calc-criterio-badge">
             <span class="calc-criterio-icone">🎯</span>
             <span>Critério: <strong>Nota Final ≥ 3.5</strong> (sem Mega) = <strong>Vale a pena treinar!</strong></span>
@@ -295,6 +300,14 @@
                 <option value="deposito">No Depósito</option>
               </select>
 
+              <select id="calc-filtro-funcao" class="calc-select">
+                <option value="todas">Todas as funções</option>
+                <option value="tank">🛡️ Tank</option>
+                <option value="dano_atk">⚔️ Dano Físico</option>
+                <option value="dano_spatk">🔮 Dano Especial</option>
+                <option value="dano_misto">⚡ Dano Misto</option>
+              </select>
+
               <select id="calc-filtro-ordenacao" class="calc-select">
                 <option value="notaFinalDesc">Maior Nota Final (Recomendado)</option>
                 <option value="notaAtualDesc">Maior Nota Atual</option>
@@ -318,6 +331,8 @@
             <span id="calc-resumo-aprovados" class="tag-aprovado">✅ 0 Valem a pena (≥ 3.5)</span>
             <span class="sep">•</span>
             <span id="calc-resumo-reprovados" class="tag-reprovado">❌ 0 Abaixo de 3.5</span>
+            <span class="sep">•</span>
+            <span id="calc-resumo-funcoes" class="calc-resumo-funcoes" title="Composição da equipe por função">🛡️ 0 Tanks · ⚔️ 0 Físicos · 🔮 0 Especiais · ⚡ 0 Mistos</span>
             <button id="calc-btn-atualizar" class="calc-btn-reciclar" title="Reavaliar contas">🔄 Atualizar</button>
           </div>
 
@@ -460,74 +475,140 @@
             <input type="number" id="sn-varredura" min="10" max="120" step="5">
           </label>
           <label class="linha"><input type="checkbox" id="sn-mesmo"> Permitir várias contas no mesmo sorteio</label>
+          <label class="linha"><input type="checkbox" id="sn-notificacoes" checked> 🔔 Notificar na área de trabalho ao achar Pokémon</label>
+          <label class="linha"><input type="checkbox" id="sn-notificar-itens"> 🎒 Notificar também para itens (desligado por padrão)</label>
 
           <h3>Nova regra</h3>
           <form id="form-regra" class="form-regra">
-            <select name="tipo">
-              <option value="item">Item</option>
-              <option value="pokemon">Pokémon</option>
-            </select>
-            <div class="escolha-item so-item">
-              <button type="button" id="abrir-catalogo">Escolher item do RMT…</button>
-              <span id="item-escolhido" class="item-escolhido">nenhum item escolhido</span>
+            <!-- 1. Tipo & Alvo -->
+            <div class="bloco-tipo-alvo">
+              <label class="rotulo-tipo">O que você quer procurar?
+                <select name="tipo" class="sn-select-tipo">
+                  <option value="pokemon">🐾 Regra de Pokémon</option>
+                  <option value="item">🎒 Regra de Item</option>
+                </select>
+              </label>
+
+              <!-- Escolha de Pokémon -->
+              <div class="escolha-item so-poke">
+                <button type="button" id="abrir-especies" class="btn-escolher-alvo">🔍 Escolher Pokémon no Catálogo…</button>
+                <span id="especie-escolhida" class="item-escolhido">qualquer espécie</span>
+                <input type="hidden" name="especieId">
+              </div>
+
+              <!-- Escolha de Item -->
+              <div class="escolha-item so-item">
+                <button type="button" id="abrir-catalogo" class="btn-escolher-alvo">🔍 Escolher Item do RMT…</button>
+                <span id="item-escolhido" class="item-escolhido">nenhum item escolhido</span>
+                <input name="itemId" type="number" min="0" placeholder="ID (opcional)" class="so-item" style="max-width: 120px;">
+              </div>
+
+              <input name="alvo" placeholder="Ou digite o nome exato (ex.: Dratini, Water Stone)">
             </div>
-            <input name="alvo" placeholder="Nome exato (ex.: Water Stone, Dratini)">
-            <input name="itemId" type="number" min="0" placeholder="ID do item (opcional)" class="so-item">
-            <fieldset class="so-item grupo-filtro modo-preco">
-              <legend>Preço</legend>
-              <label><input type="radio" name="modo" value="fixo" checked> Teto fixo</label>
-              <label><input type="radio" name="modo" value="media"> Abaixo da média de 7 dias</label>
-              <div class="so-media campos-media">
-                <label>Desconto mínimo (%)<input name="desconto" type="number" min="1" max="95" value="30"></label>
-                <label>Moeda<select name="moedaMedia">
-                    <option value="orb">Gemas</option>
-                    <option value="gold">Coins</option>
-                    <option value="ambas">As duas</option>
-                  </select></label>
-                <label>Mín. de vendas na semana<input name="minVendas" type="number" min="0" value="5"></label>
-                <label class="linha-check"><input type="checkbox" name="aprovar" checked> Pedir minha aprovação antes de
-                  comprar</label>
-                <small>Compra se o anúncio estiver pelo menos esse % abaixo do preço médio vendido. Sem item escolhido,
-                  vale para qualquer item do RMT. Os tetos abaixo, se preenchidos, continuam como trava.</small>
+
+            <!-- 2. Função Competitiva & Sinergia (Destaque Principal para Pokémon) -->
+            <fieldset class="so-poke grupo-filtro card-competitivo">
+              <legend>🏆 Função Competitiva & Sinergia</legend>
+              <div class="linha-seletor-funcao">
+                <label>Função Desejada:
+                  <select name="funcaoDesejada" id="sn-funcao-desejada" class="select-funcao-competitiva">
+                    <option value="">Todas as funções</option>
+                    <option value="tank">🛡️ Tank / Muralha (Snorlax, Blissey, Steelix, Cloyster)</option>
+                    <option value="dano_spatk">🔮 Dano Especial (Sp. Atk / Gengar, Alakazam, Charizard Y)</option>
+                    <option value="dano_atk">⚔️ Dano Físico (Ataque / Machamp, Gyarados, Tyranitar)</option>
+                    <option value="dano_misto">⚡ Dano Misto (Lucario, Greninja, Infernape)</option>
+                  </select>
+                </label>
+              </div>
+              <div class="grid-stats-competitivos">
+                <label>Nota Projetada Mínima:
+                  <input name="notaProjetadaMin" id="sn-nota-projetada" type="number" step="0.1" min="1" max="10" placeholder="ex: 3.3">
+                </label>
+                <label>IV Chave Mínimo (topo 32):
+                  <input name="ivChaveMin" id="sn-iv-chave" type="number" min="1" max="32" placeholder="ex: 28">
+                </label>
+              </div>
+              <label class="preset-competitivo-wrap">
+                <input type="checkbox" id="sn-preset-competitivo">
+                <span><b>🏆 Preset Competitivo</b> (Preenche Nota ≥ 3.3 e IV Chave ≥ 28)</span>
+              </label>
+            </fieldset>
+
+            <!-- 3. Modo de Execução & Aprovação Manual -->
+            <fieldset class="card-modo-compra">
+              <legend>⚡ Modo de Compra</legend>
+              <label class="switch-aprovacao-wrap">
+                <input type="checkbox" name="aprovar" id="sn-aprovar">
+                <span class="switch-aprovacao-texto">
+                  <strong>✋ Pedir minha aprovação (Compra Manual com 1 clique)</strong>
+                  <small>Quando marcado: a oferta aparece na coluna da direita com todos os status e um botão [Comprar] para você aprovar antes de gastar. Desmarcado: compra automaticamente na hora.</small>
+                </span>
+              </label>
+            </fieldset>
+
+            <!-- 4. Tetos de Preço & Limites -->
+            <fieldset class="card-precos">
+              <legend>💰 Tetos de Preço & Limites</legend>
+              <div class="so-item modo-preco-item">
+                <div class="radios-modo-preco">
+                  <label><input type="radio" name="modo" value="fixo" checked> Teto fixo</label>
+                  <label><input type="radio" name="modo" value="media"> Abaixo da média de 7 dias</label>
+                </div>
+                <div class="so-media campos-media">
+                  <label>Desconto mín. (%)<input name="desconto" type="number" min="1" max="95" value="30"></label>
+                  <label>Moeda
+                    <select name="moedaMedia">
+                      <option value="orb">Gemas</option>
+                      <option value="gold">Coins</option>
+                      <option value="ambas">As duas</option>
+                    </select>
+                  </label>
+                  <label>Mín. vendas semana<input name="minVendas" type="number" min="0" value="5"></label>
+                </div>
+              </div>
+              <div class="grid-tetos-precos">
+                <label>Teto em Coins:
+                  <input name="maxGold" type="number" min="0" placeholder="0 = não compra em coins">
+                </label>
+                <label>Teto em Gemas:
+                  <input name="maxGemas" type="number" min="0" placeholder="0 = não compra em gemas">
+                </label>
+                <label>Limite de unidades:
+                  <input name="maxQtd" type="number" min="0" placeholder="0 = sem limite">
+                </label>
               </div>
             </fieldset>
-            <div class="escolha-item so-poke">
-              <button type="button" id="abrir-especies">Escolher pokémon…</button>
-              <span id="especie-escolhida" class="item-escolhido">qualquer espécie</span>
-              <input type="hidden" name="especieId">
-            </div>
-            <fieldset class="so-poke grupo-filtro">
-              <legend>Raridade</legend>
-              <label><input type="checkbox" name="soShiny"> ✨ Só shiny</label>
-              <label><input type="checkbox" name="soP5"> <b class="tag p5">P5</b> Apenas P5</label>
-              <label><input type="checkbox" name="soMega"> 🧬 Mega Evolução</label>
-              <label><input type="checkbox" name="soLendario"> 👑 Lendários</label>
-              <label><input type="checkbox" name="soTmElemental"> <b class="tag tm">TM</b> Possui TM Elemental</label>
-              <label><input type="checkbox" name="soTmAoe"> <b class="tag aoe">AoE</b> Possui TM AoE</label>
-            </fieldset>
-            <fieldset class="so-poke grupo-filtro">
-              <legend>Espécie</legend>
-              <label><input type="checkbox" name="semOutland" checked> Omitir variantes de Outland</label>
-            </fieldset>
-            <fieldset class="so-poke grupo-filtro faixas">
-              <legend>Faixas</legend>
-              <span>Nível</span><input name="nivelMin" type="number" min="1" placeholder="mín"><i>–</i><input
-                name="nivelMax" type="number" min="1" placeholder="máx">
-              <span>Potência</span><input name="potenciaMin" type="number" min="1" max="5"
-                placeholder="mín"><i>–</i><input name="potenciaMax" type="number" min="1" max="5" placeholder="máx">
-              <span>IV total</span><input name="ivMin" type="number" min="6" max="192" placeholder="mín"><i>–</i><input
-                name="ivMax" type="number" min="6" max="192" placeholder="máx">
-              <span>Qualidade</span><input name="qualidadeMin" inputmode="decimal" placeholder="mín"><i>–</i><input
-                name="qualidadeMax" inputmode="decimal" placeholder="máx">
-              <span>Nota</span><input name="notaMin" inputmode="decimal" placeholder="mín"><i>–</i><input name="notaMax"
-                inputmode="decimal" placeholder="máx">
-            </fieldset>
-            <input name="maxGold" type="number" min="0" placeholder="Teto em Coins (0 = não compra)">
-            <input name="maxGemas" type="number" min="0" placeholder="Teto em Gemas (0 = não compra)">
-            <input name="maxQtd" type="number" min="0" placeholder="Limite de unidades (0 = sem limite)">
+
+            <!-- 5. Filtros Opcionais de Raridade e Faixas (em menu colapsável limpo) -->
+            <details class="so-poke grupo-filtro-detalhes">
+              <summary class="sumario-filtros-avancados">🔍 Filtros Avançados: Raridades & Faixas (Opcional)</summary>
+              <div class="conteudo-filtros-avancados">
+                <fieldset class="grupo-filtro">
+                  <legend>Raridade & Variantes</legend>
+                  <div class="chips-raridades-grid">
+                    <label><input type="checkbox" name="soShiny"> ✨ Só shiny</label>
+                    <label><input type="checkbox" name="soP5"> <b class="tag p5">P5</b> Apenas P5</label>
+                    <label><input type="checkbox" name="soMega"> 🧬 Mega Evolução</label>
+                    <label><input type="checkbox" name="soLendario"> 👑 Lendários</label>
+                    <label><input type="checkbox" name="soTmElemental"> <b class="tag tm">TM</b> TM Elemental</label>
+                    <label><input type="checkbox" name="soTmAoe"> <b class="tag aoe">AoE</b> TM AoE</label>
+                    <label><input type="checkbox" name="semOutland" checked> Omitir Outland</label>
+                  </div>
+                </fieldset>
+                <fieldset class="grupo-filtro faixas">
+                  <legend>Faixas do Jogo</legend>
+                  <span>Nível</span><input name="nivelMin" type="number" min="1" placeholder="mín"><i>–</i><input name="nivelMax" type="number" min="1" placeholder="máx">
+                  <span>Potência</span><input name="potenciaMin" type="number" min="1" max="5" placeholder="mín"><i>–</i><input name="potenciaMax" type="number" min="1" max="5" placeholder="máx">
+                  <span>IV total</span><input name="ivMin" type="number" min="6" max="192" placeholder="mín"><i>–</i><input name="ivMax" type="number" min="6" max="192" placeholder="máx">
+                  <span>Qualidade</span><input name="qualidadeMin" inputmode="decimal" placeholder="mín"><i>–</i><input name="qualidadeMax" inputmode="decimal" placeholder="máx">
+                  <span>Nota</span><input name="notaMin" inputmode="decimal" placeholder="mín"><i>–</i><input name="notaMax" inputmode="decimal" placeholder="máx">
+                </fieldset>
+              </div>
+            </details>
+
             <div class="botoes-regra">
-              <button type="button" id="limpar-filtros" class="discreto">Limpar filtros</button>
-              <button type="submit" id="salvar-regra">Adicionar regra</button>
+              <button type="button" id="limpar-filtros" class="discreto">Limpar</button>
+              <button type="submit" id="salvar-regra" class="btn-salvar-regra">Adicionar regra</button>
               <button type="button" id="cancelar-edicao" class="discreto" hidden>Cancelar edição</button>
             </div>
           </form>
@@ -538,6 +619,18 @@
 
         <div class="painel painel-log">
           <div id="filtro-conta" class="filtro-conta"></div>
+
+          <!-- SEÇÃO PRINCIPAL DE OFERTAS PARA COMPRA MANUAL -->
+          <div class="secao-sugestoes-sniper" id="wrap-sugestoes-sniper">
+            <div class="cabecalho-log">
+              <h2>🎯 Ofertas para Comprar <small id="contagem-sugestoes-sniper" class="placar"></small></h2>
+              <button id="limpar-sugestoes-sniper" class="discreto">Limpar</button>
+            </div>
+            <div id="sugestoes-sniper" class="sugestoes sugestoes-sniper">
+              <p class="vazio">Nenhuma oferta manual aguardando aprovação.</p>
+            </div>
+          </div>
+
           <div class="cabecalho-log">
             <h2>Sorteios <small id="placar-sorteios" class="placar"></small></h2>
             <button id="limpar-sorteios" class="discreto">Limpar</button>
@@ -547,9 +640,98 @@
           </div>
           <div class="cabecalho-log">
             <h2>Registro</h2>
-            <button id="limpar-log" class="discreto">Limpar</button>
+            <div class="acoes-cabecalho-log">
+              <label class="filtro-log-mercado-wrap" title="Exibir apenas registros de compras, disparos e mercado">
+                <input type="checkbox" id="filtro-log-apenas-mercado" checked>
+                <span>Apenas Mercado</span>
+              </label>
+              <button id="limpar-log" class="discreto">Limpar</button>
+            </div>
           </div>
           <div id="log" class="log"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="vista-flip" class="vista">
+      <div class="flip-painel">
+        <!-- Topo com controle de margem dinâmica -->
+        <div class="flip-topo-barra">
+          <div class="flip-topo-titulos">
+            <h2>💰 Flip & Revenda de Pokémon</h2>
+            <p class="nota">Gestão de estoque comprado, cálculo dinâmico de revenda com taxa oficial de 15% e comparação contra os 5 titulares.</p>
+          </div>
+          <div class="flip-controles-margem">
+            <div class="flip-margem-campo-wrap">
+              <label for="flip-margem-input">Margem de Lucro Desejada:</label>
+              <div class="flip-margem-input-grupo">
+                <input type="number" id="flip-margem-input" min="1" max="100" value="15" step="1">
+                <span class="flip-margem-sufixo">% Líquido</span>
+              </div>
+            </div>
+            <div class="flip-botoes-rapidos">
+              <button type="button" class="flip-btn-rapido" data-margem="8">8%</button>
+              <button type="button" class="flip-btn-rapido" data-margem="10">10%</button>
+              <button type="button" class="flip-btn-rapido" data-margem="12">12%</button>
+              <button type="button" class="flip-btn-rapido ativo" data-margem="15">15%</button>
+              <button type="button" class="flip-btn-rapido" data-margem="20">20%</button>
+              <button type="button" class="flip-btn-rapido" data-margem="25">25%</button>
+            </div>
+            <div class="flip-taxa-badge" title="Taxa oficial de 15% descontada pelo mercado do jogo na venda">
+              🏛️ Taxa Mercado: <b>15%</b>
+            </div>
+          </div>
+        </div>
+
+        <!-- Métricas Financeiras -->
+        <div class="flip-metricas-grid">
+          <div class="flip-metrica-card">
+            <span class="flip-metrica-rotulo">📦 Pokémons para Flip</span>
+            <b id="flip-metrica-qtd" class="flip-metrica-valor">0</b>
+          </div>
+          <div class="flip-metrica-card">
+            <span class="flip-metrica-rotulo">🪙 Investimento em Compras</span>
+            <b id="flip-metrica-investimento" class="flip-metrica-valor">0 Coins</b>
+          </div>
+          <div class="flip-metrica-card">
+            <span class="flip-metrica-rotulo">🏷️ Retorno Bruto de Anúncios</span>
+            <b id="flip-metrica-bruto" class="flip-metrica-valor">0 Coins</b>
+          </div>
+          <div class="flip-metrica-card destaque">
+            <span class="flip-metrica-rotulo">📈 Lucro Líquido no Bolso</span>
+            <b id="flip-metrica-lucro" class="flip-metrica-valor">+0 Coins</b>
+          </div>
+        </div>
+
+        <!-- Barra de Filtros -->
+        <div class="flip-filtros-barra">
+          <div class="flip-filtros-esq">
+            <label>Conta:
+              <select id="flip-filtro-conta">
+                <option value="todas">Todas as Contas</option>
+                <option value="0">Conta 1</option>
+                <option value="1">Conta 2</option>
+                <option value="2">Conta 3</option>
+                <option value="3">Conta 4</option>
+              </select>
+            </label>
+            <label>Status:
+              <select id="flip-filtro-status">
+                <option value="todos">Todos os Pokémons</option>
+                <option value="sniper" selected>🛒 Comprados no Sniper</option>
+                <option value="vender">💰 Prontos para Vender (Flip)</option>
+                <option value="manter">🛡️ Guardar (Upgrade do Time)</option>
+              </select>
+            </label>
+          </div>
+          <div class="flip-filtros-dir">
+            <button id="flip-btn-recarregar" class="btn-secundario">🔄 Atualizar Estoque</button>
+          </div>
+        </div>
+
+        <!-- Grid de Cards de Pokémons -->
+        <div id="flip-grid-pokemons" class="flip-grid-pokemons">
+          <!-- Gerado dinamicamente -->
         </div>
       </div>
     </section>
@@ -863,6 +1045,47 @@
       <div id="catalogo-abas" class="catalogo-abas"></div>
       <div id="catalogo-grade" class="catalogo-grade"></div>
       <p id="catalogo-nota" class="nota"></p>
+    </div>
+  </div>
+
+  <!-- Modal de Comparador de Pokémon -->
+  <div id="calc-modal-comparador" class="modal" hidden>
+    <div class="modal-caixa calc-modal-comparador-caixa">
+      <div class="modal-topo">
+        <h2>⚖️ Comparador de Pokémon</h2>
+        <button id="calc-comparador-fechar" class="discreto">✕ Fechar</button>
+      </div>
+      <div class="calc-comp-seletores">
+        <div class="calc-comp-seletor-col">
+          <label for="calc-comp-select-1">1º Pokémon:</label>
+          <select id="calc-comp-select-1" class="calc-select-comparar"></select>
+        </div>
+        <div class="calc-comp-vs">VS</div>
+        <div class="calc-comp-seletor-col">
+          <label for="calc-comp-select-2">2º Pokémon:</label>
+          <select id="calc-comp-select-2" class="calc-select-comparar"></select>
+        </div>
+      </div>
+      <div id="calc-comp-resultado" class="calc-comp-resultado">
+        <p class="vazio">Selecione dois Pokémon para comparar atributos, notas e evolução.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de Sugestão de Equipe & Lead de Farm -->
+  <div id="calc-modal-equipe" class="modal" hidden>
+    <div class="modal-caixa calc-modal-equipe-caixa">
+      <div class="modal-topo">
+        <h2>🏆 Sugestão de Equipe & Lead de Farm</h2>
+        <div class="calc-equipe-conta-seletor">
+          <label for="calc-equipe-select-conta">Conta:</label>
+          <select id="calc-equipe-select-conta" class="calc-select"></select>
+        </div>
+        <button id="calc-equipe-fechar" class="discreto">✕ Fechar</button>
+      </div>
+      <div id="calc-equipe-conteudo" class="calc-equipe-conteudo">
+        <!-- Renderizado dinamicamente por desenharSugestaoEquipeUI() -->
+      </div>
     </div>
   </div>
 

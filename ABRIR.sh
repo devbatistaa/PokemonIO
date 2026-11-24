@@ -12,8 +12,9 @@ if [ ! -f node_modules/electron/path.txt ]; then
 fi
 ARGS=()
 # Ubuntu 24.04+ e outras distros bloqueiam o sandbox do Chromium para quem não é root.
-if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = "1" ] || [ "$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null)" = "0" ]; then
-  echo "Sandbox do sistema bloqueado: abrindo com --no-sandbox."
+# Se rodar como root (comum em servidores/VPS), o Chromium também exige --no-sandbox.
+if [ "$(id -u)" = "0" ] || [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = "1" ] || [ "$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null)" = "0" ]; then
+  echo "Sandbox do sistema bloqueado ou executando como root: abrindo com --no-sandbox."
   ARGS+=(--no-sandbox)
 fi
 exec node_modules/.bin/electron . "${ARGS[@]}" "$@"

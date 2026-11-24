@@ -42,5 +42,7 @@ contextBridge.exposeInMainWorld('central', {
   historicoCompras: () => ipcRenderer.invoke('historico:compras'),
   registrarCompras: (lista) => ipcRenderer.invoke('historico:registrarCompras', lista),
   historicoGlobal: () => ipcRenderer.invoke('historico:global'),
-  registrarGlobal: (lista) => ipcRenderer.invoke('historico:registrarGlobal', lista)
+  registrarGlobal: (lista) => ipcRenderer.invoke('historico:registrarGlobal', lista),
+  notificar: (dados) => ipcRenderer.invoke('notificacao:enviar', dados),
+  onNotificacaoClicada: (cb) => ipcRenderer.on('notificacao:clicada', (_e, dados) => cb(dados))
 });

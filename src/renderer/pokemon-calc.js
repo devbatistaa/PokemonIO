@@ -176,6 +176,154 @@
     };
   }
 
+  function classificarFuncao(bases) {
+    const b = basesDe(bases);
+    const hp = b.hp;
+    const defTot = b.def + b.spDef;
+    const atk = b.atk;
+    const spAtk = b.spAtk;
+    const speed = b.speed;
+    const bulk = hp + defTot;
+
+    // Tank / Muralha (focado em absorção e sobrevivência massiva)
+    const ehTank = ((bulk >= 290 && atk < 125 && spAtk < 125) ||
+                    (hp >= 120 && defTot >= 140) ||
+                    (defTot >= 220 && atk < 110) ||
+                    (hp >= 80 && defTot >= 190 && speed <= 60 && atk < 115) ||
+                    (b.def >= 130 && atk < 95) ||
+                    (b.spDef >= 130 && spAtk < 95));
+
+    if (ehTank) {
+      const subtipo = b.def >= b.spDef + 30 ? 'Tank Físico' : b.spDef >= b.def + 30 ? 'Tank Especial' : 'Tank Misto';
+      return {
+        id: 'tank',
+        nome: 'Tank / Muralha',
+        rotulo: '🛡️ Tank',
+        subtipo,
+        desc: 'Alta absorção de dano, sustentação e sobrevivência para o time.'
+      };
+    }
+
+    const diffAtk = spAtk - atk;
+    if (diffAtk >= 15) {
+      return {
+        id: 'dano_spatk',
+        nome: 'Dano Especial',
+        rotulo: '🔮 Dano Especial',
+        subtipo: speed >= 100 ? 'Sweeper Especial' : 'Atacante Especial',
+        desc: 'Focado em alto Ataque Especial para causar grande dano à distância.'
+      };
+    }
+
+    if (diffAtk <= -15) {
+      return {
+        id: 'dano_atk',
+        nome: 'Dano Físico',
+        rotulo: '⚔️ Dano Físico',
+        subtipo: speed >= 100 ? 'Sweeper Físico' : 'Atacante Físico',
+        desc: 'Focado em alto Ataque Físico para pressão ofensiva pesada.'
+      };
+    }
+
+    return {
+      id: 'dano_misto',
+      nome: 'Dano Misto',
+      rotulo: '⚡ Dano Misto',
+      subtipo: 'Atacante Híbrido',
+      desc: 'Versátil, atacando com força tanto física quanto especial.'
+    };
+  }
+
+  function analisarSinergiaStats(pk, criterios = {}) {
+    if (!pk) return { aprovado: false, motivo: 'Pokémon inexistente' };
+    const aval = avaliarPokemon(pk);
+    if (!aval) return { aprovado: false, motivo: 'Falha ao avaliar' };
+
+    const forma = aval.melhorFormaFinal;
+    const bases = forma.bases || REF_BASE;
+    const funcao = aval.funcao || classificarFuncao(bases);
+    const ivs = pk.ivs || {};
+
+    const minNota = Number(criterios.notaProjetadaMin ?? criterios.notaMin ?? 0);
+    const minIvChave = Number(criterios.ivChaveMin ?? criterios.ivMin ?? 0);
+    const funcaoDesejada = criterios.funcaoDesejada || '';
+
+    // 1. Filtro de Função
+    if (funcaoDesejada && funcaoDesejada !== 'qualquer' && funcao.id !== funcaoDesejada) {
+      return {
+        aprovado: false,
+        motivo: `Função incompatível: é ${funcao.rotulo}, desejado ${funcaoDesejada}`,
+        notaFinal: aval.notaFinal,
+        funcao,
+        formaFinalNome: forma.nome
+      };
+    }
+
+    // 2. Filtro de Nota Projetada (ex: 3.3+)
+    if (minNota > 0 && aval.notaFinal < minNota) {
+      return {
+        aprovado: false,
+        motivo: `Nota final ${aval.notaFinal} abaixo do mínimo (${minNota})`,
+        notaFinal: aval.notaFinal,
+        funcao,
+        formaFinalNome: forma.nome
+      };
+    }
+
+    // 3. Filtro de IVs Chave (ex: 28+ no atributo principal da função)
+    let ivPrincipal = 0;
+    let nomeIvPrincipal = '';
+    let ivsOk = true;
+
+    if (funcao.id === 'tank') {
+      const hp = Number(ivs.hp) || 0;
+      const def = Number(ivs.def) || 0;
+      const spDef = Number(ivs.spDef) || 0;
+      ivPrincipal = Math.max(hp, def, spDef);
+      nomeIvPrincipal = 'HP/Defesa';
+      if (minIvChave > 0) {
+        ivsOk = (hp >= minIvChave) || (def >= minIvChave) || (spDef >= minIvChave);
+      }
+    } else if (funcao.id === 'dano_spatk') {
+      ivPrincipal = Number(ivs.spAtk) || 0;
+      nomeIvPrincipal = 'Sp. Atk';
+      if (minIvChave > 0) ivsOk = ivPrincipal >= minIvChave;
+    } else if (funcao.id === 'dano_atk') {
+      ivPrincipal = Number(ivs.atk) || 0;
+      nomeIvPrincipal = 'Ataque';
+      if (minIvChave > 0) ivsOk = ivPrincipal >= minIvChave;
+    } else {
+      const maxAtk = Math.max(Number(ivs.atk) || 0, Number(ivs.spAtk) || 0);
+      ivPrincipal = maxAtk;
+      nomeIvPrincipal = (Number(ivs.spAtk) >= Number(ivs.atk)) ? 'Sp. Atk' : 'Ataque';
+      if (minIvChave > 0) ivsOk = maxAtk >= minIvChave;
+    }
+
+    if (!ivsOk) {
+      return {
+        aprovado: false,
+        motivo: `IV de ${nomeIvPrincipal} (${ivPrincipal}/32) abaixo do mínimo (${minIvChave})`,
+        notaFinal: aval.notaFinal,
+        funcao,
+        formaFinalNome: forma.nome,
+        ivPrincipal
+      };
+    }
+
+    const resumoFormatado = `${forma.nome} · Nota: ${aval.notaFinal} · Função: ${funcao.rotulo} · ${nomeIvPrincipal} ${ivPrincipal}/32 (HP ${ivs.hp || 0}, Spd ${ivs.speed || 0})`;
+
+    return {
+      aprovado: true,
+      notaFinal: aval.notaFinal,
+      funcao,
+      formaFinalNome: forma.nome,
+      ivPrincipal,
+      nomeIvPrincipal,
+      resumoFormatado,
+      stats: ivs
+    };
+  }
+
   function obterDestinosEvolucao(speciesId) {
     const esp = ESPECIES[speciesId];
     if (!esp) return [];
@@ -298,6 +446,7 @@
       });
 
       const vocacao = classificarVocacao(basesFinais);
+      const funcao = classificarFuncao(basesFinais);
 
       return {
         speciesId: f.id,
@@ -309,7 +458,8 @@
         ganhoNota: Math.round((notaFinal - notaAtual) * 1000) / 1000,
         stats100,
         megas,
-        vocacao
+        vocacao,
+        funcao
       };
     });
 
@@ -323,7 +473,8 @@
       valeAPena: notaAtual >= NOTA_MINIMA_VALE_A_PENA,
       ganhoNota: 0,
       megas: [],
-      vocacao: classificarVocacao(basesAtuais || REF_BASE)
+      vocacao: classificarVocacao(basesAtuais || REF_BASE),
+      funcao: classificarFuncao(basesAtuais || REF_BASE)
     };
 
     const ehFormaFinal = formasFinais.length === 1 && formasFinais[0].speciesId === speciesId;
@@ -351,13 +502,394 @@
       contaNome: pk.contaNome,
       megas: melhorFormaFinal.megas || [],
       temMega: (melhorFormaFinal.megas || []).length > 0,
-      vocacao: melhorFormaFinal.vocacao
+      vocacao: melhorFormaFinal.vocacao,
+      funcao: melhorFormaFinal.funcao,
+      resumoFuncao: `${melhorFormaFinal.nome} nota ${melhorFormaFinal.notaFinal} função: ${melhorFormaFinal.funcao.nome}`
+    };
+  }
+
+  function compararPokemons(pA, pB) {
+    if (!pA || !pB) return null;
+    const a = pA.melhorFormaFinal ? pA : avaliarPokemon(pA);
+    const b = pB.melhorFormaFinal ? pB : avaliarPokemon(pB);
+
+    const diffNotaFinal = Number((a.notaFinal - b.notaFinal).toFixed(3));
+    const diffNotaAtual = Number((a.notaAtual - b.notaAtual).toFixed(3));
+    const diffQualidade = Number((a.qualidade - b.qualidade).toFixed(3));
+
+    const ivsA = a.ivs || {};
+    const ivsB = b.ivs || {};
+    const ivDiffs = {};
+    for (const k of STAT_KEYS) {
+      const vA = Number(ivsA[k]) || 0;
+      const vB = Number(ivsB[k]) || 0;
+      ivDiffs[k] = {
+        a: vA,
+        b: vB,
+        diff: vA - vB,
+        vencedor: vA > vB ? 'a' : vA < vB ? 'b' : 'empate'
+      };
+    }
+
+    let vencedor = 'empate';
+    if (diffNotaFinal > 0.02) vencedor = 'a';
+    else if (diffNotaFinal < -0.02) vencedor = 'b';
+    else if ((a.ivTotal || 0) > (b.ivTotal || 0)) vencedor = 'a';
+    else if ((a.ivTotal || 0) < (b.ivTotal || 0)) vencedor = 'b';
+
+    let resumo = '';
+    const melhor = vencedor === 'a' ? a : b;
+    const pior = vencedor === 'a' ? b : a;
+    const diffPositiva = Math.abs(diffNotaFinal);
+
+    if (vencedor === 'empate') {
+      resumo = `Empate técnico! Ambos têm notas finais e potenciais muito equivalentes (${a.notaFinal.toFixed(2)} vs ${b.notaFinal.toFixed(2)}).`;
+    } else {
+      resumo = `🏆 ${melhor.nome} (#${melhor.speciesId}) é superior com +${diffPositiva.toFixed(2)} de nota projetada final. Ideal para a função ${melhor.funcao?.rotulo || 'Geral'}.`;
+    }
+
+    return {
+      a,
+      b,
+      diffNotaFinal,
+      diffNotaAtual,
+      diffQualidade,
+      ivDiffs,
+      vencedor,
+      resumo
+    };
+  }
+
+  function sugerirEquipe(listaPokemons) {
+    if (!Array.isArray(listaPokemons) || !listaPokemons.length) {
+      return { slots: [], farmLead: null, notaMedia: 0, tier: 'Nenhum', motivoFarm: 'Nenhum Pokémon disponível para formar equipe.' };
+    }
+
+    const avaliados = listaPokemons.map((p) => (p.melhorFormaFinal ? p : avaliarPokemon(p)));
+
+    // Pontuação para definir o Lead de Farm
+    const pontuarFarm = (p) => {
+      const ivs = p.ivs || {};
+      const maxAtk = Math.max(Number(ivs.atk) || 0, Number(ivs.spAtk) || 0);
+      const speed = Number(ivs.speed) || 0;
+      let score = (p.notaFinal || 1) * 2.0;
+      score += (speed / 32) * 1.5;
+      score += (maxAtk / 32) * 2.0;
+      if (p.vocacao?.tag === 'farm') score += 2.0;
+      if (p.funcao?.id === 'dano_spatk' || p.funcao?.id === 'dano_atk') score += 1.0;
+      if (p.shiny) score += 0.5;
+      return score;
+    };
+
+    const ordenadosFarm = [...avaliados].sort((x, y) => pontuarFarm(y) - pontuarFarm(x));
+    const farmLead = ordenadosFarm[0];
+
+    const escolhidos = new Set();
+    const slots = [];
+
+    const idDe = (p) => p.uid || `${p.speciesId}:${p.slot}:${p.nivel || 1}:${p.notaFinal}`;
+
+    // Slot 1: Farm / Lead Principal
+    escolhidos.add(idDe(farmLead));
+    slots.push({
+      papelId: 'farm_lead',
+      papelNome: '🌾 Farm / Lead Principal',
+      descricao: 'Atacante veloz com alto dano para rush de hunts, farm de XP e lucro de Ouro.',
+      pokemon: farmLead
+    });
+
+    const escolherMelhor = (papelId, papelNome, descricao, filtroFn) => {
+      const candidatos = avaliados.filter((p) => !escolhidos.has(idDe(p)));
+      if (!candidatos.length) return;
+
+      let match = candidatos.filter(filtroFn).sort((a, b) => (b.notaFinal || 0) - (a.notaFinal || 0))[0];
+      if (!match) {
+        candidatos.sort((a, b) => (b.notaFinal || 0) - (a.notaFinal || 0));
+        match = candidatos[0];
+      }
+
+      if (match) {
+        escolhidos.add(idDe(match));
+        slots.push({ papelId, papelNome, descricao, pokemon: match });
+      }
+    };
+
+    // Slot 2: Tank Principal
+    escolherMelhor('tank_principal', '🛡️ Tank Principal', 'Muralha defensiva com alto HP e Defesa para segurar chefes e hunts perigosas.', (p) => p.funcao?.id === 'tank');
+
+    // Slot 3: Tank Secundário / Suporte
+    escolherMelhor('tank_secundario', '🛡️ Tank Secundário / Suporte', 'Segunda linha defensiva ou suporte para garantir estabilidade da equipe.', (p) => p.funcao?.id === 'tank');
+
+    // Slot 4: Dano Especial (Sp. Atk)
+    escolherMelhor('dano_spatk', '🔮 Dano Especial (Sp. Atk)', 'Explosão de dano mágico/especial para derreter oponentes com fraqueza elemental.', (p) => p.funcao?.id === 'dano_spatk');
+
+    // Slot 5: Dano Físico (Ataque)
+    escolherMelhor('dano_atk', '⚔️ Dano Físico (Ataque)', 'Ataque físico devastador para derrubar alvos com baixa defesa física.', (p) => p.funcao?.id === 'dano_atk');
+
+    // Slot 6: Versátil / Coringa / Mega
+    escolherMelhor('versatil', '⚡ Versátil / Coringa / Mega', 'Fechamento de time flexível ou usuário de Mega Evolução de alta nota.', (p) => p.temMega || p.funcao?.id === 'dano_misto' || p.notaFinal >= 3.5);
+
+    // Se ainda restarem slots vazios até 6 (caso a coleção tenha menos funções distintas)
+    while (slots.length < 6 && slots.length < avaliados.length) {
+      escolherMelhor(`extra_${slots.length + 1}`, `⭐ Reforço #${slots.length + 1}`, 'Destaque competitivo para compor a equipe.', () => true);
+    }
+
+    const notas = slots.map((s) => s.pokemon.notaFinal || 0);
+    const notaMedia = notas.length ? Number((notas.reduce((acc, v) => acc + v, 0) / notas.length).toFixed(3)) : 0;
+
+    let tier = 'Tier B';
+    if (notaMedia >= 3.7) tier = 'Tier S+ (Competitiva de Elite)';
+    else if (notaMedia >= 3.5) tier = 'Tier S (Equipe Muito Forte)';
+    else if (notaMedia >= 3.3) tier = 'Tier A (Equipe Sólida)';
+
+    const motivoFarm = `🌾 ${farmLead.nome} foi eleito o Lead de Farm por apresentar maior velocidade (SPE ${farmLead.ivs?.speed || 16}/32) e dano projetado (Nota ${farmLead.notaFinal.toFixed(2)}), garantindo menor tempo para derrotar monstros (TTK mínimo).`;
+
+    return {
+      slots,
+      farmLead,
+      notaMedia,
+      tier,
+      motivoFarm
+    };
+  }
+
+  const COTACAO_COINS_POR_GEMA = 2_400_000;
+
+  function estimarValorMercado(pk, precoCompra = 0) {
+    if (!pk) return null;
+    const p = pk.melhorFormaFinal ? pk : (avaliarPokemon(pk) || pk);
+
+    const nota = Number(p.notaFinal || p.melhorFormaFinal?.notaFinal || p.notaAtual || p.nota || 2.5);
+    const qualidade = Number(p.qualidade ?? p.quality ?? 1.0);
+    const potencia = Number(p.potencia ?? 1);
+    const shiny = Boolean(p.shiny || p.isShiny);
+    const ivs = p.ivs || {};
+
+    // 1. Base por Faixa de Nota Competitiva
+    let baseMinCoins = 6_000_000;
+    let baseMaxCoins = 14_000_000;
+
+    if (nota >= 3.7) {
+      // Tier S+ (Elite)
+      baseMinCoins = 90_000_000;
+      baseMaxCoins = 160_000_000;
+    } else if (nota >= 3.5) {
+      // Tier S (Muito Forte / Vale a Pena)
+      baseMinCoins = 58_000_000;
+      baseMaxCoins = 85_000_000;
+    } else if (nota >= 3.3) {
+      // Tier A (Forte / Exemplo do Hypno 42M -> 45M a 50M)
+      baseMinCoins = 42_000_000;
+      baseMaxCoins = 50_000_000;
+    } else if (nota >= 3.1) {
+      // Tier B+
+      baseMinCoins = 22_000_000;
+      baseMaxCoins = 36_000_000;
+    } else if (nota >= 2.8) {
+      // Tier B
+      baseMinCoins = 12_000_000;
+      baseMaxCoins = 22_000_000;
+    }
+
+    // 2. Multiplicadores de Qualidade e Potência
+    let mult = 1.0;
+    if (qualidade >= 1.45) mult += 0.35;
+    else if (qualidade >= 1.35) mult += 0.20;
+    else if (qualidade >= 1.20) mult += 0.10;
+
+    if (potencia >= 5) mult += 0.50;
+    else if (potencia === 4) mult += 0.30;
+    else if (potencia === 3) mult += 0.15;
+    else if (potencia === 2) mult += 0.05;
+
+    // IVs Altos (>= 28)
+    const ivsAltos = Object.values(ivs).filter((v) => Number(v) >= 28).length;
+    if (ivsAltos >= 4) mult += 0.30;
+    else if (ivsAltos >= 2) mult += 0.15;
+    else if (ivsAltos >= 1) mult += 0.05;
+
+    // Shiny multiplica por 2.8x
+    if (shiny) mult *= 2.8;
+
+    let minCoins = Math.round((baseMinCoins * mult) / 1_000_000) * 1_000_000;
+    let maxCoins = Math.round((baseMaxCoins * mult) / 1_000_000) * 1_000_000;
+
+    // 3. Ajuste se preço de compra informado (ex.: comprei por 42M, revendo por 45M a 50M)
+    const pc = Number(precoCompra) || 0;
+    if (pc > 0) {
+      const margemMin = Math.round(pc * 1.08 / 1_000_000) * 1_000_000;
+      const margemMax = Math.round(pc * 1.20 / 1_000_000) * 1_000_000;
+      minCoins = Math.max(minCoins, margemMin);
+      maxCoins = Math.max(maxCoins, margemMax, minCoins + 2_000_000);
+    }
+
+    if (maxCoins < minCoins) maxCoins = minCoins + 2_000_000;
+
+    // 4. Conversão para Gemas
+    const minGemas = Math.max(1, Math.round(minCoins / COTACAO_COINS_POR_GEMA));
+    const maxGemas = Math.max(minGemas, Math.round(maxCoins / COTACAO_COINS_POR_GEMA));
+
+    const fmtCoinsCurto = (v) => {
+      if (v >= 1_000_000) {
+        const m = v / 1_000_000;
+        return Number.isInteger(m) ? `${m}M` : `${m.toFixed(1)}M`;
+      }
+      return `${Math.round(v / 1000)}k`;
+    };
+
+    const textoCoins = `${fmtCoinsCurto(minCoins)} – ${fmtCoinsCurto(maxCoins)} Coins`;
+    const textoGemas = minGemas === maxGemas ? `${minGemas} Gemas` : `${minGemas} – ${maxGemas} Gemas`;
+    const resumo = `${textoCoins} ou ${textoGemas}`;
+
+    return {
+      minCoins,
+      maxCoins,
+      minGemas,
+      maxGemas,
+      textoCoins,
+      textoGemas,
+      resumo,
+      cotacaoGemaCoins: COTACAO_COINS_POR_GEMA
+    };
+  }
+
+  const TAXA_MERCADO_PADRAO = 15; // 15% de taxa cobrada pelo mercado do jogo
+
+  function calcularPrecoVendaFlip({ precoCompra, margemPct = 15, taxaMercadoPct = TAXA_MERCADO_PADRAO, moeda = 'gold' }) {
+    const pc = Number(precoCompra) || 0;
+    const m = Math.max(1, Number(margemPct) || 15);
+    const t = Math.max(0, Math.min(50, Number(taxaMercadoPct) || TAXA_MERCADO_PADRAO));
+
+    // Lucro líquido que o jogador quer limpo no bolso
+    const lucroLiquidoDesejado = pc * (m / 100);
+    const valorLiquidoDesejado = pc + lucroLiquidoDesejado;
+
+    // Preço bruto no anúncio que, após descontada a taxa t%, entrega exatamente o valor líquido:
+    // precoVenda * (1 - t/100) = valorLiquidoDesejado => precoVenda = valorLiquidoDesejado / (1 - t/100)
+    const divisor = Math.max(0.01, 1 - (t / 100));
+    const precoBruto = valorLiquidoDesejado / divisor;
+
+    let precoVendaSugerido = Math.round(precoBruto);
+    if (moeda === 'gold' && precoVendaSugerido >= 1_000_000) {
+      precoVendaSugerido = Math.round(precoVendaSugerido / 100_000) * 100_000;
+    }
+
+    const taxaPaga = Math.round(precoVendaSugerido * (t / 100));
+    const valorLiquidoRecebido = precoVendaSugerido - taxaPaga;
+    const lucroLiquidoReal = valorLiquidoRecebido - pc;
+    const margemRealPct = pc > 0 ? Number(((lucroLiquidoReal / pc) * 100).toFixed(1)) : m;
+
+    const fmtMoeda = (val) => {
+      if (moeda === 'orb') return `${Math.round(val)} Gemas`;
+      if (val >= 1_000_000) {
+        const mi = val / 1_000_000;
+        return Number.isInteger(mi) ? `${mi}M Coins` : `${mi.toFixed(1)}M Coins`;
+      }
+      return `${Number(val).toLocaleString('pt-BR')} Coins`;
+    };
+
+    return {
+      precoCompra: pc,
+      margemPct: m,
+      taxaMercadoPct: t,
+      lucroLiquidoDesejado,
+      precoVendaSugerido,
+      taxaPaga,
+      valorLiquidoRecebido,
+      lucroLiquidoReal,
+      margemRealPct,
+      textoPrecoVenda: fmtMoeda(precoVendaSugerido),
+      textoLucroLiquido: fmtMoeda(lucroLiquidoReal),
+      moeda
+    };
+  }
+
+  function analisarDestinoPokemon({ pokemon, equipe = [], margemPct = 15, taxaMercadoPct = TAXA_MERCADO_PADRAO, precoCompra = 0, corteTime = 5 }) {
+    if (!pokemon) return null;
+    const extrairNota = (obj) => {
+      if (!obj) return 0;
+      if (obj.notaFinal != null) return Number(obj.notaFinal);
+      if (obj.nota != null) return Number(obj.nota);
+      const av = obj.melhorFormaFinal ? obj : avaliarPokemon(obj);
+      return Number(av?.notaFinal || av?.notaAtual || 0);
+    };
+
+    const p = pokemon.melhorFormaFinal ? pokemon : (avaliarPokemon(pokemon) || pokemon);
+    const notaP = extrairNota(pokemon);
+
+    const equipeAvaliados = (Array.isArray(equipe) ? equipe : [])
+      .map((m) => ({
+        ...(m.melhorFormaFinal ? m : (avaliarPokemon(m) || m)),
+        nome: m.nome || m.speciesName || 'Pokémon',
+        notaFinalCalc: extrairNota(m)
+      }))
+      .sort((a, b) => b.notaFinalCalc - a.notaFinalCalc);
+
+    const tamanhoEquipe = equipeAvaliados.length;
+    const corte = Math.min(Math.max(1, Number(corteTime) || 5), Math.max(tamanhoEquipe, 1));
+
+    let posicaoNoTime = 1;
+    for (let i = 0; i < equipeAvaliados.length; i++) {
+      if (notaP < equipeAvaliados[i].notaFinalCalc) {
+        posicaoNoTime = i + 2;
+      }
+    }
+
+    const membroCorte = equipeAvaliados[corte - 1] || null;
+    const notaMembroCorte = membroCorte ? membroCorte.notaFinalCalc : 0;
+    const membro4 = equipeAvaliados[3] || null;
+    const notaMembro4 = membro4 ? membro4.notaFinalCalc : 0;
+
+    let ehUpgrade = false;
+    let motivo = '';
+    let acao = 'VENDER';
+
+    if (tamanhoEquipe < corte) {
+      ehUpgrade = true;
+      acao = 'MANTER';
+      motivo = `Equipe incompleta (${tamanhoEquipe}/${corte} titulares). MANTER para compor o time!`;
+    } else if (posicaoNoTime <= 4 || (membro4 && notaP > notaMembro4)) {
+      ehUpgrade = true;
+      acao = 'MANTER';
+      const superado = membro4 ? `${membro4.nome} (Nota ${notaMembro4.toFixed(2)})` : 'o 4º titular';
+      motivo = `Mais forte que o 4º titular! Supera ${superado} com Nota ${notaP.toFixed(2)}. MANTER PARA EQUIPE!`;
+    } else if (posicaoNoTime <= corte || (membroCorte && notaP > notaMembroCorte)) {
+      ehUpgrade = true;
+      acao = 'MANTER';
+      const superado = membroCorte ? `${membroCorte.nome} (Nota ${notaMembroCorte.toFixed(2)})` : 'o 5º titular';
+      motivo = `Mais forte que o 5º titular (${superado}). MANTER para reserva ou troca tática!`;
+    } else {
+      ehUpgrade = false;
+      acao = 'VENDER';
+      const piorTitular = equipeAvaliados[corte - 1];
+      const nomePior = piorTitular ? `${piorTitular.nome} (Nota ${piorTitular.notaFinalCalc.toFixed(2)})` : 'os titulares';
+      motivo = `Inferior aos ${corte} titulares da equipe (abaixo de ${nomePior}). RECOMENDADO PARA VENDA (FLIP)!`;
+    }
+
+    const flip = calcularPrecoVendaFlip({
+      precoCompra,
+      margemPct,
+      taxaMercadoPct,
+      moeda: pokemon.moeda || 'gold'
+    });
+
+    return {
+      pokemon: p,
+      acao,
+      ehUpgrade,
+      posicaoNoTime,
+      corteTime: corte,
+      motivo,
+      membroSubstituido: ehUpgrade ? (equipeAvaliados[corte - 1] || null) : null,
+      flip
     };
   }
 
   return {
     STAT_KEYS,
     NOTA_MINIMA_VALE_A_PENA,
+    COTACAO_COINS_POR_GEMA,
+    TAXA_MERCADO_PADRAO,
     ESPECIES,
     EVOLUCOES_RAMIFICADAS,
     MEGAS_POR_DEX,
@@ -369,8 +901,15 @@
     limitesScoreEspecie,
     calcularNota,
     classificarVocacao,
+    classificarFuncao,
+    analisarSinergiaStats,
     obterDestinosEvolucao,
     obterFormasFinais,
-    avaliarPokemon
+    avaliarPokemon,
+    compararPokemons,
+    sugerirEquipe,
+    estimarValorMercado,
+    calcularPrecoVendaFlip,
+    analisarDestinoPokemon
   };
 });

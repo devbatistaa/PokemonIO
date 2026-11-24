@@ -320,25 +320,678 @@ main {
 }
 
 .form-regra {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.form-regra.tipo-item .so-poke,
+.form-regra.tipo-pokemon .so-item {
+  display: none !important;
+}
+
+/* Novo Layout de Cards do Sniper */
+.bloco-tipo-alvo {
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.linha-tipo-select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.linha-tipo-select label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--texto);
+}
+
+.sn-select-tipo {
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--texto);
+  border: 1px solid var(--borda);
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.escolha-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn-escolher-alvo {
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: var(--destaque);
+  color: var(--bg);
+  font-weight: 700;
+  font-size: 12px;
+  border: none;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.btn-escolher-alvo:hover {
+  opacity: 0.9;
+}
+
+.item-escolhido,
+.especie-escolhida {
+  color: var(--suave);
+  font-size: 12px;
+}
+
+.bloco-tipo-alvo input[name="alvo"] {
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--borda);
+  color: var(--texto);
+  font-size: 13px;
+}
+
+/* Card 2: Competitivo & Sinergia */
+.card-competitivo {
+  background: rgba(56, 189, 248, 0.05);
+  border: 1px solid rgba(56, 189, 248, 0.3) !important;
+  border-radius: 8px;
+  padding: 10px 12px !important;
+  margin: 0;
+  display: flex !important;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.card-competitivo legend {
+  color: #38bdf8 !important;
+  font-weight: 700;
+  font-size: 12px;
+  padding: 0 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.select-funcao-competitiva {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--texto);
+  border: 1px solid var(--borda);
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.grid-stats-competitivos {
   display: grid;
   grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.grid-stats-competitivos label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--suave);
+}
+
+.grid-stats-competitivos input {
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--texto);
+  border: 1px solid var(--borda);
+  font-weight: 700;
+}
+
+.preset-competitivo-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(251, 191, 36, 0.1);
+  border: 1px solid rgba(251, 191, 36, 0.3);
+  border-radius: 6px;
+  padding: 6px 10px;
+  cursor: pointer;
+  color: #fbbf24;
+  font-size: 12px;
+}
+
+/* Card 3: Modo de Compra */
+.card-modo-compra {
+  background: rgba(34, 197, 94, 0.05);
+  border: 1px solid rgba(34, 197, 94, 0.3) !important;
+  border-radius: 8px;
+  padding: 10px 12px !important;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
   gap: 6px;
 }
 
-.form-regra input[name="alvo"],
-.form-regra button {
-  grid-column: span 2;
+.card-modo-compra legend {
+  color: #22c55e !important;
+  font-weight: 700;
+  font-size: 12px;
+  padding: 0 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
 }
 
-.form-regra label {
+.switch-aprovacao-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.switch-aprovacao-wrap input[type="checkbox"] {
+  margin-top: 3px;
+  transform: scale(1.15);
+}
+
+.switch-aprovacao-texto {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.switch-aprovacao-texto strong {
+  color: var(--texto);
+  font-size: 13px;
+}
+
+.switch-aprovacao-texto small {
+  color: var(--suave);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+/* Card 4: Tetos de Preço & Limites */
+.card-precos {
+  background: var(--painel-2);
+  border: 1px solid var(--borda) !important;
+  border-radius: 8px;
+  padding: 10px 12px !important;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.card-precos legend {
+  color: var(--suave);
+  font-weight: 700;
+  font-size: 12px;
+  padding: 0 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.grid-tetos-precos {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+}
+
+.grid-tetos-precos label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--suave);
+}
+
+.grid-tetos-precos input {
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--texto);
+  border: 1px solid var(--borda);
+}
+
+/* Card 5: Filtros Avançados */
+.grupo-filtro-detalhes {
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+
+.sumario-filtros-avancados {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--suave);
+  user-select: none;
+  outline: none;
+}
+
+.sumario-filtros-avancados:hover {
+  color: var(--texto);
+}
+
+.conteudo-filtros-avancados {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+/* Seção de Ofertas Manuais do Sniper */
+.secao-sugestoes-sniper {
+  flex: 3;
+  min-height: 380px;
+  margin-bottom: 12px;
+  background: rgba(34, 197, 94, 0.04);
+  border: 1px solid rgba(34, 197, 94, 0.3);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+}
+
+.secao-sugestoes-sniper .cabecalho-log {
+  margin-bottom: 8px;
+}
+
+.secao-sugestoes-sniper .cabecalho-log h2 {
+  color: #22c55e;
+  font-size: 14px;
+  font-weight: 700;
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.form-regra.tipo-item .so-poke,
-.form-regra.tipo-pokemon .so-item {
-  display: none;
+.sugestoes-sniper {
+  flex: 1;
+  max-height: 580px;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
+  gap: 12px;
+  padding: 4px;
+}
+
+.sugestoes-sniper .sugestao {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: #18221b;
+  border: 1px solid rgba(34, 197, 94, 0.4);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  transition: all 0.15s ease;
+}
+
+.sugestoes-sniper .sugestao:hover {
+  border-color: rgba(34, 197, 94, 0.7);
+  background: #1b281f;
+}
+
+/* Card de Revisão Completa de Pokémon */
+.sugestao-revisao {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  background: #162019;
+  border: 1.5px solid rgba(34, 197, 94, 0.5);
+  border-radius: 10px;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.4);
+  transition: all 0.15s ease;
+}
+
+.sugestao-revisao:hover {
+  border-color: #22c55e;
+  background: #1a271e;
+  box-shadow: 0 4px 16px rgba(34, 197, 94, 0.2);
+}
+
+.sug-revisao-topo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sug-revisao-sprite-wrap {
+  width: 50px;
+  height: 50px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+.sug-revisao-sprite-wrap img {
+  width: 44px;
+  height: 44px;
+  image-rendering: pixelated;
+  object-fit: contain;
+}
+
+.sug-revisao-ident {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sug-revisao-nome-linha {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sug-revisao-nome {
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.sug-revisao-nivel {
+  font-size: 11px;
+  color: var(--texto-suave);
+}
+
+.sug-revisao-badges {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.sug-revisao-projecao {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 11px;
+}
+
+.sug-revisao-proj-col {
+  display: flex;
+  flex-direction: column;
+}
+
+.sug-revisao-proj-col small {
+  color: var(--texto-suave);
+  font-size: 10px;
+}
+
+.sug-revisao-proj-col b {
+  font-size: 13px;
+  color: #4ade80;
+}
+
+.sug-revisao-ivs {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+}
+
+.sug-revisao-iv-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 4px 2px;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 4px;
+  font-size: 10px;
+}
+
+.sug-revisao-iv-chip.top {
+  background: rgba(34, 197, 94, 0.2);
+  border-color: rgba(34, 197, 94, 0.5);
+  color: #4ade80;
+  font-weight: 800;
+}
+
+.sug-revisao-iv-nome {
+  font-size: 9px;
+  color: var(--texto-suave);
+  font-weight: 700;
+}
+
+.sug-revisao-decisao-box {
+  border-radius: 6px;
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+}
+
+.sug-revisao-decisao-box.manter {
+  background: rgba(34, 197, 94, 0.12);
+  border: 1px solid rgba(34, 197, 94, 0.45);
+}
+
+.sug-revisao-decisao-box.vender {
+  background: rgba(59, 130, 246, 0.12);
+  border: 1px solid rgba(59, 130, 246, 0.45);
+}
+
+.sug-revisao-decisao-topo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.sug-decisao-badge {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.sug-decisao-badge.manter {
+  color: #4ade80;
+}
+
+.sug-decisao-badge.vender {
+  color: #60a5fa;
+}
+
+.sug-decisao-flip-preco {
+  font-size: 11px;
+  font-weight: 800;
+  color: #fde047;
+}
+
+.sug-revisao-decisao-motivo {
+  font-size: 11px;
+  color: var(--texto);
+  line-height: 1.3;
+}
+
+.sug-revisao-estimativa-box {
+  background: linear-gradient(135deg, rgba(234, 179, 8, 0.12), rgba(202, 138, 4, 0.05));
+  border: 1px solid rgba(234, 179, 8, 0.4);
+  border-radius: 6px;
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+}
+
+.sug-revisao-est-topo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: #fde047;
+  font-weight: 700;
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.sug-revisao-est-valores {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sug-revisao-est-coins {
+  font-size: 13px;
+  font-weight: 800;
+  color: #fde047;
+}
+
+.sug-revisao-est-gemas {
+  font-size: 13px;
+  font-weight: 800;
+  color: #93c5fd;
+}
+
+.sug-revisao-rodape {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.sug-revisao-preco-box {
+  display: flex;
+  flex-direction: column;
+}
+
+.sug-revisao-preco-label {
+  font-size: 10px;
+  color: var(--texto-suave);
+}
+
+.sug-revisao-preco-val {
+  font-size: 15px;
+  font-weight: 800;
+  color: #fbbf24;
+}
+
+.sug-revisao-botoes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sug-revisao-btn-comprar {
+  background: #22c55e;
+  color: #022c0e;
+  border: 1px solid #16a34a;
+  font-weight: 800;
+  font-size: 13px;
+  padding: 7px 16px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.sug-revisao-btn-comprar:hover {
+  background: #4ade80;
+  transform: scale(1.04);
+}
+
+.sug-revisao-btn-ignorar {
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+  color: var(--texto-suave);
+  padding: 6px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.sug-revisao-btn-ignorar:hover {
+  color: #fff;
+  background: var(--hover);
+}
+
+.sugestoes-sniper .sug-linha-topo {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sugestoes-sniper .sug-linha-topo b {
+  font-size: 14px;
+  color: #fff;
+}
+
+.sugestoes-sniper .sugestao-sprite,
+.sugestoes-sniper .sugestao img {
+  width: 44px;
+  height: 44px;
+  image-rendering: pixelated;
+  object-fit: contain;
+}
+
+.sugestoes-sniper .sug-resumo-destaque {
+  font-size: 12px;
+  color: #38bdf8;
+  font-weight: 700;
+  margin: 3px 0;
+}
+
+.sugestoes-sniper .preco-sug b {
+  font-size: 14px;
+  color: #fbbf24;
+}
+
+.sugestoes-sniper .sugestao .comprar {
+  background: #22c55e;
+  color: #022c0e;
+  border: 1px solid #16a34a;
+  font-weight: 800;
+  font-size: 13px;
+  padding: 7px 16px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.sugestoes-sniper .sugestao .comprar:hover {
+  background: #4ade80;
+  transform: scale(1.04);
+}
+
+.sugestoes-sniper .sugestao .discreto {
+  padding: 6px 12px;
+  font-size: 12px;
 }
 
 .lista-regras {
@@ -381,11 +1034,43 @@ main {
   align-items: center;
 }
 
+.acoes-cabecalho-log {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.filtro-log-mercado-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--suave);
+  cursor: pointer;
+  user-select: none;
+  background: var(--painel-2);
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--borda);
+  transition: all 0.15s ease;
+}
+
+.filtro-log-mercado-wrap input {
+  margin: 0;
+  cursor: pointer;
+}
+
+.filtro-log-mercado-wrap:hover {
+  color: var(--texto);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
 .log {
-  flex: 1;
+  max-height: 95px;
+  flex: none;
   overflow: auto;
   font-family: Consolas, monospace;
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .log .item {
@@ -1494,7 +2179,7 @@ img.sem-sprite-img {
 }
 
 .sorteios {
-  max-height: 38%;
+  max-height: 130px;
   overflow: auto;
   margin-bottom: 10px;
   font-size: 12px;
@@ -4672,6 +5357,66 @@ button.chave.mini.on::after {
   box-shadow: 0 0 10px rgba(59, 130, 246, 0.3);
 }
 
+.calc-subnav-acoes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.calc-btn-subnav-acao {
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+  color: #93c5fd;
+  padding: 8px 14px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.calc-btn-subnav-acao:hover {
+  background: #1e3a8a;
+  border-color: #3b82f6;
+  color: #fff;
+  transform: translateY(-1px);
+}
+
+.calc-btn-subnav-acao.destaque-ouro {
+  background: linear-gradient(135deg, rgba(234, 179, 8, 0.2), rgba(202, 138, 4, 0.3));
+  border: 1px solid rgba(234, 179, 8, 0.6);
+  color: #fde047;
+  box-shadow: 0 0 10px rgba(234, 179, 8, 0.2);
+}
+
+.calc-btn-subnav-acao.destaque-ouro:hover {
+  background: linear-gradient(135deg, #eab308, #ca8a04);
+  color: #000;
+  border-color: #fde047;
+}
+
+.calc-btn-comparar-card {
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+  color: #93c5fd;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.calc-btn-comparar-card:hover {
+  background: #1e3a8a;
+  border-color: #60a5fa;
+  color: #fff;
+}
+
 .calc-criterio-badge {
   display: flex;
   align-items: center;
@@ -4823,32 +5568,44 @@ button.chave.mini.on::after {
 
 /* Grade de Pokémon Capturados */
 .calc-grade-pokemons {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
-  gap: 12px;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 16px;
+  width: 100%;
 }
 
 .calc-poke-card {
-  background: var(--painel);
+  background: var(--painel-2);
   border: 1px solid var(--borda);
-  border-radius: 8px;
+  border-radius: 10px;
   padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 10px;
   transition: all 0.2s ease;
   position: relative;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
 }
 
 .calc-poke-card:hover {
   transform: translateY(-2px);
-  border-color: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.25);
 }
 
 .calc-poke-card.aprovado {
-  border-color: rgba(34, 197, 94, 0.4);
-  background: linear-gradient(145deg, rgba(34, 197, 94, 0.05) 0%, var(--painel) 100%);
-  box-shadow: 0 0 12px rgba(34, 197, 94, 0.1);
+  border-color: rgba(34, 197, 94, 0.5);
+  background: linear-gradient(165deg, rgba(34, 197, 94, 0.08) 0%, rgba(20, 24, 20, 0.85) 30%, var(--painel-2) 100%);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35), 0 0 12px rgba(34, 197, 94, 0.15);
+}
+
+.calc-poke-card.reprovado {
+  border-color: rgba(239, 68, 68, 0.25);
+  background: linear-gradient(165deg, rgba(239, 68, 68, 0.04) 0%, var(--painel-2) 100%);
+  opacity: 0.88;
+}
+
+.calc-poke-card.reprovado:hover {
+  opacity: 1;
 }
 
 .calc-card-topo {
@@ -5067,6 +5824,55 @@ button.chave.mini.on::after {
 }
 
 /* Veredicto do Card */
+.calc-card-valor-mercado {
+  background: linear-gradient(135deg, rgba(234, 179, 8, 0.1), rgba(202, 138, 4, 0.05));
+  border: 1px solid rgba(234, 179, 8, 0.35);
+  border-radius: 6px;
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+}
+
+.calc-valor-mercado-topo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: #fde047;
+  font-weight: 700;
+}
+
+.calc-valor-cotacao {
+  font-size: 10px;
+  color: var(--texto-suave);
+  font-weight: 500;
+}
+
+.calc-valor-mercado-linha {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.calc-valor-coins {
+  font-size: 13px;
+  font-weight: 800;
+  color: #fde047;
+}
+
+.calc-valor-divisor {
+  color: var(--texto-suave);
+  font-size: 11px;
+}
+
+.calc-valor-gemas {
+  font-size: 13px;
+  font-weight: 800;
+  color: #93c5fd;
+}
+
 .calc-card-veredicto {
   padding: 6px 10px;
   border-radius: 6px;
@@ -5479,6 +6285,7 @@ button.chave.mini.on::after {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  width: 100%;
 }
 
 .calc-secao-conta-header {
@@ -5543,6 +6350,7 @@ button.chave.mini.on::after {
   padding: 10px 14px;
   font-size: 14px;
   margin-bottom: 12px;
+  width: 100%;
 }
 
 .calc-btn-voltar-todas {
@@ -5564,8 +6372,9 @@ button.chave.mini.on::after {
 
 .calc-grade-pokemons-inner {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px;
+  width: 100%;
 }
 
 /* Bloco de Mega Evolução no Card */
@@ -5663,6 +6472,38 @@ button.chave.mini.on::after {
   line-height: 1.3;
 }
 
+/* Badges e Tags de Função Competitiva */
+.calc-tag-funcao, .calc-badge-funcao {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+.calc-tag-funcao.funcao-tank, .calc-badge-funcao.funcao-tank {
+  background: rgba(56, 189, 248, 0.15);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+}
+.calc-tag-funcao.funcao-dano_spatk, .calc-badge-funcao.funcao-dano_spatk {
+  background: rgba(192, 132, 252, 0.15);
+  border: 1px solid rgba(192, 132, 252, 0.45);
+  color: #d8b4fe;
+}
+.calc-tag-funcao.funcao-dano_atk, .calc-badge-funcao.funcao-dano_atk {
+  background: rgba(248, 113, 113, 0.15);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fca5a5;
+}
+.calc-tag-funcao.funcao-dano_misto, .calc-badge-funcao.funcao-dano_misto {
+  background: rgba(251, 191, 36, 0.15);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fde047;
+}
+
 /* Simulador: Vocação em destaque no veredicto */
 .calc-sim-vocacao-destaque {
   margin-top: 8px;
@@ -5688,6 +6529,437 @@ button.chave.mini.on::after {
   padding: 1px 4px;
   border-radius: 3px;
   color: var(--texto-suave);
+}
+
+/* ==================================================================
+   Modais da Calculadora: Comparador e Sugestão de Equipe & Farm
+   ================================================================== */
+
+.calc-modal-comparador-caixa {
+  width: 900px;
+  max-width: 95vw;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.calc-comp-seletores {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+}
+
+.calc-comp-seletor-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.calc-comp-seletor-col label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--texto-suave);
+}
+
+.calc-select-comparar {
+  width: 100%;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  padding: 8px 10px;
+  color: var(--texto);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.calc-select-comparar:focus {
+  outline: none;
+  border-color: #3b82f6;
+}
+
+.calc-comp-vs {
+  font-size: 18px;
+  font-weight: 900;
+  color: #f59e0b;
+  padding-bottom: 8px;
+  user-select: none;
+}
+
+.calc-comp-resultado {
+  overflow-y: auto;
+  max-height: calc(90vh - 180px);
+  padding: 4px;
+}
+
+.calc-comp-grade {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.calc-comp-card-pokemon {
+  background: var(--painel-2);
+  border: 1.5px solid var(--borda);
+  border-radius: 10px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  position: relative;
+  transition: all 0.2s ease;
+}
+
+.calc-comp-card-pokemon.vencedor {
+  border-color: #22c55e;
+  background: linear-gradient(180deg, rgba(34, 197, 94, 0.08), var(--painel-2));
+  box-shadow: 0 0 16px rgba(34, 197, 94, 0.2);
+}
+
+.calc-comp-card-pokemon.perdedor {
+  opacity: 0.88;
+}
+
+.calc-comp-selo-vencedor {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #22c55e;
+  color: #000;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: 20px;
+  text-transform: uppercase;
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  box-shadow: 0 2px 8px rgba(34, 197, 94, 0.4);
+}
+
+.calc-comp-poke-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.calc-comp-sprite-wrap {
+  width: 60px;
+  height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+
+.calc-comp-sprite-wrap img {
+  width: 52px;
+  height: 52px;
+  image-rendering: pixelated;
+  object-fit: contain;
+}
+
+.calc-comp-poke-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.calc-comp-poke-info h4 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--texto);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.calc-comp-evolucao-bloco {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+
+.calc-comp-evol-sprite {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.calc-comp-evol-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.calc-comp-evol-nome {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--texto);
+}
+
+.calc-comp-evol-nota {
+  font-size: 14px;
+  font-weight: 800;
+  color: #4ade80;
+}
+
+.calc-comp-evol-nota.reprovada {
+  color: #f87171;
+}
+
+.calc-comp-ivs-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+}
+
+.calc-comp-iv-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 4px;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.calc-comp-iv-col.melhor {
+  background: rgba(34, 197, 94, 0.15);
+  border-color: rgba(34, 197, 94, 0.45);
+  color: #4ade80;
+}
+
+.calc-comp-iv-col.pior {
+  color: var(--texto-suave);
+}
+
+.calc-comp-iv-stat-nome {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--texto-suave);
+  text-transform: uppercase;
+}
+
+.calc-comp-iv-val {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.calc-comp-resumo-banner {
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.15), rgba(37, 99, 235, 0.08));
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  border-radius: 8px;
+  padding: 12px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: #93c5fd;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Modal Sugestão de Equipe & Farm */
+.calc-modal-equipe-caixa {
+  width: 950px;
+  max-width: 96vw;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.calc-equipe-conta-seletor {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.calc-equipe-conteudo {
+  overflow-y: auto;
+  max-height: calc(90vh - 140px);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.calc-banner-farm-lead {
+  background: linear-gradient(135deg, rgba(234, 179, 8, 0.18), rgba(202, 138, 4, 0.1));
+  border: 1.5px solid #eab308;
+  border-radius: 12px;
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  box-shadow: 0 4px 18px rgba(234, 179, 8, 0.15);
+}
+
+.calc-farm-lead-sprite {
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 8px;
+  border: 1px solid rgba(234, 179, 8, 0.4);
+}
+
+.calc-farm-lead-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.calc-farm-lead-tag {
+  align-self: flex-start;
+  background: #eab308;
+  color: #000;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 4px;
+  letter-spacing: 0.5px;
+}
+
+.calc-farm-lead-nome {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: #fde047;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.calc-farm-lead-motivo {
+  font-size: 12px;
+  color: #cbd5e1;
+  line-height: 1.4;
+  margin: 0;
+}
+
+.calc-equipe-resumo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  padding: 10px 16px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.calc-equipe-tier-badge {
+  background: rgba(59, 130, 246, 0.2);
+  border: 1px solid rgba(59, 130, 246, 0.5);
+  color: #93c5fd;
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-weight: 700;
+}
+
+.calc-grid-equipe-slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.calc-slot-card {
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.calc-slot-card:hover {
+  transform: translateY(-2px);
+  border-color: #3b82f6;
+}
+
+.calc-slot-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.calc-slot-papel {
+  font-size: 12px;
+  font-weight: 700;
+  color: #93c5fd;
+}
+
+.calc-slot-corpo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.calc-slot-sprite {
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+}
+
+.calc-slot-dados {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.calc-slot-nome {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--texto);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.calc-slot-nota {
+  font-size: 13px;
+  font-weight: 800;
+  color: #4ade80;
+}
+
+.calc-slot-desc {
+  font-size: 11px;
+  color: var(--texto-suave);
+  line-height: 1.3;
+  margin: 0;
 }
 
 /* ==================================================================
@@ -6188,4 +7460,410 @@ button.chave.mini.on::after {
 .btn-fechar-modal:hover {
   background: var(--hover);
 }
+
+/* ==========================================================================
+   Aba: 💰 Flip / Revenda de Pokémon (Trader)
+   ========================================================================== */
+
+.flip-painel {
+  padding: 16px 20px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 1500px;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
+
+.flip-topo-barra {
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 10px;
+  padding: 14px 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.flip-topo-titulos h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+  color: var(--texto);
+  font-weight: 800;
+}
+
+.flip-topo-titulos .nota {
+  margin: 0;
+  font-size: 12px;
+  color: var(--texto-suave);
+}
+
+.flip-controles-margem {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.flip-margem-campo-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--texto);
+}
+
+.flip-margem-input-grupo {
+  display: flex;
+  align-items: center;
+  background: var(--fundo);
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  padding: 3px 8px;
+  gap: 4px;
+}
+
+#flip-margem-input {
+  width: 48px;
+  background: transparent;
+  border: none;
+  color: #fde047;
+  font-size: 15px;
+  font-weight: 800;
+  text-align: right;
+  outline: none;
+}
+
+.flip-margem-sufixo {
+  font-size: 11px;
+  color: var(--texto-suave);
+}
+
+.flip-botoes-rapidos {
+  display: flex;
+  gap: 4px;
+}
+
+.flip-btn-rapido {
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+  color: var(--texto);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.flip-btn-rapido:hover,
+.flip-btn-rapido.ativo {
+  background: #2563eb;
+  color: #fff;
+  border-color: #60a5fa;
+}
+
+.flip-taxa-badge {
+  background: rgba(239, 68, 68, 0.15);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: #fca5a5;
+  padding: 5px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.flip-metricas-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.flip-metrica-card {
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.flip-metrica-rotulo {
+  font-size: 11px;
+  color: var(--texto-suave);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.flip-metrica-valor {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--texto);
+}
+
+.flip-metrica-card.destaque {
+  border-color: rgba(34, 197, 94, 0.4);
+  background: linear-gradient(135deg, rgba(34, 197, 94, 0.08), transparent);
+}
+
+.flip-metrica-card.destaque .flip-metrica-valor {
+  color: #4ade80;
+  font-size: 18px;
+}
+
+.flip-filtros-barra {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  padding: 8px 14px;
+  flex-wrap: wrap;
+}
+
+.flip-filtros-esq {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.flip-filtros-esq select {
+  background: var(--fundo);
+  border: 1px solid var(--borda);
+  color: var(--texto);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.flip-grid-pokemons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 14px;
+}
+
+.flip-vazio-aviso {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 40px 20px;
+  color: var(--texto-suave);
+  font-size: 14px;
+  background: var(--painel);
+  border: 1px dashed var(--borda);
+  border-radius: 10px;
+}
+
+.flip-card {
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.flip-card:hover {
+  border-color: rgba(96, 165, 250, 0.5);
+  transform: translateY(-2px);
+}
+
+.flip-card.manter {
+  border-left: 4px solid #22c55e;
+}
+
+.flip-card.vender {
+  border-left: 4px solid #3b82f6;
+}
+
+.flip-card-topo {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.flip-card-sprite-wrap {
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  background: var(--painel-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: 1px solid var(--borda);
+}
+
+.flip-card-sprite {
+  width: 44px;
+  height: 44px;
+  image-rendering: pixelated;
+}
+
+.flip-card-ident {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+
+.flip-card-nome-linha {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.flip-card-nome {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--texto);
+}
+
+.flip-card-nivel {
+  font-size: 11px;
+  color: var(--texto-suave);
+}
+
+.flip-card-badges {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.flip-tag-sniper {
+  background: rgba(234, 179, 8, 0.15);
+  color: #fde047;
+  border: 1px solid rgba(234, 179, 8, 0.4);
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+}
+
+.flip-decisao-box {
+  border-radius: 6px;
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+}
+
+.flip-decisao-box.manter {
+  background: rgba(34, 197, 94, 0.12);
+  border: 1px solid rgba(34, 197, 94, 0.45);
+}
+
+.flip-decisao-box.vender {
+  background: rgba(59, 130, 246, 0.12);
+  border: 1px solid rgba(59, 130, 246, 0.45);
+}
+
+.flip-decisao-topo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 800;
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.flip-decisao-box.manter .flip-decisao-topo {
+  color: #4ade80;
+}
+
+.flip-decisao-box.vender .flip-decisao-topo {
+  color: #60a5fa;
+}
+
+.flip-decisao-motivo {
+  font-size: 11px;
+  color: var(--texto);
+  line-height: 1.3;
+}
+
+.flip-financas-box {
+  background: linear-gradient(135deg, rgba(234, 179, 8, 0.12), rgba(202, 138, 4, 0.05));
+  border: 1px solid rgba(234, 179, 8, 0.4);
+  border-radius: 8px;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.flip-financas-linha {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: var(--texto-suave);
+}
+
+.flip-financas-destaque {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 5px;
+  margin-top: 2px;
+  border-top: 1px dashed rgba(234, 179, 8, 0.3);
+}
+
+.flip-preco-anuncio {
+  font-size: 16px;
+  font-weight: 900;
+  color: #fde047;
+}
+
+.flip-lucro-real {
+  font-size: 12px;
+  font-weight: 800;
+  color: #4ade80;
+}
+
+.flip-card-acoes {
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.flip-btn-copiar {
+  flex: 1;
+  background: #2563eb;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: all 0.15s ease;
+}
+
+.flip-btn-copiar:hover {
+  background: #1d4ed8;
+}
+
+.flip-btn-copiar.copiado {
+  background: #16a34a;
+}
+
 

@@ -89,6 +89,8 @@ async function criarMotor({ itensPublicos = [], inicio = T0 } = {}) {
 
   const janela = {
     WebSocket: WebSocketFalso,
+    PokemonCalc: require('../../src/pokemon-calc.js'),
+    __pcCalc: require('../../src/pokemon-calc.js'),
     postMessage(msg) { postagens.push(msg); },
     addEventListener(tipo, fn) { (ouvintesJanela[tipo] ||= []).push(fn); }
   };

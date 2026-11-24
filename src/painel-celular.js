@@ -772,7 +772,8 @@ function semLigar(motivo) {
 
 async function subir() {
   const rede = ipDaRede();
-  if (!rede && !ipTailscale()) return semLigar('Não achei um endereço de rede (Wi-Fi ou cabo) neste computador. Conecte-o à rede e ligue o painel de novo.');
+  const ts = ipTailscale();
+  if (!rede && !ts) return semLigar('Não achei um endereço de rede (Wi-Fi, cabo ou Tailscale) neste computador. Conecte-o à rede e ligue o painel de novo.');
   token = tokenGuardadoOuNovo();
   for (const p of PORTAS) {
     try {
@@ -782,7 +783,7 @@ async function subir() {
       return semLigar(`Não consegui abrir a porta ${p}: ${err.message}`);
     }
     porta = p;
-    ip = rede;
+    ip = rede || ts;
     return resposta();
   }
   return semLigar('As portas 47740 a 47745 estão ocupadas por outro programa. Feche o programa que as usa e ligue o painel de novo.');

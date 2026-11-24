@@ -17,7 +17,7 @@
   };
   // Campos que o celular pode mandar. Pokémon só tem os de teto e limite (criar pokémon fica no PC).
   const CAMPOS_ITEM = ['id', 'tipo', 'alvo', 'itemId', 'modo', 'desconto', 'moedaMedia', 'minVendas', 'aprovar', 'maxGold', 'maxGemas', 'maxQtd'];
-  const CAMPOS_POKEMON = ['id', 'tipo', 'maxGold', 'maxGemas', 'maxQtd'];
+  const CAMPOS_POKEMON = ['id', 'tipo', 'aprovar', 'maxGold', 'maxGemas', 'maxQtd'];
   const CAMPOS_CAPTURA = ['ativo', 'modo', 'ballId', 'reposicao'];
   const CAMPOS_REPOSICAO = ['ativo', 'id', 'abaixoDe', 'qtd', 'limite'];
 

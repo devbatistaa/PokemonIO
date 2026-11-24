@@ -1,5 +1,5 @@
 // Processo principal: janela da central, sessões isoladas das 4 contas e configuração.
-const { app, BrowserWindow, ipcMain, shell, session, net, screen, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, session, net, screen, safeStorage, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -12,6 +12,8 @@ process.on('uncaughtException', (err) => {
 if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.join(app.getPath('appData'), 'pokeidle-central'));
 // Linux: deixa o Chromium escolher entre Wayland e X11 sozinho.
 if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+// Windows: registra o AppUserModelId para notificações nativas da área de trabalho
+if (process.platform === 'win32') app.setAppUserModelId('com.pokeidlecentral.app');
 // Otimizações de desempenho do Chromium para reduzir consumo de CPU/GPU e evitar congelamentos em segundo plano
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 app.commandLine.appendSwitch('enable-gpu-rasterization');
@@ -45,6 +47,9 @@ const DEFAULT_CONFIG = {
     varreduraSeg: 20,
     // Desligado: se duas contas acharem o mesmo anúncio, só a primeira dispara.
     mesmoSorteio: false,
+    // Notificações nativas no desktop quando encontrar ou comprar Pokémon
+    notificacoes: true,
+    notificarItens: false,
     // Um sniper por conta, cada um com as suas regras.
     contas: [0, 1, 2, 3].map(() => ({ ativo: false, regras: [] }))
   },
@@ -344,6 +349,7 @@ function createWindow() {
   win.on('resize', aoMudarJanela);
   win.on('maximize', agendarSalvarJanela);
   win.on('unmaximize', agendarSalvarJanela);
+  win.on('focus', () => { if (win && !win.isDestroyed()) win.flashFrame(false); });
   win.on('close', () => { clearTimeout(timerJanela); salvarJanela(); });
   win.on('closed', () => { win = null; });
 }
@@ -723,6 +729,40 @@ ipcMain.on('celular:acaoResposta', (e, r) => {
   if (!responder) return;
   acoesDoCelular.delete(r.pedido);
   responder({ ok: r.ok === true, motivo: r.motivo || null });
+});
+
+// Notificações nativas do sistema operacional (área de trabalho / Windows Action Center)
+ipcMain.handle('notificacao:enviar', (_e, dados) => {
+  try {
+    if (!Notification.isSupported()) return false;
+    const { titulo, corpo, tag, focar } = dados || {};
+    const notif = new Notification({
+      title: titulo || 'PokeIdle Central',
+      body: corpo || '',
+      silent: false
+    });
+
+    notif.on('click', () => {
+      if (win && !win.isDestroyed()) {
+        if (win.isMinimized()) win.restore();
+        win.show();
+        win.focus();
+        if (focar && win.webContents && !win.webContents.isDestroyed()) {
+          win.webContents.send('notificacao:clicada', { tag, focar });
+        }
+      }
+    });
+
+    notif.show();
+
+    if (win && !win.isDestroyed() && !win.isFocused()) {
+      win.flashFrame(true);
+    }
+    return true;
+  } catch (err) {
+    console.warn('[Main] Falha ao enviar notificação:', err);
+    return false;
+  }
 });
 
 function iniciarApp() {

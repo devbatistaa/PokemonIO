@@ -969,9 +969,10 @@ function motor() {
   function lerAnuncio(a) {
     const ficha = a.ficha || {};
     const itemId = Number(a.itemId || ficha.itemId || 0);
+    const speciesId = Number(ficha.speciesId ?? a.speciesId ?? a.especieId ?? 0);
     // Diamantes saíram do mercado do jogo; se algum anúncio de diamante aparecer, ele não vira pokémon nem item.
     const ehDiamante = a.tipo === 'diamante' || Boolean(ficha.diamante);
-    const ehItem = !ehDiamante && (itemId > 0 || a.tipo === 'item' || Boolean(a.itemNome));
+    const ehItem = !ehDiamante && (itemId > 0 || a.tipo === 'item' || Boolean(a.itemNome) || Boolean(a.categoria) || Boolean(a.category) || (!speciesId && !a.pokemonNome && !ficha.nome));
     // Anúncio de item com nome: o app aprende o nome daquele id (serve para regras escritas pelo nome).
     if (ehItem && itemId && !S.itens[itemId] && (ficha.nome || a.itemNome)) S.itens[itemId] = ficha.nome || a.itemNome;
     const nome = ehDiamante ? 'Diamantes' : ehItem
@@ -983,10 +984,11 @@ function motor() {
       ? Object.values(ivs).reduce((t, v) => t + (Number(v) || 0), 0) : undefined);
     if (!ehItem) amostrar('anuncioPokemon', a);
     return {
-      speciesId: Number(ficha.speciesId ?? a.speciesId ?? a.especieId ?? 0),
+      speciesId,
       nivel: primeiroNumero(ficha.level, a.level, ficha.nivel, a.nivel),
       qualidade: primeiroNumero(ficha.quality, a.quality, ficha.qualidade, a.qualidade),
       ivTotal: ivTotal ?? null,
+      ivs: ivs && typeof ivs === 'object' ? ivs : null,
       tmElemental: Boolean(ficha.tmElemental || a.tmElemental),
       tmAoe: Boolean(ficha.tmAoe || a.tmAoe),
       id: Number(a.id),
@@ -1068,6 +1070,85 @@ function motor() {
     pedidos.slice(0, 8).forEach((x, n) => setTimeout(() => enviar({ t: 'market.item', itemId: x.id, moeda: x.moeda }), 250 * n));
   }
 
+  function classificarFuncaoLocal(bases) {
+    const hp = Number(bases.hp ?? bases.baseHp) || 80;
+    const atk = Number(bases.atk ?? bases.baseAtk) || 80;
+    const def = Number(bases.def ?? bases.baseDef) || 80;
+    const spAtk = Number(bases.spAtk ?? bases.baseSpAtk) || 80;
+    const spDef = Number(bases.spDef ?? bases.baseSpDef) || 80;
+    const bulk = hp + def + spDef;
+    const defTot = def + spDef;
+    const ehTank = (bulk >= 290 && atk < 125 && spAtk < 125) ||
+                   (hp >= 120 && defTot >= 140) ||
+                   (def >= 130 && atk < 95);
+    if (ehTank) return { id: 'tank', nome: 'tank', rotulo: '🛡️ Tank' };
+    if (spAtk - atk >= 15) return { id: 'dano_spatk', nome: 'dano_spatk', rotulo: '🔮 Dano Especial' };
+    if (atk - spAtk >= 15) return { id: 'dano_atk', nome: 'dano_atk', rotulo: '⚔️ Dano Físico' };
+    return { id: 'dano_misto', nome: 'dano_misto', rotulo: '⚡ Dano Misto' };
+  }
+
+  function avaliarSinergiaLocal(an, regra) {
+    const c = window.__pcCalc || window.PokemonCalc;
+    if (c && typeof c.analisarSinergiaStats === 'function') {
+      return c.analisarSinergiaStats(an, {
+        funcaoDesejada: regra.funcaoDesejada,
+        notaProjetadaMin: regra.notaProjetadaMin,
+        ivChaveMin: regra.ivChaveMin
+      });
+    }
+
+    const minNota = Number(regra.notaProjetadaMin || 0);
+    const minIvChave = Number(regra.ivChaveMin || 0);
+    const funcaoDesejada = regra.funcaoDesejada || '';
+    const ivs = an.ivs || {};
+
+    let espFinal = null;
+    if (tiposDasEspecies && an.speciesId) {
+      let curr = tiposDasEspecies.get(an.speciesId);
+      const vistos = new Set([an.speciesId]);
+      while (curr && curr.evolvesToId && curr.evolvesToId > 0 && curr.evolvesToId < 3000 && !vistos.has(curr.evolvesToId)) {
+        vistos.add(curr.evolvesToId);
+        const prox = tiposDasEspecies.get(curr.evolvesToId);
+        if (!prox) break;
+        curr = prox;
+      }
+      espFinal = curr;
+    }
+
+    const bases = espFinal ? {
+      hp: espFinal.baseHp, atk: espFinal.baseAtk, def: espFinal.baseDef,
+      spAtk: espFinal.baseSpAtk, spDef: espFinal.baseSpDef, speed: espFinal.baseSpeed
+    } : null;
+
+    const funcao = classificarFuncaoLocal(bases || { hp: 80, atk: 80, def: 80, spAtk: 80, spDef: 80, speed: 80 });
+
+    if (funcaoDesejada && funcaoDesejada !== 'qualquer' && funcao.id !== funcaoDesejada) {
+      return { aprovado: false };
+    }
+
+    if (minNota > 0 && an.nota != null && an.nota > 0) {
+      if (an.nota < minNota) return { aprovado: false };
+    }
+
+    if (minIvChave > 0 && an.ivs) {
+      let ok = false;
+      if (funcao.id === 'tank') {
+        ok = (Number(ivs.hp) >= minIvChave) || (Number(ivs.def) >= minIvChave) || (Number(ivs.spDef) >= minIvChave);
+      } else if (funcao.id === 'dano_spatk') {
+        ok = Number(ivs.spAtk) >= minIvChave;
+      } else if (funcao.id === 'dano_atk') {
+        ok = Number(ivs.atk) >= minIvChave;
+      } else {
+        ok = Math.max(Number(ivs.atk) || 0, Number(ivs.spAtk) || 0) >= minIvChave;
+      }
+      if (!ok) return { aprovado: false };
+    }
+
+    const nomeFinal = espFinal?.nome || an.nome;
+    const resumo = `${nomeFinal} · Nota: ${an.nota || '—'} · Função: ${funcao.rotulo}`;
+    return { aprovado: true, funcao, notaFinal: an.nota, resumoFormatado: resumo };
+  }
+
   function casa(regra, an) {
     // Diamantes saíram do Mercado da Comunidade: regras antigas do tipo 'diamante' não casam com nada.
     if (regra.tipo === 'diamante') return false;
@@ -1079,7 +1160,8 @@ function motor() {
         return limite != null && an.preco <= limite;
       }
     } else {
-      if (an.ehItem || an.ehDiamante) return false;
+      // Regra de Pokémon: itens, diamantes ou anúncios sem espécie válida NUNCA passam
+      if (an.ehItem || an.ehDiamante || !an.speciesId || an.speciesId <= 0) return false;
       if (regra.especieId && an.speciesId ? an.speciesId !== Number(regra.especieId) : (regra.alvo && norm(regra.alvo) !== norm(an.nome))) return false;
       if (regra.semOutland !== false && ehOutland(an)) return false;
       if (regra.soShiny && !an.shiny) return false;
@@ -1093,6 +1175,13 @@ function motor() {
       if (!dentro(an.ivTotal, regra.ivMin, regra.ivMax)) return false;
       if (!dentro(an.qualidade, regra.qualidadeMin, regra.qualidadeMax)) return false;
       if (!dentro(an.nota, regra.notaMin, regra.notaMax)) return false;
+
+      // Análise Competitiva Inteligente (Função, Nota Projetada Final e IVs Chave)
+      if (regra.funcaoDesejada || Number(regra.notaProjetadaMin) > 0 || Number(regra.ivChaveMin) > 0) {
+        const analise = avaliarSinergiaLocal(an, regra);
+        if (!analise.aprovado) return false;
+        an.__analise = analise;
+      }
     }
     if (an.moeda === 'gold') return Number(regra.maxGold) > 0 && an.preco <= Number(regra.maxGold);
     if (an.moeda === 'orb') return Number(regra.maxGemas) > 0 && an.preco <= Number(regra.maxGemas);
@@ -1144,11 +1233,35 @@ function motor() {
     sugestoes.set(an.id, { an, regra, qtd, em: Date.now() });
     const md = an.ehItem ? mediaDe(an.itemId, an.moeda) : null;
     postar('sugestao', {
-      id: an.id, nome: an.nome, itemId: an.itemId, preco: an.preco, moeda: an.moeda, qtd,
-      media: md ? Math.round(md.media) : null, pctMedia: md ? Math.round((an.preco / md.media) * 100) : null,
-      compravelEm: an.compravelEm || 0, agoraServidor: agoraServidor(), regraId: regra.id
+      id: an.id,
+      nome: an.nome,
+      speciesId: an.speciesId || 0,
+      itemId: an.itemId,
+      preco: an.preco,
+      moeda: an.moeda,
+      qtd,
+      nivel: an.nivel || 1,
+      qualidade: an.qualidade || 1,
+      potencia: an.potencia || 1,
+      shiny: Boolean(an.shiny),
+      ivs: an.ivs || null,
+      ivTotal: an.ivTotal || null,
+      nota: an.nota || null,
+      tmElemental: an.tmElemental || false,
+      tmAoe: an.tmAoe || false,
+      media: md ? Math.round(md.media) : null,
+      pctMedia: md ? Math.round((an.preco / md.media) * 100) : null,
+      compravelEm: an.compravelEm || 0,
+      agoraServidor: agoraServidor(),
+      regraId: regra.id,
+      tipoRegra: regra.tipo || (an.speciesId ? 'pokemon' : 'item'),
+      resumoFormatado: an.__analise?.resumoFormatado || null,
+      funcao: an.__analise?.funcao || null,
+      notaFinal: an.__analise?.notaFinal || null,
+      analise: an.__analise || null
     });
-    log('info', `Sugestão: ${qtd}× ${an.nome} por ${preco(an.preco)} ${rotuloMoeda(an.moeda)}` +
+    const nomeExibicao = an.__analise ? an.__analise.resumoFormatado : an.nome;
+    log('info', `Sugestão: ${qtd}× ${nomeExibicao} por ${preco(an.preco)} ${rotuloMoeda(an.moeda)}` +
       (md ? ` (${Math.round((an.preco / md.media) * 100)}% da média)` : '') + ' — aguardando sua aprovação.', { id: an.id });
     // Sugestão velha: o anúncio provavelmente já foi vendido.
     for (const [id, sg] of sugestoes) if (Date.now() - sg.em > 30 * 60_000) sugestoes.delete(id);
@@ -1221,7 +1334,8 @@ function motor() {
       const quando = atraso == null ? 'sem retenção'
         : atraso <= JANELA_SORTEIO_MS ? `+${Math.round(atraso)} ms após liberar (dentro do sorteio)`
           : `${atraso < 120_000 ? `${Math.round(atraso / 1000)} s` : `${Math.round(atraso / 60_000)} min`} após liberar (compra direta)`;
-      log('disparo', `${qtd}× ${an.nome} por ${preco(an.preco)} ${rotuloMoeda(an.moeda)} — ${quando}`, { id: an.id });
+      const nomeLog = an.__analise ? an.__analise.resumoFormatado : an.nome;
+      log('disparo', `${qtd}× ${nomeLog} por ${preco(an.preco)} ${rotuloMoeda(an.moeda)} — ${quando}`, { id: an.id });
       abrirSorteio({
         id: an.id, nome: an.nome, preco: an.preco, moeda: an.moeda, qtd, origem, alvo, regraId: regra.id,
         tipo: atraso != null && atraso <= JANELA_SORTEIO_MS ? 'sorteio' : 'direta'
@@ -1231,7 +1345,8 @@ function motor() {
     const espera = an.compravelEm ? Math.max(0, an.compravelEm - agoraServidor()) : 0;
     const md = an.ehItem ? mediaDe(an.itemId, an.moeda) : null;
     const daMedia = md ? ` (${Math.round((an.preco / md.media) * 100)}% da média de ${preco(Math.round(md.media))})` : '';
-    log('agendado', `${an.nome} por ${preco(an.preco)} ${rotuloMoeda(an.moeda)}${daMedia}` +
+    const nomeAgendado = an.__analise ? an.__analise.resumoFormatado : an.nome;
+    log('agendado', `${nomeAgendado} por ${preco(an.preco)} ${rotuloMoeda(an.moeda)}${daMedia}` +
       (espera > 0 ? ` — libera em ${Math.ceil(espera / 1000)} s` : ''), { id: an.id });
     passo();
   }
@@ -1562,7 +1677,7 @@ function motor() {
     controleEm = agora;
     postar('controle', dados);
   }
-  setInterval(enviarControle, 5000);
+  setInterval(enviarControle, 1000);
 
   // Ações que o celular pede. A central manda { tipo: 'acaoJogo', acao, params, pedido }. Antes de mandar a
   // mensagem ao jogo, confere com o estado da conta: hunt liberada, pokémon na equipe ou no depósito, slot

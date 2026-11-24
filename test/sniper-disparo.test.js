@@ -149,4 +149,15 @@ describe('Sniper: disparo no horário da liberação', () => {
     m.avancar(120_000);
     assert.deepEqual(comprasDo(m), []);
   });
+
+  test('regra de pokémon nunca casa com anúncio de item mesmo com preço abaixo do teto', async () => {
+    // Regra de Pokémon genérica com teto de 50.000 Coins
+    const regraPokeGenerica = regraPokemon({ maxGold: 50_000, alvo: '', especieId: 0 });
+    const m = await sniperLigado({ regras: [regraPokeGenerica] });
+    // Chega anúncio de item por 100 Coins
+    m.pacote({ t: 'market', aba: 'anuncios', anuncios: [anuncioItem(1)] });
+    m.avancar(5000);
+    assert.deepEqual(comprasDo(m), [], 'item não deve ser comprado por regra de pokémon');
+    assert.equal(m.postagensDo('reivindicar').length, 0);
+  });
 });

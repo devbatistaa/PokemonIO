@@ -145,5 +145,204 @@ describe('Calculadora Pokémon e Projeção de Evoluções', () => {
     const garchomp = calc.avaliarPokemon({ speciesId: 445, quality: 1.2, potencia: 1, iv: 100 });
     assert.equal(garchomp.vocacao.tag, 'versatil');
   });
+
+  test('Deve classificar as Funções Competitivas (Tank, Dano Especial, Dano Físico, Dano Misto)', () => {
+    const snorlax = calc.avaliarPokemon({ speciesId: 143, quality: 1.5, potencia: 2, iv: 160 });
+    assert.equal(snorlax.funcao.id, 'tank');
+    assert.equal(snorlax.funcao.rotulo, '🛡️ Tank');
+    assert.ok(snorlax.resumoFuncao.includes('Snorlax'));
+    assert.ok(snorlax.resumoFuncao.includes('função: Tank / Muralha'));
+
+    const gengar = calc.avaliarPokemon({ speciesId: 94, quality: 1.4, potencia: 2, iv: 150 });
+    assert.equal(gengar.funcao.id, 'dano_spatk');
+
+    const machamp = calc.avaliarPokemon({ speciesId: 68, quality: 1.4, potencia: 2, iv: 150 });
+    assert.equal(machamp.funcao.id, 'dano_atk');
+
+    const lucario = calc.avaliarPokemon({ speciesId: 448, quality: 1.4, potencia: 2, iv: 150 });
+    assert.equal(lucario.funcao.id, 'dano_misto');
+  });
+
+  test('Deve analisar sinergia de stats para o Sniper (Nota 3.3+ e IVs 28+)', () => {
+    // Snorlax Tank com HP 31 e Def 29
+    const snorlaxBom = {
+      speciesId: 143,
+      quality: 1.55,
+      potencia: 2,
+      ivs: { hp: 31, atk: 18, def: 29, spAtk: 10, spDef: 28, speed: 12 }
+    };
+    const analiseSnorlax = calc.analisarSinergiaStats(snorlaxBom, {
+      funcaoDesejada: 'tank',
+      notaProjetadaMin: 3.3,
+      ivChaveMin: 28
+    });
+    assert.equal(analiseSnorlax.aprovado, true);
+    assert.equal(analiseSnorlax.funcao.id, 'tank');
+    assert.ok(analiseSnorlax.notaFinal >= 3.3);
+
+    // Gastly que evolui para Gengar (Dano Especial) com Sp. Atk 31
+    const gastlyBom = {
+      speciesId: 92,
+      quality: 1.5,
+      potencia: 2,
+      ivs: { hp: 28, atk: 10, def: 18, spAtk: 31, spDef: 20, speed: 30 }
+    };
+    const analiseGastly = calc.analisarSinergiaStats(gastlyBom, {
+      funcaoDesejada: 'dano_spatk',
+      notaProjetadaMin: 3.3,
+      ivChaveMin: 28
+    });
+    assert.equal(analiseGastly.aprovado, true);
+    assert.equal(analiseGastly.formaFinalNome, 'Gengar');
+    assert.equal(analiseGastly.funcao.id, 'dano_spatk');
+    assert.equal(analiseGastly.ivPrincipal, 31);
+
+    // Gastly com Sp. Atk baixo (15) deve ser reprovado para Dano Especial
+    const gastlyRuim = {
+      speciesId: 92,
+      quality: 1.5,
+      potencia: 2,
+      ivs: { hp: 28, atk: 31, def: 18, spAtk: 15, spDef: 20, speed: 30 }
+    };
+    const analiseGastlyRuim = calc.analisarSinergiaStats(gastlyRuim, {
+      funcaoDesejada: 'dano_spatk',
+      notaProjetadaMin: 3.3,
+      ivChaveMin: 28
+    });
+    assert.equal(analiseGastlyRuim.aprovado, false);
+    assert.ok(analiseGastlyRuim.motivo.includes('abaixo do mínimo'));
+  });
+
+  test('Deve comparar dois Pokémons e apontar o vencedor e diferenças de stats', () => {
+    const charizardA = calc.avaliarPokemon({ speciesId: 6, quality: 1.5, potencia: 2, iv: 160, ivs: { hp: 30, atk: 20, def: 20, spAtk: 31, spDef: 20, speed: 31 } });
+    const blastoiseB = calc.avaliarPokemon({ speciesId: 9, quality: 1.2, potencia: 1, iv: 100, ivs: { hp: 20, atk: 15, def: 20, spAtk: 15, spDef: 20, speed: 10 } });
+
+    const comp = calc.compararPokemons(charizardA, blastoiseB);
+    assert.ok(comp);
+    assert.equal(comp.vencedor, 'a');
+    assert.ok(comp.diffNotaFinal > 0);
+    assert.equal(comp.ivDiffs.spAtk.diff, 16);
+    assert.ok(comp.resumo.includes('Charizard'));
+  });
+
+  test('Deve sugerir equipe equilibrada de 6 Pokémon e coroar o Lead de Farm', () => {
+    const time = [
+      { speciesId: 94, quality: 1.5, potencia: 2, ivs: { hp: 25, atk: 15, def: 18, spAtk: 31, spDef: 20, speed: 31 }, nome: 'Gengar' }, // Farm / SpAtk
+      { speciesId: 143, quality: 1.5, potencia: 2, ivs: { hp: 32, atk: 20, def: 30, spAtk: 10, spDef: 30, speed: 10 }, nome: 'Snorlax' }, // Tank 1
+      { speciesId: 208, quality: 1.4, potencia: 1, ivs: { hp: 28, atk: 25, def: 31, spAtk: 10, spDef: 25, speed: 8 }, nome: 'Steelix' }, // Tank 2
+      { speciesId: 68, quality: 1.5, potencia: 2, ivs: { hp: 28, atk: 31, def: 22, spAtk: 10, spDef: 20, speed: 25 }, nome: 'Machamp' }, // Atk
+      { speciesId: 65, quality: 1.4, potencia: 1, ivs: { hp: 20, atk: 10, def: 15, spAtk: 30, spDef: 20, speed: 30 }, nome: 'Alakazam' }, // SpAtk 2
+      { speciesId: 448, quality: 1.5, potencia: 2, ivs: { hp: 25, atk: 28, def: 20, spAtk: 28, spDef: 20, speed: 28 }, nome: 'Lucario' } // Versátil
+    ];
+
+    const sugestao = calc.sugerirEquipe(time);
+    assert.ok(sugestao);
+    assert.equal(sugestao.slots.length, 6);
+    assert.ok(sugestao.farmLead);
+    assert.equal(sugestao.farmLead.nome, 'Gengar'); // High SpAtk & Speed
+    assert.ok(sugestao.notaMedia >= 3.0);
+    assert.ok(sugestao.motivoFarm.includes('Gengar'));
+  });
+
+  test('Deve estimar o valor de mercado (Coins e Gemas) com precisão para Hypno (exemplo 42M -> 45M a 50M ou 20 Gemas)', () => {
+    // Hypno com nota ~3.3 comprado por 42.000.000
+    const hypno = {
+      speciesId: 97, // Hypno
+      nome: 'Hypno',
+      qualidade: 1.35,
+      potencia: 2,
+      shiny: false,
+      ivs: { hp: 28, atk: 20, def: 25, spAtk: 29, spDef: 28, speed: 26 },
+      nota: 3.32
+    };
+
+    const est = calc.estimarValorMercado(hypno, 42_000_000);
+    assert.ok(est);
+    assert.ok(est.minCoins >= 45_000_000, `minCoins esperado >= 45M, recebido ${est.minCoins}`);
+    assert.ok(est.maxCoins <= 52_000_000 && est.maxCoins >= 48_000_000, `maxCoins esperado ~50M, recebido ${est.maxCoins}`);
+    assert.ok(est.minGemas >= 18 && est.maxGemas <= 22, `Gemas esperadas ~20, recebido ${est.minGemas}-${est.maxGemas}`);
+    assert.ok(est.textoCoins.includes('M Coins'));
+    assert.ok(est.textoGemas.includes('Gemas'));
+  });
+
+  test('Deve calcular preço de venda Flip (+15% líquido descontando a taxa real de 15% do mercado)', () => {
+    // Comprou por 40.000.000, margem 15% líquido, taxa real do mercado de 15%
+    const flip = calc.calcularPrecoVendaFlip({
+      precoCompra: 40_000_000,
+      margemPct: 15,
+      taxaMercadoPct: 15,
+      moeda: 'gold'
+    });
+
+    assert.ok(flip);
+    assert.equal(flip.precoCompra, 40_000_000);
+    assert.equal(flip.margemPct, 15);
+    assert.equal(flip.taxaMercadoPct, 15);
+    // Lucro desejado = 40M * 0.15 = 6M => Líquido = 46M
+    // Preço bruto = 46M / 0.85 = ~54.117.647 => arredondado 54.1M
+    assert.ok(flip.precoVendaSugerido >= 54_000_000 && flip.precoVendaSugerido <= 55_000_000);
+    assert.ok(flip.valorLiquidoRecebido >= 45_900_000);
+    assert.ok(flip.margemRealPct >= 14.8 && flip.margemRealPct <= 15.5);
+  });
+
+  test('Deve decidir entre MANTER e VENDER comparando com time de 5 pokémons (usando taxa padrão de 15%)', () => {
+    // Time do jogador com 5 pokémons (do mais forte ao mais fraco)
+    const equipe = [
+      { speciesId: 6, nome: 'Charizard', nota: 3.8, notaFinal: 3.8, slot: 0 },
+      { speciesId: 9, nome: 'Blastoise', nota: 3.6, notaFinal: 3.6, slot: 1 },
+      { speciesId: 3, nome: 'Venusaur', nota: 3.4, notaFinal: 3.4, slot: 2 },
+      { speciesId: 65, nome: 'Alakazam', nota: 3.2, notaFinal: 3.2, slot: 3 }, // 4º titular
+      { speciesId: 143, nome: 'Snorlax', nota: 3.1, notaFinal: 3.1, slot: 4 }  // 5º titular
+    ];
+
+    // Caso 1: Comprou um Gengar com nota 3.3 (mais forte que o 4º titular Alakazam 3.2)
+    const gengar = {
+      speciesId: 94,
+      nome: 'Gengar',
+      qualidade: 1.35,
+      potencia: 2,
+      nota: 3.3,
+      notaFinal: 3.3
+    };
+
+    const analiseGengar = calc.analisarDestinoPokemon({
+      pokemon: gengar,
+      equipe,
+      corteTime: 5,
+      margemPct: 15,
+      taxaMercadoPct: 15,
+      precoCompra: 30_000_000
+    });
+
+    assert.equal(analiseGengar.acao, 'MANTER');
+    assert.equal(analiseGengar.ehUpgrade, true);
+    assert.equal(analiseGengar.posicaoNoTime, 4);
+    assert.ok(analiseGengar.motivo.includes('Mais forte que o 4º titular'));
+
+    // Caso 2: Comprou um Hypno com nota 2.9 (inferior aos 5 do time)
+    const hypnoFraco = {
+      speciesId: 97,
+      nome: 'Hypno',
+      qualidade: 1.1,
+      potencia: 1,
+      nota: 2.9,
+      notaFinal: 2.9
+    };
+
+    const analiseHypno = calc.analisarDestinoPokemon({
+      pokemon: hypnoFraco,
+      equipe,
+      corteTime: 5,
+      margemPct: 15,
+      taxaMercadoPct: 15,
+      precoCompra: 20_000_000
+    });
+
+    assert.equal(analiseHypno.acao, 'VENDER');
+    assert.equal(analiseHypno.ehUpgrade, false);
+    assert.equal(analiseHypno.posicaoNoTime, 6);
+    assert.ok(analiseHypno.motivo.includes('Inferior aos 5 titulares'));
+    assert.ok(analiseHypno.flip.precoVendaSugerido > 20_000_000);
+  });
 });
 
