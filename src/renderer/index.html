@@ -457,198 +457,99 @@
 
     <section id="vista-sniper" class="vista">
       <div class="colunas">
-        <div class="painel">
-          <h2>Sniper</h2>
-          <p class="nota">Um sniper por conta, cada um com as suas regras. Um pedido por anúncio, dentro da janela de
-            3 s do sorteio, pelo relógio do servidor. Por padrão, se duas contas acharem o mesmo anúncio, só a primeira
-            dispara.</p>
+        <div class="painel painel-regras">
+          <div class="cabecalho-painel-regras">
+            <h2>🎯 Regras do Sniper</h2>
+            <button type="button" id="btn-abrir-nova-regra" class="btn-nova-regra destaque">➕ Nova Regra</button>
+          </div>
 
-          <label class="linha">Conta
-            <select id="sn-conta"></select>
-          </label>
-          <label class="linha"><input type="checkbox" id="sn-ativo"> Sniper ligado nesta conta</label>
-          <h3>Todas as contas</h3>
-          <label class="linha">Margem após liberar (ms)
-            <input type="number" id="sn-margem" min="0" max="2500" step="50">
-          </label>
-          <label class="linha">Varredura do mercado (s)
-            <input type="number" id="sn-varredura" min="10" max="120" step="5">
-          </label>
-          <label class="linha"><input type="checkbox" id="sn-mesmo"> Permitir várias contas no mesmo sorteio</label>
-          <label class="linha"><input type="checkbox" id="sn-notificacoes" checked> 🔔 Notificar na área de trabalho ao achar Pokémon</label>
-          <label class="linha"><input type="checkbox" id="sn-notificar-itens"> 🎒 Notificar também para itens (desligado por padrão)</label>
-
-          <h3>Nova regra</h3>
-          <form id="form-regra" class="form-regra">
-            <!-- 1. Tipo & Alvo -->
-            <div class="bloco-tipo-alvo">
-              <label class="rotulo-tipo">O que você quer procurar?
-                <select name="tipo" class="sn-select-tipo">
-                  <option value="pokemon">🐾 Regra de Pokémon</option>
-                  <option value="item">🎒 Regra de Item</option>
-                </select>
+          <div class="config-topo-sniper">
+            <div class="linha-seletor-conta-sniper">
+              <label class="rotulo-conta-sniper">Conta:
+                <select id="sn-conta"></select>
               </label>
-
-              <!-- Escolha de Pokémon -->
-              <div class="escolha-item so-poke">
-                <button type="button" id="abrir-especies" class="btn-escolher-alvo">🔍 Escolher Pokémon no Catálogo…</button>
-                <span id="especie-escolhida" class="item-escolhido">qualquer espécie</span>
-                <input type="hidden" name="especieId">
-              </div>
-
-              <!-- Escolha de Item -->
-              <div class="escolha-item so-item">
-                <button type="button" id="abrir-catalogo" class="btn-escolher-alvo">🔍 Escolher Item do RMT…</button>
-                <span id="item-escolhido" class="item-escolhido">nenhum item escolhido</span>
-                <input name="itemId" type="number" min="0" placeholder="ID (opcional)" class="so-item" style="max-width: 120px;">
-              </div>
-
-              <input name="alvo" placeholder="Ou digite o nome exato (ex.: Dratini, Water Stone)">
+              <label class="switch-sniper-ativo">
+                <input type="checkbox" id="sn-ativo">
+                <span>Sniper ativo</span>
+              </label>
             </div>
 
-            <!-- 2. Função Competitiva & Sinergia (Destaque Principal para Pokémon) -->
-            <fieldset class="so-poke grupo-filtro card-competitivo">
-              <legend>🏆 Função Competitiva & Sinergia</legend>
-              <div class="linha-seletor-funcao">
-                <label>Função Desejada:
-                  <select name="funcaoDesejada" id="sn-funcao-desejada" class="select-funcao-competitiva">
-                    <option value="">Todas as funções</option>
-                    <option value="tank">🛡️ Tank / Muralha (Snorlax, Blissey, Steelix, Cloyster)</option>
-                    <option value="dano_spatk">🔮 Dano Especial (Sp. Atk / Gengar, Alakazam, Charizard Y)</option>
-                    <option value="dano_atk">⚔️ Dano Físico (Ataque / Machamp, Gyarados, Tyranitar)</option>
-                    <option value="dano_misto">⚡ Dano Misto (Lucario, Greninja, Infernape)</option>
-                  </select>
+            <details class="opcoes-globais-sniper">
+              <summary>⚙️ Opções Gerais (Margem, Varredura e Notificações)</summary>
+              <div class="campos-globais-sniper">
+                <label class="linha">Margem após liberar (ms)
+                  <input type="number" id="sn-margem" min="0" max="2500" step="50">
                 </label>
-              </div>
-              <div class="grid-stats-competitivos">
-                <label>Nota Projetada Mínima:
-                  <input name="notaProjetadaMin" id="sn-nota-projetada" type="number" step="0.1" min="1" max="10" placeholder="ex: 3.3">
+                <label class="linha">Varredura do mercado (s)
+                  <input type="number" id="sn-varredura" min="10" max="120" step="5">
                 </label>
-                <label>IV Chave Mínimo (topo 32):
-                  <input name="ivChaveMin" id="sn-iv-chave" type="number" min="1" max="32" placeholder="ex: 28">
-                </label>
-              </div>
-              <label class="preset-competitivo-wrap">
-                <input type="checkbox" id="sn-preset-competitivo">
-                <span><b>🏆 Preset Competitivo</b> (Preenche Nota ≥ 3.3 e IV Chave ≥ 28)</span>
-              </label>
-            </fieldset>
-
-            <!-- 3. Modo de Execução & Aprovação Manual -->
-            <fieldset class="card-modo-compra">
-              <legend>⚡ Modo de Compra</legend>
-              <label class="switch-aprovacao-wrap">
-                <input type="checkbox" name="aprovar" id="sn-aprovar">
-                <span class="switch-aprovacao-texto">
-                  <strong>✋ Pedir minha aprovação (Compra Manual com 1 clique)</strong>
-                  <small>Quando marcado: a oferta aparece na coluna da direita com todos os status e um botão [Comprar] para você aprovar antes de gastar. Desmarcado: compra automaticamente na hora.</small>
-                </span>
-              </label>
-            </fieldset>
-
-            <!-- 4. Tetos de Preço & Limites -->
-            <fieldset class="card-precos">
-              <legend>💰 Tetos de Preço & Limites</legend>
-              <div class="so-item modo-preco-item">
-                <div class="radios-modo-preco">
-                  <label><input type="radio" name="modo" value="fixo" checked> Teto fixo</label>
-                  <label><input type="radio" name="modo" value="media"> Abaixo da média de 7 dias</label>
-                </div>
-                <div class="so-media campos-media">
-                  <label>Desconto mín. (%)<input name="desconto" type="number" min="1" max="95" value="30"></label>
-                  <label>Moeda
-                    <select name="moedaMedia">
-                      <option value="orb">Gemas</option>
-                      <option value="gold">Coins</option>
-                      <option value="ambas">As duas</option>
-                    </select>
-                  </label>
-                  <label>Mín. vendas semana<input name="minVendas" type="number" min="0" value="5"></label>
-                </div>
-              </div>
-              <div class="grid-tetos-precos">
-                <label>Teto em Coins:
-                  <input name="maxGold" type="number" min="0" placeholder="0 = não compra em coins">
-                </label>
-                <label>Teto em Gemas:
-                  <input name="maxGemas" type="number" min="0" placeholder="0 = não compra em gemas">
-                </label>
-                <label>Limite de unidades:
-                  <input name="maxQtd" type="number" min="0" placeholder="0 = sem limite">
-                </label>
-              </div>
-            </fieldset>
-
-            <!-- 5. Filtros Opcionais de Raridade e Faixas (em menu colapsável limpo) -->
-            <details class="so-poke grupo-filtro-detalhes">
-              <summary class="sumario-filtros-avancados">🔍 Filtros Avançados: Raridades & Faixas (Opcional)</summary>
-              <div class="conteudo-filtros-avancados">
-                <fieldset class="grupo-filtro">
-                  <legend>Raridade & Variantes</legend>
-                  <div class="chips-raridades-grid">
-                    <label><input type="checkbox" name="soShiny"> ✨ Só shiny</label>
-                    <label><input type="checkbox" name="soP5"> <b class="tag p5">P5</b> Apenas P5</label>
-                    <label><input type="checkbox" name="soMega"> 🧬 Mega Evolução</label>
-                    <label><input type="checkbox" name="soLendario"> 👑 Lendários</label>
-                    <label><input type="checkbox" name="soTmElemental"> <b class="tag tm">TM</b> TM Elemental</label>
-                    <label><input type="checkbox" name="soTmAoe"> <b class="tag aoe">AoE</b> TM AoE</label>
-                    <label><input type="checkbox" name="semOutland" checked> Omitir Outland</label>
-                  </div>
-                </fieldset>
-                <fieldset class="grupo-filtro faixas">
-                  <legend>Faixas do Jogo</legend>
-                  <span>Nível</span><input name="nivelMin" type="number" min="1" placeholder="mín"><i>–</i><input name="nivelMax" type="number" min="1" placeholder="máx">
-                  <span>Potência</span><input name="potenciaMin" type="number" min="1" max="5" placeholder="mín"><i>–</i><input name="potenciaMax" type="number" min="1" max="5" placeholder="máx">
-                  <span>IV total</span><input name="ivMin" type="number" min="6" max="192" placeholder="mín"><i>–</i><input name="ivMax" type="number" min="6" max="192" placeholder="máx">
-                  <span>Qualidade</span><input name="qualidadeMin" inputmode="decimal" placeholder="mín"><i>–</i><input name="qualidadeMax" inputmode="decimal" placeholder="máx">
-                  <span>Nota</span><input name="notaMin" inputmode="decimal" placeholder="mín"><i>–</i><input name="notaMax" inputmode="decimal" placeholder="máx">
-                </fieldset>
+                <label class="linha"><input type="checkbox" id="sn-mesmo"> Permitir várias contas no mesmo sorteio</label>
+                <label class="linha"><input type="checkbox" id="sn-notificacoes" checked> 🔔 Notificar na área de trabalho ao achar Pokémon</label>
+                <label class="linha"><input type="checkbox" id="sn-notificar-itens"> 🎒 Notificar itens das regras ativas</label>
               </div>
             </details>
+          </div>
 
-            <div class="botoes-regra">
-              <button type="button" id="limpar-filtros" class="discreto">Limpar</button>
-              <button type="submit" id="salvar-regra" class="btn-salvar-regra">Adicionar regra</button>
-              <button type="button" id="cancelar-edicao" class="discreto" hidden>Cancelar edição</button>
-            </div>
-          </form>
-
-          <h3>Regras desta conta</h3>
+          <div class="cabecalho-lista-regras">
+            <h3>Regras da Conta</h3>
+            <span id="contagem-regras-badge" class="badge-contagem-regras">0 regras</span>
+          </div>
           <div id="lista-regras" class="lista-regras"></div>
         </div>
 
         <div class="painel painel-log">
           <div id="filtro-conta" class="filtro-conta"></div>
 
-          <!-- SEÇÃO PRINCIPAL DE OFERTAS PARA COMPRA MANUAL -->
+          <!-- SEÇÃO PRINCIPAL DE OFERTAS PARA COMPRA MANUAL (75% da altura) -->
           <div class="secao-sugestoes-sniper" id="wrap-sugestoes-sniper">
             <div class="cabecalho-log">
               <h2>🎯 Ofertas para Comprar <small id="contagem-sugestoes-sniper" class="placar"></small></h2>
               <button id="limpar-sugestoes-sniper" class="discreto">Limpar</button>
             </div>
-            <div id="sugestoes-sniper" class="sugestoes sugestoes-sniper">
+            <!-- Barra de Filtros Rápidos por Função e Busca -->
+            <div class="sniper-filtros-ofertas-bar">
+              <div class="sniper-chips-funcoes" id="sniper-filtros-chips">
+                <button type="button" class="chip-filtro-sniper ativa" data-funcao="todas">Todas</button>
+                <button type="button" class="chip-filtro-sniper chip-destaque-item" data-funcao="fragmentos">🧩 Fragmentos</button>
+                <button type="button" class="chip-filtro-sniper chip-destaque-item" data-funcao="tokens">🎫 Boss Tokens</button>
+                <button type="button" class="chip-filtro-sniper chip-destaque-item" data-funcao="pedras">🪨 Pedras</button>
+                <button type="button" class="chip-filtro-sniper chip-destaque-item" data-funcao="tm">💿 TMs</button>
+                <button type="button" class="chip-filtro-sniper chip-destaque-poke" data-funcao="pokemon">🐾 Pokémon</button>
+                <button type="button" class="chip-filtro-sniper" data-funcao="tank">🛡️ Tanks</button>
+                <button type="button" class="chip-filtro-sniper" data-funcao="dano_atk">⚔️ Físicos</button>
+                <button type="button" class="chip-filtro-sniper" data-funcao="dano_spatk">🔮 Especiais</button>
+                <button type="button" class="chip-filtro-sniper" data-funcao="dano_misto">⚡ Mistos</button>
+                <button type="button" class="chip-filtro-sniper" data-funcao="manter">🌟 Time</button>
+                <button type="button" class="chip-filtro-sniper" data-funcao="vender">💰 Flip</button>
+              </div>
+              <input type="text" id="sniper-busca-oferta" placeholder="🔍 Filtrar itens ou pokémon..." autocomplete="off">
+            </div>
+            <div id="sugestoes-sniper" class="sugestoes-sniper">
               <p class="vazio">Nenhuma oferta manual aguardando aprovação.</p>
             </div>
           </div>
 
-          <div class="cabecalho-log">
-            <h2>Sorteios <small id="placar-sorteios" class="placar"></small></h2>
-            <button id="limpar-sorteios" class="discreto">Limpar</button>
-          </div>
-          <div id="sorteios" class="sorteios">
-            <p class="vazio">Nenhum disparo ainda.</p>
-          </div>
-          <div class="cabecalho-log">
-            <h2>Registro</h2>
-            <div class="acoes-cabecalho-log">
-              <label class="filtro-log-mercado-wrap" title="Exibir apenas registros de compras, disparos e mercado">
-                <input type="checkbox" id="filtro-log-apenas-mercado" checked>
-                <span>Apenas Mercado</span>
-              </label>
-              <button id="limpar-log" class="discreto">Limpar</button>
+          <!-- RODAPÉ DE REGISTRO E EVENTOS (100% de largura, bem visível e espaçoso) -->
+          <div class="sniper-rodape-registro-unificado">
+            <div class="cabecalho-log">
+              <div class="titulo-log-tabs">
+                <h2>📋 Registro de Atividades</h2>
+                <div class="filtros-log-pills">
+                  <button type="button" class="pill-log ativa" id="btn-tab-log-tudo">Todos</button>
+                  <button type="button" class="pill-log" id="btn-tab-log-mercado">Mercado</button>
+                  <button type="button" class="pill-log" id="btn-tab-log-sorteios">Sorteios <small id="placar-sorteios" class="placar"></small></button>
+                </div>
+              </div>
+              <div class="acoes-cabecalho-log">
+                <button type="button" id="limpar-log" class="discreto">Limpar</button>
+                <button type="button" id="limpar-sorteios" class="discreto" hidden>Limpar Sorteios</button>
+              </div>
+            </div>
+            <div id="log" class="log log-unificado"></div>
+            <div id="sorteios" class="sorteios sorteios-unificado" hidden>
+              <p class="vazio">Nenhum disparo ainda.</p>
             </div>
           </div>
-          <div id="log" class="log"></div>
         </div>
       </div>
     </section>
@@ -1036,15 +937,339 @@
   </div>
 
   <div id="catalogo" class="modal" hidden>
-    <div class="modal-caixa">
+    <div class="modal-caixa modal-catalogo-itens">
       <div class="modal-topo">
         <h2>Itens do RMT</h2>
-        <input id="catalogo-busca" placeholder="Buscar item…" autocomplete="off">
-        <button id="catalogo-fechar">Fechar</button>
+        <input id="catalogo-busca" placeholder="Buscar item (ex.: Boss Token, Stone)…" autocomplete="off">
+        <button type="button" id="catalogo-selecionar-todos" class="btn-cat-todos" title="Selecionar ou desmarcar todos os itens do RMT">⭐ Todos os Itens</button>
+        <button type="button" id="catalogo-confirmar" class="btn-cat-confirmar destaque" title="Confirmar itens selecionados">✓ Confirmar (<span id="catalogo-qtd-sel">0</span>)</button>
+        <button type="button" id="catalogo-fechar">Fechar</button>
+      </div>
+      <div id="catalogo-barra-sel" class="catalogo-barra-sel" hidden>
+        <div class="catalogo-sel-info">
+          <span>Selecionados (<b id="catalogo-contagem-badge">0</b>):</span>
+          <div id="catalogo-chips-sel" class="catalogo-chips-sel"></div>
+        </div>
+        <button type="button" id="catalogo-limpar-sel" class="discreto">Desmarcar Tudo</button>
       </div>
       <div id="catalogo-abas" class="catalogo-abas"></div>
       <div id="catalogo-grade" class="catalogo-grade"></div>
       <p id="catalogo-nota" class="nota"></p>
+    </div>
+  </div>
+
+  <!-- Modal de Criação / Edição de Regra do Sniper (Guia por cima) -->
+  <div id="modal-regra-sniper" class="modal modal-regra-sniper-overlay" hidden>
+    <div class="modal-caixa modal-caixa-regra-sniper">
+      <div class="modal-topo cabecalho-modal-regra">
+        <div class="titulos-modal-regra">
+          <h2 id="titulo-modal-regra">➕ Nova Regra de Sniper</h2>
+          <p class="subtitulo-modal-regra">Configure os critérios de busca, tetos e filtros para suas contas.</p>
+        </div>
+        <button type="button" id="fechar-modal-regra" class="btn-fechar-modal-x" title="Fechar janela (Esc)">✕</button>
+      </div>
+
+      <form id="form-regra" class="form-regra form-regra-redesenhado">
+        <!-- 1. SELEÇÃO DE CONTAS ALVO -->
+        <div class="bloco-secao-modal bloco-contas-alvo">
+          <div class="cabecalho-secao-modal">
+            <span class="icone-secao-modal">👥</span>
+            <div>
+              <strong class="titulo-secao-modal">Contas Alvo</strong>
+              <small class="desc-secao-modal">Escolha em quais contas esta regra deve ser aplicada</small>
+            </div>
+          </div>
+          <div class="chips-contas-alvo">
+            <label class="chip-conta-alvo chip-todas-contas">
+              <input type="checkbox" id="sn-regra-todas-contas">
+              <span>🌟 Todas as Contas</span>
+            </label>
+            <div class="contas-individuais-grade" id="sn-contas-individuais-grade">
+              <!-- Gerado dinamicamente no app.js -->
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. O QUE VOCÊ QUER BUSCAR? (TIPO INTERATIVO E ALVO) -->
+        <div class="bloco-secao-modal">
+          <div class="cabecalho-secao-modal">
+            <span class="icone-secao-modal">🎯</span>
+            <div>
+              <strong class="titulo-secao-modal">Tipo de Busca</strong>
+              <small class="desc-secao-modal">Selecione se deseja buscar Pokémons no mercado ou Itens do RMT</small>
+            </div>
+          </div>
+
+          <div class="seletor-tipo-segmentado">
+            <button type="button" class="btn-tipo-card ativo" data-tipo="pokemon">
+              <span class="btn-tipo-ico">🐾</span>
+              <div class="btn-tipo-info">
+                <strong>Procurar Pokémon</strong>
+                <small>Espécies, funções competitivas, IVs chave e raridades</small>
+              </div>
+            </button>
+            <button type="button" class="btn-tipo-card" data-tipo="item">
+              <span class="btn-tipo-ico">🎒</span>
+              <div class="btn-tipo-info">
+                <strong>Procurar Item do RMT</strong>
+                <small>Boss Tokens, Fragmentos, Pedras evolutivas ou Itens abaixo da média</small>
+              </div>
+            </button>
+          </div>
+          <select name="tipo" class="sn-select-tipo" hidden>
+            <option value="pokemon">🐾 Regra de Pokémon</option>
+            <option value="item">🎒 Regra de Item</option>
+          </select>
+
+          <!-- Bloco do Alvo (Pokémon ou Item) -->
+          <div class="bloco-alvo-detalhe">
+            <!-- Escolha de Pokémon -->
+            <div class="escolha-alvo-box so-poke">
+              <div class="linha-topo-alvo">
+                <button type="button" id="abrir-especies" class="btn-acao-catalogo">🔍 Abrir Catálogo de Pokémons…</button>
+                <div id="especie-escolhida" class="alvo-preview-item">
+                  <span class="texto-vazio">qualquer espécie</span>
+                </div>
+                <input type="hidden" name="especieId">
+              </div>
+            </div>
+
+            <!-- Escolha de Item -->
+            <div class="escolha-alvo-box so-item">
+              <div class="linha-topo-alvo">
+                <button type="button" id="abrir-catalogo" class="btn-acao-catalogo">🔍 Abrir Catálogo de Itens do RMT…</button>
+                <input name="itemId" type="number" min="0" placeholder="ID específico (opcional)" class="input-item-id-opcional" style="max-width: 140px;">
+                <input type="hidden" name="itemIds" id="sn-item-ids">
+                <input type="hidden" name="todosItens" id="sn-todos-itens">
+              </div>
+              <div id="item-escolhido" class="item-escolhido-container">
+                <span class="texto-vazio">nenhum item escolhido</span>
+              </div>
+            </div>
+
+            <!-- Campo de texto livre para busca de nome / múltiplos nomes -->
+            <div class="linha-input-alvo">
+              <label for="sn-alvo" id="rotulo-sn-alvo">Nome / Múltiplos nomes para buscar:</label>
+              <input name="alvo" id="sn-alvo" placeholder="Ou digite o nome / múltiplos nomes separados por vírgula (ex.: Bronze Boss Token, Water Stone)">
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. CONFIGURAÇÕES EM GRID 2 COLUNAS (ESPAÇOSO E INTERATIVO) -->
+        <div class="grid-configuracoes-regra">
+          <!-- COLUNA ESQUERDA: POKÉMON OU MODO ITEM -->
+          <div class="coluna-config-esquerda">
+            <!-- Card Pokémon: Competitivo & Sinergia -->
+            <div class="bloco-card-config card-competitivo so-poke">
+              <div class="cabecalho-card-config">
+                <span class="badge-card-icon">🏆</span>
+                <strong>Função Competitiva & Sinergia</strong>
+              </div>
+              <div class="corpo-card-config">
+                <div class="campo-grupo">
+                  <label for="sn-funcao-desejada">Função Desejada:</label>
+                  <select name="funcaoDesejada" id="sn-funcao-desejada" class="select-funcao-competitiva">
+                    <option value="">Todas as funções</option>
+                    <option value="tank">🛡️ Tank / Muralha (Snorlax, Blissey, Steelix, Cloyster)</option>
+                    <option value="dano_spatk">🔮 Dano Especial (Sp. Atk / Gengar, Alakazam, Charizard Y)</option>
+                    <option value="dano_atk">⚔️ Dano Físico (Ataque / Machamp, Gyarados, Tyranitar)</option>
+                    <option value="dano_misto">⚡ Dano Misto (Lucario, Greninja, Infernape)</option>
+                  </select>
+                </div>
+
+                <div class="grid-dois-campos">
+                  <div class="campo-grupo">
+                    <label for="sn-nota-projetada">Nota Projetada Mínima:</label>
+                    <input name="notaProjetadaMin" id="sn-nota-projetada" type="number" step="0.1" min="1" max="10" placeholder="ex: 3.3">
+                  </div>
+                  <div class="campo-grupo">
+                    <label for="sn-iv-chave">IV Chave Mínimo (topo 32):</label>
+                    <input name="ivChaveMin" id="sn-iv-chave" type="number" min="1" max="32" placeholder="ex: 28">
+                  </div>
+                </div>
+
+                <label class="preset-competitivo-card">
+                  <input type="checkbox" id="sn-preset-competitivo">
+                  <div class="preset-competitivo-texto">
+                    <strong>🏆 Ativar Preset Competitivo</strong>
+                    <small>Preenche automaticamente com Nota ≥ 3.3 e IV Chave ≥ 28</small>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <!-- Card Item: Modo de Preço -->
+            <div class="bloco-card-config card-modo-preco so-item">
+              <div class="cabecalho-card-config">
+                <span class="badge-card-icon">📊</span>
+                <strong>Tipo de Preço do Item</strong>
+              </div>
+              <div class="corpo-card-config">
+                <div class="radios-modo-preco-cards">
+                  <label class="radio-card-preco">
+                    <input type="radio" name="modo" value="fixo" checked>
+                    <div class="radio-card-conteudo">
+                      <strong>🎯 Teto Fixo</strong>
+                      <small>Comprar até o valor limite estipulado</small>
+                    </div>
+                  </label>
+                  <label class="radio-card-preco">
+                    <input type="radio" name="modo" value="media">
+                    <div class="radio-card-conteudo">
+                      <strong>📈 Abaixo da Média</strong>
+                      <small>Calcular desconto sobre a média de 7 dias</small>
+                    </div>
+                  </label>
+                </div>
+
+                <div class="so-media campos-media-estilizados">
+                  <div class="campo-grupo">
+                    <label>Desconto Mínimo (%):</label>
+                    <input name="desconto" type="number" min="1" max="95" value="30">
+                  </div>
+                  <div class="campo-grupo">
+                    <label>Moeda de Referência:</label>
+                    <select name="moedaMedia">
+                      <option value="orb">Gemas</option>
+                      <option value="gold">Coins</option>
+                      <option value="ambas">Coins e Gemas</option>
+                    </select>
+                  </div>
+                  <div class="campo-grupo">
+                    <label>Mín. Vendas / Semana:</label>
+                    <input name="minVendas" type="number" min="0" value="5">
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- COLUNA DIREITA: TETOS E MODO DE COMPRA -->
+          <div class="coluna-config-direita">
+            <!-- Card: Tetos de Preço & Limites -->
+            <div class="bloco-card-config card-precos-limites">
+              <div class="cabecalho-card-config">
+                <span class="badge-card-icon">💰</span>
+                <strong>Tetos de Preço & Limites</strong>
+              </div>
+              <div class="corpo-card-config">
+                <div class="grid-tres-tetos">
+                  <div class="campo-grupo teto-coins">
+                    <label>🪙 Teto em Coins:</label>
+                    <input name="maxGold" type="number" min="0" placeholder="0 = não compra">
+                    <span class="dica-campo">0 = não compra</span>
+                  </div>
+                  <div class="campo-grupo teto-gemas">
+                    <label>💎 Teto em Gemas:</label>
+                    <input name="maxGemas" type="number" min="0" placeholder="0 = não compra">
+                    <span class="dica-campo">0 = não compra</span>
+                  </div>
+                  <div class="campo-grupo teto-qtd">
+                    <label>📦 Limite Unidades:</label>
+                    <input name="maxQtd" type="number" min="0" placeholder="0 = sem limite">
+                    <span class="dica-campo">0 = sem limite</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Card: Modo de Compra & Aprovação -->
+            <div class="bloco-card-config card-modo-compra-aprovacao">
+              <div class="cabecalho-card-config">
+                <span class="badge-card-icon">⚡</span>
+                <strong>Execução da Compra</strong>
+              </div>
+              <div class="corpo-card-config">
+                <label class="switch-modo-compra-card">
+                  <input type="checkbox" name="aprovar" id="sn-aprovar">
+                  <div class="switch-modo-conteudo">
+                    <div class="switch-modo-titulo">
+                      <strong>✋ Pedir Minha Aprovação (Compra Manual)</strong>
+                      <span class="badge-modo-tag">Segurança</span>
+                    </div>
+                    <small>Marcado: a oferta aparece na lista com botão [Comprar] para aprovar antes de gastar. Desmarcado: compra imediatamente no sniper!</small>
+                  </div>
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. FILTROS AVANÇADOS DE POKÉMON (CARD COLAPSÁVEL DE LARGURA TOTAL) -->
+        <details class="so-poke bloco-card-config card-filtros-avancados-colapsavel">
+          <summary class="sumario-filtros-avancados-topo">
+            <div class="sumario-titulos">
+              <span class="badge-card-icon">🔍</span>
+              <strong>Filtros Avançados: Raridades & Faixas de Atributos</strong>
+              <small class="badge-opcional-tag">Opcional</small>
+            </div>
+            <span class="seta-expandir">▼</span>
+          </summary>
+          <div class="corpo-filtros-avancados">
+            <!-- Raridades -->
+            <div class="secao-subfiltros">
+              <span class="subtitulo-filtros">Raridades & Variantes:</span>
+              <div class="chips-raridades-modernas">
+                <label class="chip-raridade-check"><input type="checkbox" name="soShiny"> <span>✨ Só Shiny</span></label>
+                <label class="chip-raridade-check"><input type="checkbox" name="soP5"> <span><b class="tag p5">P5</b> Apenas P5</span></label>
+                <label class="chip-raridade-check"><input type="checkbox" name="soMega"> <span>🧬 Mega Evolução</span></label>
+                <label class="chip-raridade-check"><input type="checkbox" name="soLendario"> <span>👑 Lendários</span></label>
+                <label class="chip-raridade-check"><input type="checkbox" name="soTmElemental"> <span><b class="tag tm">TM</b> TM Elemental</span></label>
+                <label class="chip-raridade-check"><input type="checkbox" name="soTmAoe"> <span><b class="tag aoe">AoE</b> TM AoE</span></label>
+                <label class="chip-raridade-check"><input type="checkbox" name="semOutland" checked> <span>🚫 Omitir Outland</span></label>
+              </div>
+            </div>
+
+            <!-- Faixas do Jogo -->
+            <div class="secao-subfiltros">
+              <span class="subtitulo-filtros">Faixas Mínima e Máxima do Jogo:</span>
+              <div class="grid-faixas-moderno">
+                <div class="faixa-item-moderna">
+                  <span>Nível</span>
+                  <input name="nivelMin" type="number" min="1" placeholder="mín">
+                  <i>–</i>
+                  <input name="nivelMax" type="number" min="1" placeholder="máx">
+                </div>
+                <div class="faixa-item-moderna">
+                  <span>Potência</span>
+                  <input name="potenciaMin" type="number" min="1" max="5" placeholder="mín">
+                  <i>–</i>
+                  <input name="potenciaMax" type="number" min="1" max="5" placeholder="máx">
+                </div>
+                <div class="faixa-item-moderna">
+                  <span>IV total</span>
+                  <input name="ivMin" type="number" min="6" max="192" placeholder="mín">
+                  <i>–</i>
+                  <input name="ivMax" type="number" min="6" max="192" placeholder="máx">
+                </div>
+                <div class="faixa-item-moderna">
+                  <span>Qualidade</span>
+                  <input name="qualidadeMin" inputmode="decimal" placeholder="mín">
+                  <i>–</i>
+                  <input name="qualidadeMax" inputmode="decimal" placeholder="máx">
+                </div>
+                <div class="faixa-item-moderna">
+                  <span>Nota</span>
+                  <input name="notaMin" inputmode="decimal" placeholder="mín">
+                  <i>–</i>
+                  <input name="notaMax" inputmode="decimal" placeholder="máx">
+                </div>
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <!-- 5. RODAPÉ DE AÇÕES DO MODAL -->
+        <div class="rodape-acoes-modal">
+          <div class="acoes-esq">
+            <button type="button" id="limpar-filtros" class="btn-modal-limpar">🧹 Limpar Campos</button>
+          </div>
+          <div class="acoes-dir">
+            <button type="button" id="cancelar-edicao" class="btn-modal-cancelar">Cancelar</button>
+            <button type="submit" id="salvar-regra" class="btn-modal-salvar">➕ Adicionar regra</button>
+          </div>
+        </div>
+      </form>
     </div>
   </div>
 

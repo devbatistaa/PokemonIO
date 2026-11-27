@@ -16,7 +16,7 @@
     minutosMin: 1, minutosMax: 60
   };
   // Campos que o celular pode mandar. Pokémon só tem os de teto e limite (criar pokémon fica no PC).
-  const CAMPOS_ITEM = ['id', 'tipo', 'alvo', 'itemId', 'modo', 'desconto', 'moedaMedia', 'minVendas', 'aprovar', 'maxGold', 'maxGemas', 'maxQtd'];
+  const CAMPOS_ITEM = ['id', 'tipo', 'alvo', 'itemId', 'itemIds', 'todosItens', 'modo', 'desconto', 'moedaMedia', 'minVendas', 'aprovar', 'maxGold', 'maxGemas', 'maxQtd'];
   const CAMPOS_POKEMON = ['id', 'tipo', 'aprovar', 'maxGold', 'maxGemas', 'maxQtd'];
   const CAMPOS_CAPTURA = ['ativo', 'modo', 'ballId', 'reposicao'];
   const CAMPOS_REPOSICAO = ['ativo', 'id', 'abaixoDe', 'qtd', 'limite'];
@@ -41,10 +41,12 @@
 
   // Campos de uma regra de item (os mesmos do formulário do PC). Devolve o motivo ou null.
   function erroRegraItem(d) {
-    if (!texto(d.alvo, 60)) return 'Nome do item muito longo ou com caracteres inválidos.';
-    if (!inteiro(d.itemId, 0, LIMITE.itemId)) return 'ID do item inválido.';
+    const alvoMax = (d.todosItens || (Array.isArray(d.itemIds) && d.itemIds.length > 1) || (typeof d.alvo === 'string' && d.alvo.includes(','))) ? 500 : 60;
+    if (d.alvo && !texto(d.alvo, alvoMax)) return 'Nome do item muito longo ou com caracteres inválidos.';
+    if (d.itemId && !inteiro(d.itemId, 0, LIMITE.itemId)) return 'ID do item inválido.';
     if (d.modo !== 'fixo' && d.modo !== 'media') return 'Escolha o tipo de preço.';
-    if (d.modo === 'fixo' && !d.alvo && !d.itemId) return 'Informe o nome ou o ID do item.';
+    const temAlvo = Boolean(d.todosItens || (Array.isArray(d.itemIds) && d.itemIds.length > 0) || d.alvo || d.itemId);
+    if (d.modo === 'fixo' && !temAlvo) return 'Informe o nome ou o ID do item.';
     if (d.modo === 'media') {
       if (!inteiro(d.desconto, 1, LIMITE.desconto)) return 'O desconto deve ficar entre 1 e 95%.';
       if (!MOEDAS_MEDIA.includes(d.moedaMedia)) return 'Moeda inválida.';
@@ -56,7 +58,7 @@
 
   // Monta a regra de item a partir dos campos. `anterior` (ao editar) mantém o id, o liga/desliga e as compradas.
   function regraDeItem(dados, anterior) {
-    const d = { alvo: '', itemId: 0, ...dados };
+    const d = { alvo: '', itemId: 0, maxGold: 0, maxGemas: 0, maxQtd: 0, ...dados };
     const motivo = erroRegraItem(d);
     if (motivo) return erro(motivo);
     const regra = {
@@ -71,6 +73,8 @@
       maxQtd: d.maxQtd,
       compradas: anterior ? anterior.compradas || 0 : 0
     };
+    if (d.todosItens) regra.todosItens = true;
+    if (Array.isArray(d.itemIds) && d.itemIds.length > 0) regra.itemIds = d.itemIds.map(Number);
     if (d.modo === 'media') Object.assign(regra, { desconto: d.desconto, moedaMedia: d.moedaMedia, minVendas: d.minVendas, aprovar: d.aprovar });
     return valor(regra);
   }

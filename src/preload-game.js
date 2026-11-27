@@ -871,15 +871,33 @@ function motor() {
       pedirItensAbaixoDaMedia(p.resumo);
       for (const r of regrasAtivas('item')) {
         if (r.modo === 'media') continue;
-        const id = Number(r.itemId) || idPorNome(r.alvo);
-        if (!id) continue;
-        const resumo = p.resumo[id] || p.resumo[String(id)];
-        if (!resumo) continue;
-        if (Number(r.maxGold) > 0 && Number(resumo.minGold) > 0 && resumo.minGold <= r.maxGold) {
-          enviar({ t: 'market.item', itemId: id, moeda: 'gold' });
+        const idsAlvo = [];
+        if (r.todosItens) {
+          for (const chave of Object.keys(p.resumo)) idsAlvo.push(Number(chave));
+        } else if (Array.isArray(r.itemIds) && r.itemIds.length > 0) {
+          idsAlvo.push(...r.itemIds.map(Number));
+        } else {
+          const unicoId = Number(r.itemId) || idPorNome(r.alvo);
+          if (unicoId) {
+            idsAlvo.push(unicoId);
+          } else if (r.alvo && typeof r.alvo === 'string' && r.alvo.includes(',')) {
+            for (const n of r.alvo.split(',')) {
+              const subId = idPorNome(n.trim());
+              if (subId) idsAlvo.push(subId);
+            }
+          }
         }
-        if (Number(r.maxGemas) > 0 && Number(resumo.minOrb) > 0 && resumo.minOrb <= r.maxGemas) {
-          enviar({ t: 'market.item', itemId: id, moeda: 'orb' });
+
+        for (const id of idsAlvo) {
+          if (!id) continue;
+          const resumo = p.resumo[id] || p.resumo[String(id)];
+          if (!resumo) continue;
+          if (Number(r.maxGold) > 0 && Number(resumo.minGold) > 0 && resumo.minGold <= r.maxGold) {
+            enviar({ t: 'market.item', itemId: id, moeda: 'gold' });
+          }
+          if (Number(r.maxGemas) > 0 && Number(resumo.minOrb) > 0 && resumo.minOrb <= r.maxGemas) {
+            enviar({ t: 'market.item', itemId: id, moeda: 'orb' });
+          }
         }
       }
       return;
@@ -953,7 +971,15 @@ function motor() {
     const alvo = norm(nome);
     if (!alvo) return 0;
     for (const [id, n] of Object.entries(S.itens)) if (norm(n) === alvo) return Number(id);
-    return itensPublicos.get(alvo) || 0;
+    const pub = itensPublicos.get(alvo);
+    if (pub) return pub;
+    for (const [nPub, idPub] of itensPublicos.entries()) {
+      if (/boss.*frag|frag.*boss/i.test(alvo) && /boss.*frag|frag.*boss/i.test(nPub)) return idPub;
+      if (/boss.*token|token.*boss/i.test(alvo) && !/frag/i.test(alvo) && /boss.*token/i.test(nPub) && !/frag/i.test(nPub)) {
+        if (nPub.includes(alvo) || alvo.includes(nPub)) return idPub;
+      }
+    }
+    return 0;
   }
 
   // Regras em jogo agora: as do sniper (se ligado) e o radar de ofertas da aba Mercado (se ligado).
@@ -1045,9 +1071,32 @@ function motor() {
     return limite > 0 ? limite : null;
   }
   const regraDoItem = (regra, itemId, nome) => {
+    if (regra.todosItens || norm(regra.alvo) === 'todos' || norm(regra.alvo) === 'todos os itens') return true;
+
+    const idNum = Number(itemId);
+    if (Array.isArray(regra.itemIds) && regra.itemIds.length > 0) {
+      if (regra.itemIds.includes(idNum)) return true;
+    }
+
     const id = Number(regra.itemId) || idPorNome(regra.alvo);
-    if (regra.modo === 'media' && !id && !regra.alvo) return true; // qualquer item do RMT
-    return id ? id === itemId : norm(regra.alvo) === norm(nome);
+    if (id && id === idNum) return true;
+
+    if (regra.alvo && typeof regra.alvo === 'string') {
+      const nomesAlvo = regra.alvo.split(',').map((s) => norm(s.trim())).filter(Boolean);
+      const nNome = norm(nome || '');
+      if (nomesAlvo.includes(nNome)) return true;
+
+      for (const na of nomesAlvo) {
+        if (/boss.*frag|frag.*boss/i.test(na) && /boss.*frag|frag.*boss/i.test(nNome)) return true;
+        if (/boss.*token|token.*boss/i.test(na) && !/frag/i.test(na) && /boss.*token/i.test(nNome) && !/frag/i.test(nNome)) {
+          if (nNome.includes(na) || na.includes(nNome)) return true;
+        }
+      }
+    }
+
+    if (regra.modo === 'media' && !id && !regra.alvo && (!regra.itemIds || !regra.itemIds.length)) return true;
+
+    return false;
   };
 
   // Pelo resumo (o menor preço de cada item), pede os vendedores só dos itens que já estão abaixo do limite.
@@ -1261,8 +1310,33 @@ function motor() {
       analise: an.__analise || null
     });
     const nomeExibicao = an.__analise ? an.__analise.resumoFormatado : an.nome;
-    log('info', `Sugestão: ${qtd}× ${nomeExibicao} por ${preco(an.preco)} ${rotuloMoeda(an.moeda)}` +
-      (md ? ` (${Math.round((an.preco / md.media) * 100)}% da média)` : '') + ' — aguardando sua aprovação.', { id: an.id });
+    const precoUnitario = preco(an.preco);
+    const precoTotal = preco(an.preco * qtd);
+    const detalhePreco = qtd > 1
+      ? `${precoUnitario} ${rotuloMoeda(an.moeda)} cada (Total: ${precoTotal} ${rotuloMoeda(an.moeda)})`
+      : `${precoUnitario} ${rotuloMoeda(an.moeda)}`;
+
+    let detalheMedia = '';
+    if (md && md.media > 0) {
+      const pct = Math.round((an.preco / md.media) * 100);
+      const diff = 100 - pct;
+      if (diff > 0) {
+        detalheMedia = ` [🔥 ${diff}% mais barato que a média · economiza ${preco(Math.round(md.media - an.preco))} por un]`;
+      } else if (diff < 0) {
+        detalheMedia = ` [⚠️ ${Math.abs(diff)}% acima da média de ${preco(Math.round(md.media))}]`;
+      } else {
+        detalheMedia = ` [preço na média: ${preco(Math.round(md.media))}]`;
+      }
+    }
+    if (regra.id !== 'radar') {
+      log('info', `Sugestão: ${qtd}× ${nomeExibicao} por ${detalhePreco}${detalheMedia} — aguardando sua aprovação.`, {
+        id: an.id,
+        regraId: regra.id,
+        ehItem: an.ehItem,
+        itemId: an.itemId,
+        nomeItem: an.nome
+      });
+    }
     // Sugestão velha: o anúncio provavelmente já foi vendido.
     for (const [id, sg] of sugestoes) if (Date.now() - sg.em > 30 * 60_000) sugestoes.delete(id);
   }
@@ -1335,7 +1409,10 @@ function motor() {
         : atraso <= JANELA_SORTEIO_MS ? `+${Math.round(atraso)} ms após liberar (dentro do sorteio)`
           : `${atraso < 120_000 ? `${Math.round(atraso / 1000)} s` : `${Math.round(atraso / 60_000)} min`} após liberar (compra direta)`;
       const nomeLog = an.__analise ? an.__analise.resumoFormatado : an.nome;
-      log('disparo', `${qtd}× ${nomeLog} por ${preco(an.preco)} ${rotuloMoeda(an.moeda)} — ${quando}`, { id: an.id });
+      const detalheDisp = qtd > 1
+        ? `${preco(an.preco)} ${rotuloMoeda(an.moeda)} cada (Total: ${preco(an.preco * qtd)} ${rotuloMoeda(an.moeda)})`
+        : `${preco(an.preco)} ${rotuloMoeda(an.moeda)}`;
+      log('disparo', `${qtd}× ${nomeLog} por ${detalheDisp} — ${quando}`, { id: an.id });
       abrirSorteio({
         id: an.id, nome: an.nome, preco: an.preco, moeda: an.moeda, qtd, origem, alvo, regraId: regra.id,
         tipo: atraso != null && atraso <= JANELA_SORTEIO_MS ? 'sorteio' : 'direta'
@@ -1344,7 +1421,12 @@ function motor() {
 
     const espera = an.compravelEm ? Math.max(0, an.compravelEm - agoraServidor()) : 0;
     const md = an.ehItem ? mediaDe(an.itemId, an.moeda) : null;
-    const daMedia = md ? ` (${Math.round((an.preco / md.media) * 100)}% da média de ${preco(Math.round(md.media))})` : '';
+    const pct = md && md.media > 0 ? Math.round((an.preco / md.media) * 100) : null;
+    const daMedia = pct != null
+      ? (pct < 100
+          ? ` (${100 - pct}% mais barato · média: ${preco(Math.round(md.media))})`
+          : (pct > 100 ? ` (${pct - 100}% acima da média)` : ' (preço na média)'))
+      : '';
     const nomeAgendado = an.__analise ? an.__analise.resumoFormatado : an.nome;
     log('agendado', `${nomeAgendado} por ${preco(an.preco)} ${rotuloMoeda(an.moeda)}${daMedia}` +
       (espera > 0 ? ` — libera em ${Math.ceil(espera / 1000)} s` : ''), { id: an.id });
