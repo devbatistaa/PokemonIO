@@ -1,26 +1,88 @@
 :root {
-  --bg: #0f1011;
-  --painel: #18191b;
-  --painel-2: #202124;
-  --painel-3: #2a2b2f;
-  --borda: #2b2c30;
-  --borda-forte: #3d3e44;
-  --texto: #f3f4f1;
-  --suave: #8d8f96;
-  --destaque: #d4f55a;
-  --ok: #8fe36b;
-  --erro: #ff6b5e;
-  --aviso: #ffb547;
-  --twitch: #b58cff;
-  --kick: #53fc18;
-  --fonte: "Urbanist", "Segoe UI", system-ui, sans-serif;
-  --pixel: var(--fonte);
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-}
+  /* ==========================================================================
+     IDENTIDADE VISUAL — NEXO
+     Paleta de cores:
+       Preto profundo: #08080D
+       Grafite:        #171720
+       Roxo neon:      #8B3DFF
+       Roxo escuro:    #4B168F
+       Branco:         #F4F2FF
+     Slogan da marca:
+       “ESTRATÉGIA. EVOLUÇÃO. VITÓRIA.”
+     Estilo:
+       Design gamer profissional, inspirado em interfaces de jogos competitivos e esports.
+       Elementos geométricos, linhas angulares e detalhes tecnológicos.
+       Iluminação neon roxa discreta.
+       Contornos brancos finos para contraste.
+       Aparência limpa, moderna e organizada.
+     ========================================================================== */
+  --nexo-black: #08080D;
+  --nexo-black-deep: #040407;
+  --nexo-graphite: #171720;
+  --nexo-graphite-card: #1c1c27;
+  --nexo-graphite-hover: #232332;
+  --nexo-graphite-active: #2b2b3d;
+  --nexo-purple: #8B3DFF;
+  --nexo-purple-dark: #4B168F;
+  --nexo-purple-glow: rgba(139, 61, 255, 0.35);
+  --nexo-purple-subtle: rgba(139, 61, 255, 0.12);
+  --nexo-white: #F4F2FF;
+  --nexo-white-border: rgba(244, 242, 255, 0.14);
+  --nexo-white-border-strong: rgba(244, 242, 255, 0.28);
+  --nexo-white-border-glow: rgba(244, 242, 255, 0.55);
+  --nexo-white-muted: rgba(244, 242, 255, 0.65);
 
+  /* Mapeamento Semântico da Aplicação */
+  --bg: #08080D;
+  --painel: #171720;
+  --painel-2: #1c1c27;
+  --painel-3: #232332;
+  --borda: rgba(244, 242, 255, 0.13);
+  --borda-forte: rgba(244, 242, 255, 0.25);
+  --texto: #F4F2FF;
+  --suave: rgba(244, 242, 255, 0.65);
+  --destaque: #8B3DFF;
+  --destaque-escuro: #4B168F;
+  --destaque-glow: rgba(139, 61, 255, 0.35);
+  --ok: #34d399;
+  --erro: #ff4766;
+  --aviso: #f59e0b;
+  --twitch: #a970ff;
+  --kick: #53fc18;
+
+  /* Tipografia Esports */
+  --fonte-gamer: "Chakra Petch", "Rajdhani", "Urbanist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --fonte-display: "Rajdhani", "Chakra Petch", sans-serif;
+  --fonte: "Urbanist", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --pixel: var(--fonte);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --sombra-card: 0 4px 20px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(244, 242, 255, 0.08);
+  --sombra-neon: 0 0 14px rgba(139, 61, 255, 0.25);
+}
 
 * {
   box-sizing: border-box;
+}
+
+/* Scrollbar Gamer Profissional */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #08080D;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #232332;
+  border-radius: 3px;
+  border: 1px solid rgba(244, 242, 255, 0.1);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #8B3DFF;
+  box-shadow: 0 0 8px rgba(139, 61, 255, 0.5);
 }
 
 html {
@@ -35,26 +97,38 @@ body {
   font: 500 13px/1.4 var(--fonte);
   font-variant-numeric: tabular-nums;
   overflow: hidden;
+  background: #08080D;
 }
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   color: var(--texto);
   background: var(--painel-2);
   border: 1px solid var(--borda);
-  border-radius: 10px;
-  padding: 5px 11px;
+  border-radius: 6px;
+  padding: 6px 12px;
+  transition: all 0.18s var(--ease-out);
 }
 
 button {
   cursor: pointer;
+  font-weight: 600;
 }
 
 button:hover {
-  border-color: var(--borda-forte);
+  border-color: rgba(244, 242, 255, 0.3);
   background: var(--painel-3);
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: none;
+  border-color: #8B3DFF;
+  box-shadow: 0 0 0 2px rgba(139, 61, 255, 0.25);
 }
 
 button:disabled {
@@ -69,82 +143,184 @@ button:disabled:hover {
 
 button.discreto {
   background: transparent;
+  border-color: transparent;
+}
+
+button.discreto:hover {
+  background: rgba(244, 242, 255, 0.08);
+  border-color: var(--borda);
+}
+
+button.destaque,
+.destaque-botao {
+  background: linear-gradient(135deg, #8B3DFF, #4B168F);
+  border: 1px solid rgba(244, 242, 255, 0.28);
+  color: #F4F2FF;
+  font-family: var(--fonte-gamer);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  box-shadow: 0 0 12px rgba(139, 61, 255, 0.3);
+}
+
+button.destaque:hover,
+.destaque-botao:hover {
+  background: linear-gradient(135deg, #9e59ff, #5d1bb5);
+  border-color: rgba(244, 242, 255, 0.5);
+  box-shadow: 0 0 18px rgba(139, 61, 255, 0.5);
 }
 
 input[type="checkbox"],
 input[type="radio"] {
   padding: 0;
-  accent-color: var(--destaque);
+  accent-color: #8B3DFF;
 }
 
+/* ==========================================================================
+   CABEÇALHO GAMER & MARCA NEXO
+   ========================================================================== */
 .topo {
-  height: 52px;
+  height: 54px;
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 0 16px;
-  background: var(--bg);
+  padding: 0 18px;
+  background: #08080D;
+  border-bottom: 1px solid rgba(244, 242, 255, 0.12);
+  box-shadow: 0 4px 20px rgba(8, 8, 13, 0.9), 0 1px 0 rgba(139, 61, 255, 0.25);
+  position: relative;
+  z-index: 100;
+  -webkit-app-region: drag;
 }
 
-.marca b {
-  color: var(--destaque);
+.marca {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  user-select: none;
+  -webkit-app-region: no-drag;
+}
+
+.nexo-logo-emblem {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.nexo-logo-svg {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 0 8px rgba(139, 61, 255, 0.5));
+}
+
+.nexo-brand-info {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+}
+
+.nexo-wordmark {
+  font-family: var(--fonte-gamer);
   font-weight: 700;
+  font-size: 18px;
+  letter-spacing: 3px;
+  color: #F4F2FF;
+  text-transform: uppercase;
+  background: linear-gradient(135deg, #F4F2FF 40%, #8B3DFF 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: 0 0 16px rgba(139, 61, 255, 0.3);
 }
 
-/* As abas são um grupo de pílulas, como a navegação da referência. */
+.nexo-slogan {
+  font-family: var(--fonte-display);
+  font-weight: 600;
+  font-size: 8px;
+  letter-spacing: 2px;
+  color: rgba(244, 242, 255, 0.6);
+  text-transform: uppercase;
+  margin-top: 1px;
+}
+
+/* ==========================================================================
+   NAVEGAÇÃO POR ABAS ESPORTS (LINHAS ANGULARES & DESTAQUE NEON)
+   ========================================================================== */
 .abas {
   display: flex;
-  gap: 2px;
-  padding: 4px;
-  border-radius: 999px;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 8px;
   background: var(--painel);
   border: 1px solid var(--borda);
+  -webkit-app-region: no-drag;
 }
 
 .abas button {
-  border: 0;
+  border: 1px solid transparent;
   background: transparent;
   color: var(--suave);
-  border-radius: 999px;
-  padding: 5px 14px;
+  border-radius: 6px;
+  padding: 5px 13px;
+  font-family: var(--fonte-gamer);
+  font-size: 12px;
   font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  transition: all 0.18s var(--ease-out);
 }
 
 .abas button:hover {
   background: var(--painel-3);
   color: var(--texto);
+  border-color: rgba(244, 242, 255, 0.15);
 }
 
 .abas button.ativa {
-  background: var(--texto);
-  color: var(--bg);
+  background: linear-gradient(135deg, #8B3DFF, #4B168F);
+  color: #F4F2FF;
+  font-weight: 700;
+  border-color: rgba(244, 242, 255, 0.3);
+  box-shadow: 0 0 12px rgba(139, 61, 255, 0.35);
 }
 
 .selo {
   display: inline-block;
   min-width: 18px;
-  padding: 0 6px;
-  margin-left: 5px;
-  border-radius: 999px;
+  padding: 1px 6px;
+  margin-left: 6px;
+  border-radius: 4px;
   background: var(--painel-3);
   color: var(--texto);
-  font-size: 11px;
+  font-family: var(--fonte-gamer);
+  font-size: 10px;
   font-weight: 700;
+  letter-spacing: 0.4px;
+  border: 1px solid rgba(244, 242, 255, 0.12);
+  vertical-align: middle;
 }
 
 .abas button.ativa .selo {
-  background: var(--bg);
-  color: var(--texto);
+  background: rgba(8, 8, 13, 0.5);
+  color: #F4F2FF;
+  border-color: rgba(244, 242, 255, 0.25);
 }
 
 .selo.on {
-  background: var(--destaque);
-  color: #15170d;
+  background: #8B3DFF;
+  color: #F4F2FF;
+  border-color: rgba(244, 242, 255, 0.3);
+  box-shadow: 0 0 8px rgba(139, 61, 255, 0.4);
 }
 
 .selo.vivo {
   background: var(--erro);
   color: #fff;
+  border-color: rgba(255, 255, 255, 0.3);
+  box-shadow: 0 0 8px rgba(255, 71, 102, 0.4);
 }
 
 .resumo {
@@ -153,6 +329,9 @@ input[type="radio"] {
   gap: 12px;
   color: var(--suave);
   font-size: 12px;
+  font-family: var(--fonte-gamer);
+  letter-spacing: 0.5px;
+  -webkit-app-region: no-drag;
 }
 
 .resumo .ponto {
@@ -162,15 +341,18 @@ input[type="radio"] {
   border-radius: 50%;
   margin-right: 5px;
   background: var(--erro);
+  box-shadow: 0 0 6px rgba(255, 71, 102, 0.6);
 }
 
 .resumo .ponto.on {
-  background: var(--destaque);
+  background: #8B3DFF;
+  box-shadow: 0 0 8px rgba(139, 61, 255, 0.7);
 }
 
 main {
   position: relative;
-  height: calc(100% - 52px);
+  height: calc(100% - 54px);
+  background: #08080D;
 }
 
 /* Camadas: a inativa sai da tela em vez de sumir, para os <webview> continuarem vivos. */
@@ -779,17 +961,17 @@ main {
   flex-direction: column;
   gap: 10px;
   padding: 12px 14px;
-  background: linear-gradient(145deg, #131926, #172132);
-  border: 1px solid rgba(34, 197, 94, 0.35);
-  border-radius: 12px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
-  transition: all 0.18s ease;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+  transition: all 0.18s var(--ease-out);
 }
 
 .sugestoes-sniper .sugestao:hover {
-  border-color: #22c55e;
+  border-color: #8B3DFF;
   transform: translateY(-2px);
-  box-shadow: 0 8px 22px rgba(34, 197, 94, 0.2);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.7), 0 0 14px rgba(139, 61, 255, 0.25);
 }
 
 /* Card Moderno de Item no Sniper / Mercado */
@@ -798,17 +980,17 @@ main {
   flex-direction: column;
   gap: 10px;
   padding: 12px 14px;
-  background: linear-gradient(145deg, #121824, #162030);
-  border: 1px solid rgba(34, 197, 94, 0.35);
-  border-radius: 12px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
-  transition: all 0.18s ease;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+  transition: all 0.18s var(--ease-out);
 }
 
 .sugestao-item-card:hover {
-  border-color: #22c55e;
+  border-color: #8B3DFF;
   transform: translateY(-2px);
-  box-shadow: 0 8px 22px rgba(34, 197, 94, 0.2);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.7), 0 0 14px rgba(139, 61, 255, 0.25);
 }
 
 .sug-item-topo {
@@ -952,22 +1134,26 @@ main {
 }
 
 .btn-comprar-item-sugestao {
-  background: linear-gradient(135deg, #16a34a, #22c55e);
-  color: #fff;
+  background: linear-gradient(135deg, #8B3DFF, #4B168F);
+  color: #F4F2FF;
+  font-family: var(--fonte-gamer);
   font-weight: 700;
   font-size: 12.5px;
-  border: none;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  border: 1px solid rgba(244, 242, 255, 0.28);
   padding: 6px 14px;
   border-radius: 6px;
   cursor: pointer;
-  box-shadow: 0 2px 8px rgba(34, 197, 94, 0.3);
-  transition: all 0.15s ease;
+  box-shadow: 0 2px 10px rgba(139, 61, 255, 0.35);
+  transition: all 0.18s var(--ease-out);
 }
 
 .btn-comprar-item-sugestao:hover {
-  background: linear-gradient(135deg, #22c55e, #4ade80);
+  background: linear-gradient(135deg, #9e59ff, #5d1bb5);
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(34, 197, 94, 0.45);
+  border-color: rgba(244, 242, 255, 0.5);
+  box-shadow: 0 4px 16px rgba(139, 61, 255, 0.55);
 }
 
 .btn-ignorar-item-sugestao {
@@ -1036,17 +1222,16 @@ main {
   flex-direction: column;
   gap: 8px;
   padding: 12px 14px;
-  background: #162019;
-  border: 1.5px solid rgba(34, 197, 94, 0.5);
-  border-radius: 10px;
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.4);
-  transition: all 0.15s ease;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+  transition: all 0.18s var(--ease-out);
 }
 
 .sugestao-revisao:hover {
-  border-color: #22c55e;
-  background: #1a271e;
-  box-shadow: 0 4px 16px rgba(34, 197, 94, 0.2);
+  border-color: #8B3DFF;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.7), 0 0 14px rgba(139, 61, 255, 0.25);
 }
 
 .sug-revisao-topo {
@@ -1216,6 +1401,538 @@ main {
   line-height: 1.3;
 }
 
+/* Card Compacto de Pokémon na Grade de Ofertas */
+.sugestao-revisao.card-sugestao-compacto {
+  cursor: pointer;
+  position: relative;
+  transition: transform 0.18s var(--ease-out), border-color 0.18s var(--ease-out), box-shadow 0.18s var(--ease-out);
+}
+
+.sugestao-revisao.card-sugestao-compacto:hover {
+  transform: translateY(-2px);
+  border-color: #8B3DFF;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.7), 0 0 16px rgba(139, 61, 255, 0.35);
+}
+
+.sug-ivs-compacto .sug-revisao-iv-chip.max32 {
+  background: rgba(234, 179, 8, 0.25);
+  border-color: #eab308;
+  color: #fde047;
+  font-weight: 800;
+  box-shadow: 0 0 8px rgba(234, 179, 8, 0.25);
+}
+
+.sug-revisao-tag-decisao {
+  font-size: 10.5px;
+  font-family: var(--fonte-gamer);
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 1px 0;
+}
+
+.sug-revisao-tag-decisao.manter {
+  background: rgba(74, 222, 128, 0.15);
+  border: 1px solid rgba(74, 222, 128, 0.4);
+  color: #86efac;
+}
+
+.sug-revisao-tag-decisao.vender {
+  background: rgba(192, 132, 252, 0.15);
+  border: 1px solid rgba(192, 132, 252, 0.4);
+  color: #d8b4fe;
+}
+
+.sug-dica-clique {
+  font-size: 10px;
+  color: var(--texto-suave);
+  text-align: center;
+  margin-top: 3px;
+  border-top: 1px dashed rgba(244, 242, 255, 0.08);
+  padding-top: 4px;
+  opacity: 0.85;
+  transition: color 0.15s ease;
+}
+
+.sugestao-revisao.card-sugestao-compacto:hover .sug-dica-clique {
+  color: #c084fc;
+}
+
+/* Modal de Detalhes Táticos do Pokémon */
+.modal-detalhes-pokemon-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+}
+
+.modal-caixa-detalhes-pokemon {
+  background: #0d0d14;
+  border: 1px solid rgba(139, 61, 255, 0.55);
+  border-radius: 12px;
+  width: 92%;
+  max-width: 660px;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.85), 0 0 28px rgba(139, 61, 255, 0.35);
+  animation: fadeInModal 0.18s var(--ease-out);
+}
+
+.cabecalho-modal-detalhes {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  border-bottom: 1px solid rgba(244, 242, 255, 0.08);
+  background: #13131c;
+  flex: none;
+}
+
+.titulos-modal-detalhes {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.detalhes-pokemon-sprite-wrap {
+  width: 52px;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 8, 13, 0.85);
+  border: 1px solid rgba(139, 61, 255, 0.35);
+  border-radius: 8px;
+}
+
+.detalhes-pokemon-sprite-wrap img {
+  width: 48px;
+  height: 48px;
+  image-rendering: pixelated;
+  object-fit: contain;
+}
+
+.titulos-modal-detalhes h2 {
+  font-family: var(--fonte-gamer);
+  font-size: 16px;
+  color: #fff;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.subtitulos-detalhes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 3px;
+}
+
+.det-shiny-tag {
+  font-size: 11px;
+  color: #fde047;
+  font-weight: 700;
+}
+
+.det-tag-nivel {
+  font-size: 10.5px;
+  color: var(--texto-suave);
+  background: rgba(244, 242, 255, 0.05);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.corpo-modal-detalhes {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.det-secao-bloco {
+  background: rgba(23, 23, 32, 0.7);
+  border: 1px solid rgba(244, 242, 255, 0.07);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.det-subtitulo-secao {
+  font-family: var(--fonte-gamer);
+  font-size: 11px;
+  font-weight: 700;
+  color: #c084fc;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+}
+
+.det-ivs-grade {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.det-iv-barra-item {
+  background: rgba(8, 8, 13, 0.6);
+  border: 1px solid rgba(244, 242, 255, 0.08);
+  border-radius: 6px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.det-iv-barra-item.destaque-top {
+  border-color: rgba(74, 222, 128, 0.45);
+  background: rgba(74, 222, 128, 0.06);
+}
+
+.det-iv-barra-item.destaque-max32 {
+  border-color: #eab308;
+  background: rgba(234, 179, 8, 0.08);
+  box-shadow: 0 0 10px rgba(234, 179, 8, 0.15);
+}
+
+.det-iv-barra-topo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10.5px;
+}
+
+.det-iv-barra-topo span {
+  color: var(--texto-suave);
+}
+
+.det-iv-barra-topo b {
+  color: var(--branco);
+}
+
+.det-iv-barra-item.destaque-max32 .det-iv-barra-topo b {
+  color: #fde047;
+  font-weight: 800;
+}
+
+.det-iv-track {
+  height: 5px;
+  background: rgba(244, 242, 255, 0.1);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.det-iv-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #8B3DFF, #a855f7);
+  border-radius: 3px;
+}
+
+.det-iv-barra-item.destaque-top .det-iv-fill {
+  background: linear-gradient(90deg, #3b82f6, #4ade80);
+}
+
+.det-iv-barra-item.destaque-max32 .det-iv-fill {
+  background: linear-gradient(90deg, #eab308, #22c55e);
+}
+
+.det-golpes-grade {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.det-card-golpe {
+  background: rgba(8, 8, 13, 0.8);
+  border: 1px solid rgba(139, 61, 255, 0.35);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.det-card-golpe-topo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.det-card-golpe-topo strong {
+  font-size: 12.5px;
+  color: #fff;
+  font-family: var(--fonte-gamer);
+}
+
+.badge-tipo-pokemon {
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #fff;
+  background: #4b5563;
+}
+
+.det-card-golpe-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+}
+
+.det-golpe-cat {
+  color: var(--texto-suave);
+  font-size: 10.5px;
+}
+
+.det-golpe-poder {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.det-golpe-poder b {
+  color: #fbbf24;
+  font-size: 12px;
+}
+
+.badge-stab {
+  font-size: 9.5px;
+  background: rgba(234, 179, 8, 0.15);
+  border: 1px solid rgba(234, 179, 8, 0.4);
+  color: #fef08a;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-weight: 700;
+}
+
+.det-golpe-meta {
+  color: var(--texto-suave);
+  font-size: 10px;
+}
+
+.det-decisao-banner {
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.det-decisao-banner.manter {
+  background: rgba(74, 222, 128, 0.12);
+  border: 1px solid rgba(74, 222, 128, 0.4);
+}
+
+.det-decisao-banner.vender {
+  background: rgba(192, 132, 252, 0.12);
+  border: 1px solid rgba(192, 132, 252, 0.4);
+}
+
+.det-decisao-titulo {
+  font-family: var(--fonte-gamer);
+  font-weight: 800;
+  font-size: 12px;
+}
+
+.det-decisao-banner.manter .det-decisao-titulo {
+  color: #4ade80;
+}
+
+.det-decisao-banner.vender .det-decisao-titulo {
+  color: #c084fc;
+}
+
+.det-decisao-motivo {
+  font-size: 11.5px;
+  color: var(--branco);
+  line-height: 1.35;
+}
+
+.rodape-modal-detalhes {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  border-top: 1px solid rgba(244, 242, 255, 0.08);
+  background: #13131c;
+  flex: none;
+}
+
+.det-poke-preco-box {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.det-preco-rotulo {
+  font-size: 11px;
+  color: var(--texto-suave);
+}
+
+.det-preco-valor {
+  font-size: 16px;
+  color: #fbbf24;
+  font-weight: 800;
+}
+
+.det-preco-tempo {
+  font-size: 11px;
+  color: var(--texto-suave);
+}
+
+.det-poke-botoes-acao {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-det-fechar {
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+  color: var(--texto-suave);
+  padding: 6px 14px;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-det-fechar:hover {
+  background: var(--hover);
+  color: #fff;
+}
+
+.btn-det-comprar {
+  background: linear-gradient(135deg, #8B3DFF, #4B168F) !important;
+  color: #F4F2FF !important;
+  font-family: var(--fonte-gamer) !important;
+  font-weight: 700 !important;
+  font-size: 12.5px !important;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  padding: 7px 18px;
+  border-radius: 6px;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(139, 61, 255, 0.4);
+  transition: all 0.18s ease;
+}
+
+.btn-det-comprar:hover {
+  background: linear-gradient(135deg, #9e59ff, #5d1bb5) !important;
+  box-shadow: 0 4px 16px rgba(139, 61, 255, 0.6);
+  transform: translateY(-1px);
+}
+
+/* Bloco de IVs Específicos no Modal de Regras */
+.bloco-ivs-especificos {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(244, 242, 255, 0.08);
+}
+
+.subtitulo-filtros-ivs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 8px;
+}
+
+.subtitulo-filtros-ivs strong {
+  font-size: 11.5px;
+  color: #fff;
+  font-family: var(--fonte-gamer);
+}
+
+.subtitulo-filtros-ivs small {
+  font-size: 10px;
+  color: var(--texto-suave);
+}
+
+.grid-ivs-especificos {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.campo-iv-esp {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.campo-iv-esp label {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--texto-suave);
+}
+
+.campo-iv-esp input {
+  padding: 5px 8px;
+  font-size: 11.5px;
+  background: rgba(8, 8, 13, 0.85);
+  border: 1px solid var(--borda-fina);
+  border-radius: 5px;
+  color: #fff;
+  transition: border-color 0.15s ease;
+}
+
+.campo-iv-esp input:focus {
+  border-color: var(--roxo-neon);
+  outline: none;
+}
+
+.botoes-preset-ivs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.btn-preset-iv {
+  background: rgba(139, 61, 255, 0.12);
+  border: 1px solid rgba(139, 61, 255, 0.35);
+  color: #d8b4fe;
+  font-size: 10px;
+  font-family: var(--fonte-gamer);
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-preset-iv:hover {
+  background: rgba(139, 61, 255, 0.25);
+  border-color: #8B3DFF;
+  color: #fff;
+}
+
+.tag.p4 {
+  background: #3b82f6;
+  color: #fff;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-size: 9px;
+  font-weight: 800;
+}
+
 .sug-revisao-estimativa-box {
   background: linear-gradient(135deg, rgba(234, 179, 8, 0.12), rgba(202, 138, 4, 0.05));
   border: 1px solid rgba(234, 179, 8, 0.4);
@@ -1289,20 +2006,26 @@ main {
 }
 
 .sug-revisao-btn-comprar {
-  background: #22c55e;
-  color: #022c0e;
-  border: 1px solid #16a34a;
-  font-weight: 800;
-  font-size: 13px;
+  background: linear-gradient(135deg, #8B3DFF, #4B168F) !important;
+  color: #F4F2FF !important;
+  font-family: var(--fonte-gamer) !important;
+  font-weight: 700 !important;
+  font-size: 13px !important;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  border: 1px solid rgba(244, 242, 255, 0.28) !important;
   padding: 7px 16px;
   border-radius: 6px;
   cursor: pointer;
-  transition: all 0.15s ease;
+  box-shadow: 0 2px 10px rgba(139, 61, 255, 0.35);
+  transition: all 0.18s var(--ease-out);
 }
 
 .sug-revisao-btn-comprar:hover {
-  background: #4ade80;
-  transform: scale(1.04);
+  background: linear-gradient(135deg, #9e59ff, #5d1bb5) !important;
+  border-color: rgba(244, 242, 255, 0.5) !important;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 16px rgba(139, 61, 255, 0.55);
 }
 
 .sug-revisao-btn-ignorar {
@@ -1342,7 +2065,7 @@ main {
 
 .sugestoes-sniper .sug-resumo-destaque {
   font-size: 12px;
-  color: #38bdf8;
+  color: #8B3DFF;
   font-weight: 700;
   margin: 3px 0;
 }
@@ -1353,20 +2076,26 @@ main {
 }
 
 .sugestoes-sniper .sugestao .comprar {
-  background: #22c55e;
-  color: #022c0e;
-  border: 1px solid #16a34a;
-  font-weight: 800;
-  font-size: 13px;
+  background: linear-gradient(135deg, #8B3DFF, #4B168F) !important;
+  color: #F4F2FF !important;
+  font-family: var(--fonte-gamer) !important;
+  font-weight: 700 !important;
+  font-size: 13px !important;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  border: 1px solid rgba(244, 242, 255, 0.28) !important;
   padding: 7px 16px;
   border-radius: 6px;
   cursor: pointer;
-  transition: all 0.15s ease;
+  box-shadow: 0 2px 10px rgba(139, 61, 255, 0.35);
+  transition: all 0.18s var(--ease-out);
 }
 
 .sugestoes-sniper .sugestao .comprar:hover {
-  background: #4ade80;
-  transform: scale(1.04);
+  background: linear-gradient(135deg, #9e59ff, #5d1bb5) !important;
+  border-color: rgba(244, 242, 255, 0.5) !important;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 16px rgba(139, 61, 255, 0.55);
 }
 
 .sugestoes-sniper .sugestao .discreto {
@@ -1374,10 +2103,494 @@ main {
   font-size: 12px;
 }
 
-/* Painel Esquerdo de Regras do Sniper */
+/* Layout Moderno NEXO do Sniper (Área de Trabalho + Dock de 4 Contas na Base) */
+.sniper-layout-nexo {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: 8px;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.sniper-header-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-painel);
+  padding: 6px 14px;
+  flex: none;
+}
+
+.sniper-header-esquerda {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.sniper-header-esquerda h2 {
+  font-size: 14.5px;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--fonte-gamer);
+  font-weight: 800;
+  letter-spacing: 0.5px;
+}
+
+.badge-nexo {
+  background: linear-gradient(135deg, #8B3DFF, #4B168F);
+  color: #F4F2FF;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 4px;
+  letter-spacing: 0.8px;
+}
+
+.sniper-header-direita {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sniper-opcoes-topo {
+  margin: 0;
+  flex: none;
+}
+
+.sniper-opcoes-topo summary {
+  font-size: 11.5px;
+  cursor: pointer;
+  color: var(--texto-suave);
+  padding: 2px 6px;
+  border-radius: 4px;
+  transition: color 0.15s;
+}
+
+.sniper-opcoes-topo summary:hover {
+  color: var(--branco);
+}
+
+/* Área de Trabalho Dividida: Regras Compactas (Esquerda) + Ofertas/Log Amplas (Direita) */
+.sniper-area-trabalho {
+  display: flex;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Coluna de Regras Compacta (Esquerda) */
+.sniper-coluna-regras {
+  width: 290px;
+  min-width: 270px;
+  max-width: 320px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: 10px;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-painel);
+}
+
+.cabecalho-coluna-regras {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+  flex: none;
+  gap: 6px;
+  border-bottom: 1px solid var(--borda-fina);
+  padding-bottom: 8px;
+}
+
+.titulo-regras-conta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.icone-regras {
+  font-size: 18px;
+}
+
+.titulos-textos-regras h3 {
+  font-size: 13px;
+  margin: 0;
+  font-family: var(--fonte-gamer);
+  font-weight: 700;
+  color: var(--branco);
+}
+
+.titulos-textos-regras .badge-contagem-regras {
+  font-size: 10.5px;
+  color: var(--roxo-neon);
+  font-weight: 600;
+}
+
+.sniper-coluna-regras .lista-regras {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Coluna de Ofertas e Logs Ampla (Direita) */
+.sniper-coluna-ofertas {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: 10px;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-painel);
+}
+
+.sniper-ofertas-topo-acoes {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex: none;
+  margin-bottom: 6px;
+}
+
+.secao-sugestoes-sniper {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.cabecalho-ofertas-titulo {
+  margin-bottom: 4px;
+}
+
+.cabecalho-ofertas-titulo h2 {
+  font-size: 14px;
+  margin: 0;
+  font-family: var(--fonte-gamer);
+  font-weight: 700;
+}
+
+.secao-sugestoes-sniper .sugestoes-sniper {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 10px;
+  padding-right: 4px;
+}
+
+/* Dock Inferior com 4 Cards Fixos das 4 Contas (Largura Total / 4 com Histórico Individual) */
+.sniper-dock-contas {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  flex: none;
+  height: 280px;
+  min-height: 240px;
+  max-height: 340px;
+  box-sizing: border-box;
+}
+
+.card-dock-conta {
+  background: var(--painel-2);
+  border: 1px solid var(--borda-fina);
+  border-radius: var(--raio-card);
+  padding: 9px 11px;
+  cursor: pointer;
+  transition: all 0.2s var(--ease-out);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  position: relative;
+  overflow: hidden;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.card-dock-conta:hover {
+  border-color: rgba(139, 61, 255, 0.45);
+  background: rgba(23, 23, 32, 0.85);
+  transform: translateY(-1px);
+}
+
+.card-dock-conta.selecionada {
+  border-color: var(--roxo-neon);
+  box-shadow: 0 0 14px rgba(139, 61, 255, 0.35);
+  background: linear-gradient(180deg, rgba(139, 61, 255, 0.12) 0%, var(--painel-2) 100%);
+}
+
+.card-dock-conta.selecionada::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: linear-gradient(90deg, #8B3DFF, #F4F2FF);
+}
+
+.dock-conta-topo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex: none;
+}
+
+.dock-conta-ident {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.badge-num-conta {
+  font-family: var(--fonte-gamer);
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: #fff;
+  letter-spacing: 0.5px;
+  flex: none;
+}
+
+.dock-conta-nome {
+  font-size: 12px;
+  font-family: var(--fonte-gamer);
+  color: var(--branco);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 95px;
+}
+
+.dock-conta-topo-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.dock-status-dot {
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.dock-status-dot.online {
+  color: #4ade80;
+}
+
+.dock-status-dot.offline {
+  color: var(--texto-suave);
+}
+
+.dock-conta-info {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10.5px;
+  flex: none;
+}
+
+.dock-nick {
+  color: var(--texto-suave);
+  max-width: 90px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dock-saldo {
+  color: var(--texto);
+  font-weight: 600;
+  font-size: 10px;
+}
+
+/* Stream e Histórico de Atividade Individual do Dock */
+.dock-conta-log-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: rgba(8, 8, 13, 0.7);
+  border: 1px solid rgba(244, 242, 255, 0.08);
+  border-radius: 6px;
+  padding: 5px 8px;
+  margin: 3px 0;
+}
+
+.dock-conta-log-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10px;
+  font-family: var(--fonte-gamer);
+  font-weight: 700;
+  color: var(--texto-suave);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 4px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid rgba(244, 242, 255, 0.05);
+  flex: none;
+}
+
+.btn-limpar-dock-log {
+  background: transparent;
+  border: none;
+  color: var(--texto-suave);
+  font-size: 9.5px;
+  cursor: pointer;
+  padding: 1px 5px;
+  border-radius: 3px;
+  transition: all 0.15s ease;
+}
+
+.btn-limpar-dock-log:hover {
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.15);
+}
+
+.dock-conta-stream {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10.5px;
+  font-family: var(--fonte-mono, monospace);
+  padding-right: 3px;
+}
+
+.dock-log-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  line-height: 1.3;
+  padding: 3px 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.02);
+  border-left: 2px solid rgba(244, 242, 255, 0.15);
+}
+
+.dock-log-hora {
+  color: var(--texto-suave);
+  font-size: 9.5px;
+  flex: none;
+  opacity: 0.75;
+}
+
+.dock-log-msg {
+  flex: 1;
+  word-break: break-word;
+}
+
+.dock-log-item.nivel-comprado {
+  color: #4ade80;
+  background: rgba(74, 222, 128, 0.08);
+  border-left-color: #4ade80;
+}
+
+.dock-log-item.nivel-aviso {
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.08);
+  border-left-color: #fbbf24;
+}
+
+.dock-log-item.nivel-erro {
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.08);
+  border-left-color: #f87171;
+}
+
+.dock-log-item.nivel-recusado {
+  color: #a78bfa;
+  background: rgba(167, 139, 250, 0.08);
+  border-left-color: #a78bfa;
+}
+
+.dock-log-item.nivel-agendado {
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.08);
+  border-left-color: #38bdf8;
+}
+
+.dock-log-item.nivel-info {
+  color: #d1d5db;
+  border-left-color: rgba(244, 242, 255, 0.2);
+}
+
+.dock-log-vazio {
+  color: var(--texto-suave);
+  font-size: 10px;
+  font-style: italic;
+  text-align: center;
+  padding: 16px 4px;
+  opacity: 0.55;
+}
+
+.dock-conta-rodape {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-top: 1px solid rgba(244, 242, 255, 0.06);
+  padding-top: 4px;
+  flex: none;
+}
+
+.dock-switch-sniper {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-family: var(--fonte-gamer);
+  font-weight: 700;
+  color: var(--texto-suave);
+  cursor: pointer;
+}
+
+.dock-switch-sniper.ativo {
+  color: var(--roxo-neon);
+}
+
+.dock-switch-sniper input {
+  accent-color: var(--roxo-neon);
+  cursor: pointer;
+  margin: 0;
+}
+
+.dock-badge-regras {
+  font-size: 10px;
+  color: var(--texto-suave);
+  background: rgba(244, 242, 255, 0.05);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+/* Painel de Regras */
 .painel-regras {
-  width: 380px;
-  min-width: 350px;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -1402,22 +2615,26 @@ main {
 }
 
 .btn-nova-regra {
-  background: #22c55e !important;
-  color: #022c0e !important;
+  background: linear-gradient(135deg, #8B3DFF, #4B168F) !important;
+  color: #F4F2FF !important;
+  font-family: var(--fonte-gamer) !important;
   font-weight: 700 !important;
   font-size: 12.5px !important;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
   padding: 6px 14px !important;
   border-radius: 6px !important;
-  border: 1px solid #16a34a !important;
+  border: 1px solid rgba(244, 242, 255, 0.28) !important;
   cursor: pointer;
-  box-shadow: 0 2px 8px rgba(34, 197, 94, 0.35);
-  transition: all 0.15s ease;
+  box-shadow: 0 2px 10px rgba(139, 61, 255, 0.35);
+  transition: all 0.18s var(--ease-out);
 }
 
 .btn-nova-regra:hover {
-  background: #4ade80 !important;
+  background: linear-gradient(135deg, #9e59ff, #5d1bb5) !important;
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(34, 197, 94, 0.5);
+  box-shadow: 0 4px 16px rgba(139, 61, 255, 0.55);
+  border-color: rgba(244, 242, 255, 0.5) !important;
 }
 
 .config-topo-sniper {
@@ -2003,10 +3220,10 @@ main {
   max-height: 92vh !important;
   min-height: 580px;
   padding: 24px 32px;
-  background: #111522;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 16px;
-  box-shadow: 0 25px 70px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  background: #171720;
+  border: 1px solid rgba(244, 242, 255, 0.18);
+  border-radius: 12px;
+  box-shadow: inset 0 1px 0 rgba(139, 61, 255, 0.5), 0 25px 70px rgba(0, 0, 0, 0.85);
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -2183,9 +3400,9 @@ main {
 }
 
 .btn-tipo-card.ativo {
-  border-color: var(--destaque);
-  background: rgba(56, 189, 248, 0.12);
-  box-shadow: 0 0 15px rgba(56, 189, 248, 0.2);
+  border-color: #8B3DFF;
+  background: rgba(139, 61, 255, 0.14);
+  box-shadow: 0 0 16px rgba(139, 61, 255, 0.3);
 }
 
 .btn-tipo-card .btn-tipo-ico {
@@ -2649,19 +3866,24 @@ details[open] .seta-expandir {
 
 .btn-modal-salvar {
   padding: 9px 24px;
+  font-family: var(--fonte-gamer);
   font-size: 13.5px;
   font-weight: 700;
-  border-radius: 8px;
-  background: linear-gradient(135deg, #16a34a, #22c55e);
-  color: #fff;
-  border: none;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  border-radius: 6px;
+  background: linear-gradient(135deg, #8B3DFF, #4B168F);
+  color: #F4F2FF;
+  border: 1px solid rgba(244, 242, 255, 0.28);
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(34, 197, 94, 0.3);
-  transition: all 0.15s ease;
+  box-shadow: 0 4px 16px rgba(139, 61, 255, 0.35);
+  transition: all 0.18s var(--ease-out);
 }
 
 .btn-modal-salvar:hover {
-  filter: brightness(1.15);
+  background: linear-gradient(135deg, #9e59ff, #5d1bb5);
+  border-color: rgba(244, 242, 255, 0.5);
+  box-shadow: 0 6px 22px rgba(139, 61, 255, 0.55);
   transform: translateY(-1px);
 }
 
@@ -2803,9 +4025,86 @@ details[open] .seta-expandir {
   gap: 10px;
   padding: 6px 10px;
   margin-bottom: 8px;
-  background: rgba(34, 197, 94, 0.08);
-  border: 1px solid rgba(34, 197, 94, 0.3);
+  background: rgba(139, 61, 255, 0.1);
+  border: 1px solid rgba(139, 61, 255, 0.35);
   border-radius: 6px;
+}
+
+/* Toolbar de Ações Rápidas por Categoria/Filtro */
+.catalogo-toolbar-filtro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px;
+  margin: 8px 0 6px 0;
+  background: rgba(23, 23, 32, 0.8);
+  border: 1px solid rgba(139, 61, 255, 0.25);
+  border-radius: 6px;
+  flex: none;
+}
+
+.catalogo-rotulo-filtro {
+  font-family: var(--fonte-gamer);
+  font-weight: 700;
+  font-size: 11.5px;
+  color: var(--branco);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  letter-spacing: 0.4px;
+}
+
+.catalogo-filtro-botoes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-cat-marcar-visiveis {
+  background: linear-gradient(135deg, rgba(139, 61, 255, 0.35), rgba(75, 22, 143, 0.5));
+  border: 1px solid rgba(139, 61, 255, 0.6);
+  color: #F4F2FF;
+  font-family: var(--fonte-gamer);
+  font-weight: 700;
+  font-size: 11px;
+  padding: 4px 11px;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.btn-cat-marcar-visiveis:hover {
+  background: linear-gradient(135deg, #8B3DFF, #4B168F);
+  border-color: #8B3DFF;
+  box-shadow: 0 0 10px rgba(139, 61, 255, 0.4);
+  transform: translateY(-1px);
+}
+
+.btn-cat-marcar-visiveis.todos-marcados {
+  background: rgba(74, 222, 128, 0.15);
+  border-color: rgba(74, 222, 128, 0.4);
+  color: #86efac;
+}
+
+.btn-cat-desmarcar-visiveis {
+  background: rgba(244, 242, 255, 0.05);
+  border: 1px solid rgba(244, 242, 255, 0.15);
+  color: var(--texto-suave);
+  font-size: 11px;
+  padding: 4px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-cat-desmarcar-visiveis:hover {
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.12);
+  border-color: rgba(248, 113, 113, 0.4);
 }
 
 .catalogo-sel-info {
@@ -2825,9 +4124,9 @@ details[open] .seta-expandir {
 }
 
 .item-rmt.selecionado {
-  background: rgba(34, 197, 94, 0.18) !important;
-  border-color: #22c55e !important;
-  box-shadow: 0 0 6px rgba(34, 197, 94, 0.4) !important;
+  background: rgba(139, 61, 255, 0.2) !important;
+  border-color: #8B3DFF !important;
+  box-shadow: 0 0 10px rgba(139, 61, 255, 0.45) !important;
   position: relative;
 }
 
@@ -2836,7 +4135,7 @@ details[open] .seta-expandir {
   position: absolute;
   top: 2px;
   right: 4px;
-  color: #22c55e;
+  color: #8B3DFF;
   font-size: 11px;
   font-weight: 900;
 }
@@ -3051,24 +4350,9 @@ details[open] .seta-expandir {
 img.ico,
 img.ico-kpi,
 img.ico-drop,
-.marca .logo,
 .cena .sprite {
   image-rendering: pixelated;
   flex: none;
-}
-
-.marca {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: -.2px;
-}
-
-.marca .logo {
-  width: 22px;
-  height: 22px;
 }
 
 img.ico {
@@ -3243,23 +4527,25 @@ button.redondo {
   gap: 10px;
 }
 
-/* A cena: palco escuro com um brilho verde no chão, o sprite do jogo no centro. */
+/* A cena: palco gamer profissional com iluminação neon roxa discreta no chão e detalhes tecnológicos */
 .cena {
   position: relative;
   min-height: 0;
-  border-radius: 16px;
+  border-radius: 10px;
   overflow: hidden;
   display: grid;
   place-items: center;
   background:
-    radial-gradient(42% 12% at 50% 78%, #d4f55a2e, transparent 75%),
-    radial-gradient(70% 55% at 50% 100%, #d4f55a12, transparent 70%),
-    linear-gradient(180deg, #1c1d20, #141517);
+    radial-gradient(45% 15% at 50% 80%, rgba(139, 61, 255, 0.28), transparent 75%),
+    radial-gradient(75% 60% at 50% 100%, rgba(75, 22, 143, 0.2), transparent 70%),
+    linear-gradient(180deg, #171720, #08080D);
   border: 1px solid var(--borda);
+  box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.7);
 }
 
 .cena.shiny {
-  border-color: var(--destaque);
+  border-color: #8B3DFF;
+  box-shadow: 0 0 16px rgba(139, 61, 255, 0.35), inset 0 0 20px rgba(139, 61, 255, 0.15);
 }
 
 .cena.shiny::after {
@@ -4870,8 +6156,10 @@ img.sem-sprite-img {
 }
 
 .badge-xp {
-  background: #1f6feb;
-  color: #fff;
+  background: linear-gradient(135deg, #8B3DFF, #4B168F);
+  color: #F4F2FF;
+  border: 1px solid rgba(244, 242, 255, 0.25);
+  box-shadow: 0 0 10px rgba(139, 61, 255, 0.4);
 }
 
 .badge-ouro {
@@ -5246,7 +6534,7 @@ body.maximizada::after {
 }
 
 main {
-  height: calc(100% - 52px);
+  height: calc(100% - 54px);
 }
 
 .janela-botoes {
@@ -5259,22 +6547,26 @@ main {
   width: 34px;
   height: 30px;
   padding: 0;
-  border: 0;
-  border-radius: 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
   background: transparent;
   display: grid;
   place-items: center;
   color: var(--suave);
+  transition: all 0.15s ease;
 }
 
 .janela-botoes button:hover {
   background: var(--painel-3);
+  border-color: rgba(244, 242, 255, 0.15);
   color: var(--texto);
 }
 
 .janela-botoes button.fechar:hover {
-  background: #e5484d;
+  background: #ff4766;
+  border-color: #ff4766;
   color: #fff;
+  box-shadow: 0 0 10px rgba(255, 71, 102, 0.4);
 }
 
 .janela-botoes svg {
@@ -5534,7 +6826,7 @@ body.maximizada .alcas {
   gap: 16px;
 }
 
-.som-cabeca > div {
+.som-cabeca>div {
   flex: 1;
   min-width: 0;
 }
@@ -5867,7 +7159,7 @@ button.chave:active {
 
 .cap-rodape.lancando .ponto {
   background: var(--destaque);
-  box-shadow: 0 0 0 4px #d4f55a22;
+  box-shadow: 0 0 0 4px rgba(139, 61, 255, 0.25);
 }
 
 .cap-rodape.alerta {
@@ -6542,16 +7834,16 @@ button.chave.mini.on::after {
 }
 
 .mg-step.ativo .mg-step-bolinha {
-  background: var(--destaque);
-  color: #12130e;
-  border-color: #fff;
-  box-shadow: 0 0 12px rgba(212, 245, 90, 0.5);
+  background: #8B3DFF;
+  color: #F4F2FF;
+  border-color: #F4F2FF;
+  box-shadow: 0 0 14px rgba(139, 61, 255, 0.6);
 }
 
 .mg-step.passado .mg-step-bolinha {
-  background: #183323;
-  color: #68d391;
-  border-color: #48bb78;
+  background: #4B168F;
+  color: #F4F2FF;
+  border-color: rgba(244, 242, 255, 0.35);
 }
 
 .mg-step-info {
@@ -6578,7 +7870,7 @@ button.chave.mini.on::after {
 }
 
 .mg-step.passado .mg-step-pts {
-  color: #68d391;
+  color: #a78bfa;
 }
 
 .mg-step-linha {
@@ -6590,7 +7882,8 @@ button.chave.mini.on::after {
 }
 
 .mg-step-linha.concluida {
-  background: #48bb78;
+  background: #8B3DFF;
+  box-shadow: 0 0 6px rgba(139, 61, 255, 0.4);
 }
 
 .mg-progresso-trilho {
@@ -6609,11 +7902,13 @@ button.chave.mini.on::after {
 
 /* Card de Intervalo / Aguardando Próxima Rodada */
 .mg-card-intervalo {
-  background: linear-gradient(135deg, rgba(72, 187, 120, 0.12) 0%, rgba(26, 32, 44, 0.6) 100%);
-  border: 1px solid rgba(72, 187, 120, 0.3);
-  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(139, 61, 255, 0.12) 0%, rgba(23, 23, 32, 0.9) 100%);
+  border: 1px solid rgba(244, 242, 255, 0.14);
+  border-left: 3px solid #8B3DFF;
+  border-radius: 8px;
   padding: 12px 16px;
   margin-bottom: 14px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
 }
 
 .mg-intervalo-topo {
@@ -6628,9 +7923,11 @@ button.chave.mini.on::after {
 
 .mg-intervalo-textos h4 {
   margin: 0;
+  font-family: var(--fonte-gamer);
   font-size: 14px;
   font-weight: 800;
-  color: #68d391;
+  color: #F4F2FF;
+  letter-spacing: 0.5px;
 }
 
 .mg-intervalo-textos p {
@@ -6641,10 +7938,11 @@ button.chave.mini.on::after {
 
 .mg-intervalo-relogio {
   margin-left: auto;
-  font-family: monospace;
+  font-family: var(--fonte-gamer);
   font-size: 22px;
   font-weight: 800;
-  color: #68d391;
+  color: #8B3DFF;
+  text-shadow: 0 0 10px rgba(139, 61, 255, 0.5);
 }
 
 .mg-revelado-anterior {
@@ -7119,10 +8417,10 @@ button.chave.mini.on::after {
 }
 
 .calc-subnav-botoes button.ativa {
-  background: #3b82f6;
-  border-color: #60a5fa;
-  color: #fff;
-  box-shadow: 0 0 10px rgba(59, 130, 246, 0.3);
+  background: linear-gradient(135deg, #8B3DFF, #4B168F);
+  border-color: rgba(244, 242, 255, 0.35);
+  color: #F4F2FF;
+  box-shadow: 0 0 12px rgba(139, 61, 255, 0.35);
 }
 
 .calc-subnav-acoes {
@@ -7135,19 +8433,27 @@ button.chave.mini.on::after {
 .calc-btn-subnav-acao {
   background: var(--painel-2);
   border: 1px solid var(--borda);
-  color: #93c5fd;
+  color: #F4F2FF;
+  font-family: var(--fonte-gamer);
   padding: 8px 14px;
   border-radius: 6px;
   font-size: 13px;
   font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: all 0.18s var(--ease-out);
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
 
 .calc-btn-subnav-acao:hover {
+  background: #232332;
+  border-color: #8B3DFF;
+  box-shadow: 0 0 10px rgba(139, 61, 255, 0.25);
+  color: #F4F2FF;
+  transform: translateY(-1px);
   background: #1e3a8a;
   border-color: #3b82f6;
   color: #fff;
@@ -8241,7 +9547,8 @@ button.chave.mini.on::after {
 }
 
 /* Badges e Tags de Função Competitiva */
-.calc-tag-funcao, .calc-badge-funcao {
+.calc-tag-funcao,
+.calc-badge-funcao {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -8251,22 +9558,30 @@ button.chave.mini.on::after {
   font-weight: 600;
   letter-spacing: 0.2px;
 }
-.calc-tag-funcao.funcao-tank, .calc-badge-funcao.funcao-tank {
+
+.calc-tag-funcao.funcao-tank,
+.calc-badge-funcao.funcao-tank {
   background: rgba(56, 189, 248, 0.15);
   border: 1px solid rgba(56, 189, 248, 0.45);
   color: #7dd3fc;
 }
-.calc-tag-funcao.funcao-dano_spatk, .calc-badge-funcao.funcao-dano_spatk {
+
+.calc-tag-funcao.funcao-dano_spatk,
+.calc-badge-funcao.funcao-dano_spatk {
   background: rgba(192, 132, 252, 0.15);
   border: 1px solid rgba(192, 132, 252, 0.45);
   color: #d8b4fe;
 }
-.calc-tag-funcao.funcao-dano_atk, .calc-badge-funcao.funcao-dano_atk {
+
+.calc-tag-funcao.funcao-dano_atk,
+.calc-badge-funcao.funcao-dano_atk {
   background: rgba(248, 113, 113, 0.15);
   border: 1px solid rgba(248, 113, 113, 0.45);
   color: #fca5a5;
 }
-.calc-tag-funcao.funcao-dano_misto, .calc-badge-funcao.funcao-dano_misto {
+
+.calc-tag-funcao.funcao-dano_misto,
+.calc-badge-funcao.funcao-dano_misto {
   background: rgba(251, 191, 36, 0.15);
   border: 1px solid rgba(251, 191, 36, 0.45);
   color: #fde047;
@@ -9329,9 +10644,10 @@ button.chave.mini.on::after {
 
 .flip-btn-rapido:hover,
 .flip-btn-rapido.ativo {
-  background: #2563eb;
-  color: #fff;
-  border-color: #60a5fa;
+  background: linear-gradient(135deg, #8B3DFF, #4B168F);
+  color: #F4F2FF;
+  border-color: rgba(244, 242, 255, 0.35);
+  box-shadow: 0 0 10px rgba(139, 61, 255, 0.35);
 }
 
 .flip-taxa-badge {
@@ -9375,13 +10691,15 @@ button.chave.mini.on::after {
 }
 
 .flip-metrica-card.destaque {
-  border-color: rgba(34, 197, 94, 0.4);
-  background: linear-gradient(135deg, rgba(34, 197, 94, 0.08), transparent);
+  border-color: rgba(139, 61, 255, 0.45);
+  background: linear-gradient(135deg, rgba(139, 61, 255, 0.12), transparent);
+  box-shadow: 0 0 16px rgba(139, 61, 255, 0.2);
 }
 
 .flip-metrica-card.destaque .flip-metrica-valor {
-  color: #4ade80;
+  color: #F4F2FF;
   font-size: 18px;
+  text-shadow: 0 0 10px rgba(139, 61, 255, 0.5);
 }
 
 .flip-filtros-barra {
@@ -9633,5 +10951,3 @@ button.chave.mini.on::after {
 .flip-btn-copiar.copiado {
   background: #16a34a;
 }
-
-

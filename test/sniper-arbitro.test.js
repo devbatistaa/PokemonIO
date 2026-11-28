@@ -24,7 +24,7 @@ const comprasDo = (m) => m.enviadosDo('market.comprar');
 describe('Sniper: árbitro entre contas (reivindicação à central)', () => {
   test('pede a reivindicação do anúncio à central e não compra antes da resposta', async () => {
     const m = await comAnuncioAguardando();
-    assert.deepEqual(m.postagensDo('reivindicar'), [{ id: 9001 }]);
+    assert.equal(m.postagensDo('reivindicar')[0]?.id, 9001);
     m.avancar(10_000);
     assert.deepEqual(comprasDo(m), []);
   });

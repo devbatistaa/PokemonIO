@@ -5,14 +5,36 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy"
     content="default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://pokeidle.io">
-  <title>PokéIdle Central</title>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Urbanist:wght@300;400;500;600;700&display=swap">
+  <title>NEXO — Estratégia. Evolução. Vitória.</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,400;0,500;0,600;0,700;1,600;1,700&family=Rajdhani:wght@500;600;700&family=Urbanist:wght@300;400;500;600;700;800&display=swap">
   <link rel="stylesheet" href="styles.css">
 </head>
 
 <body>
   <header class="topo">
-    <div class="marca"><img class="logo" src="https://pokeidle.io/img/ball-beast.png" alt="">PokéIdle <b>Central</b>
+    <div class="marca">
+      <div class="nexo-logo-emblem">
+        <svg class="nexo-logo-svg" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="nexoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#8B3DFF" />
+              <stop offset="100%" stop-color="#4B168F" />
+            </linearGradient>
+            <filter id="nexoGlow" x="-20%" y="-20%" width="140%" height="140%">
+              <feDropShadow dx="0" dy="0" stdDeviation="2" flood-color="#8B3DFF" flood-opacity="0.65"/>
+            </filter>
+          </defs>
+          <polygon points="18,2 33,9 33,27 18,34 3,27 3,9" fill="#171720" stroke="#F4F2FF" stroke-width="1" stroke-opacity="0.3" />
+          <polygon points="18,4.5 31,10.5 31,25.5 18,31.5 5,25.5 5,10.5" fill="#08080D" stroke="url(#nexoGrad)" stroke-width="1.5" />
+          <path d="M10 24.5V11.5L14 11.5L22 21.5V11.5L26 11.5V24.5L22 24.5L14 14.5V24.5H10Z" fill="url(#nexoGrad)" filter="url(#nexoGlow)" />
+          <polyline points="7,10 18,5 29,10" fill="none" stroke="#F4F2FF" stroke-width="1.2" stroke-linecap="round" />
+          <polyline points="7,26 18,31 29,26" fill="none" stroke="#8B3DFF" stroke-width="1.2" stroke-linecap="round" />
+        </svg>
+      </div>
+      <div class="nexo-brand-info">
+        <span class="nexo-wordmark">NEXO</span>
+        <span class="nexo-slogan">ESTRATÉGIA. EVOLUÇÃO. VITÓRIA.</span>
+      </div>
     </div>
     <nav class="abas">
       <button data-vista="dashboard">Dashboard</button>
@@ -456,26 +478,13 @@
     </section>
 
     <section id="vista-sniper" class="vista">
-      <div class="colunas">
-        <div class="painel painel-regras">
-          <div class="cabecalho-painel-regras">
-            <h2>🎯 Regras do Sniper</h2>
-            <button type="button" id="btn-abrir-nova-regra" class="btn-nova-regra destaque">➕ Nova Regra</button>
-          </div>
-
-          <div class="config-topo-sniper">
-            <div class="linha-seletor-conta-sniper">
-              <label class="rotulo-conta-sniper">Conta:
-                <select id="sn-conta"></select>
-              </label>
-              <label class="switch-sniper-ativo">
-                <input type="checkbox" id="sn-ativo">
-                <span>Sniper ativo</span>
-              </label>
-            </div>
-
-            <details class="opcoes-globais-sniper">
-              <summary>⚙️ Opções Gerais (Margem, Varredura e Notificações)</summary>
+      <div class="sniper-layout-nexo" id="sniper-layout-root">
+        <!-- BARRA SUPERIOR DE COMANDO NEXO -->
+        <header class="sniper-header-bar">
+          <div class="sniper-header-esquerda">
+            <h2>🎯 Sniper Central <span class="badge-nexo">NEXO</span></h2>
+            <details class="opcoes-globais-sniper sniper-opcoes-topo">
+              <summary>⚙️ Opções Gerais (Margem, Varredura e Multi-Conta)</summary>
               <div class="campos-globais-sniper">
                 <label class="linha">Margem após liberar (ms)
                   <input type="number" id="sn-margem" min="0" max="2500" step="50">
@@ -483,75 +492,89 @@
                 <label class="linha">Varredura do mercado (s)
                   <input type="number" id="sn-varredura" min="10" max="120" step="5">
                 </label>
-                <label class="linha"><input type="checkbox" id="sn-mesmo"> Permitir várias contas no mesmo sorteio</label>
+                <label class="linha"><input type="checkbox" id="sn-mesmo" checked> Permitir todas as contas no mesmo sorteio (Recomendado)</label>
                 <label class="linha"><input type="checkbox" id="sn-notificacoes" checked> 🔔 Notificar na área de trabalho ao achar Pokémon</label>
                 <label class="linha"><input type="checkbox" id="sn-notificar-itens"> 🎒 Notificar itens das regras ativas</label>
               </div>
             </details>
           </div>
-
-          <div class="cabecalho-lista-regras">
-            <h3>Regras da Conta</h3>
-            <span id="contagem-regras-badge" class="badge-contagem-regras">0 regras</span>
+          <div class="sniper-header-direita">
+            <button type="button" id="btn-abrir-nova-regra" class="btn-nova-regra destaque">➕ Nova Regra</button>
+            <select id="sn-conta" style="display: none;"></select>
           </div>
-          <div id="lista-regras" class="lista-regras"></div>
-        </div>
+        </header>
 
-        <div class="painel painel-log">
-          <div id="filtro-conta" class="filtro-conta"></div>
-
-          <!-- SEÇÃO PRINCIPAL DE OFERTAS PARA COMPRA MANUAL (75% da altura) -->
-          <div class="secao-sugestoes-sniper" id="wrap-sugestoes-sniper">
-            <div class="cabecalho-log">
-              <h2>🎯 Ofertas para Comprar <small id="contagem-sugestoes-sniper" class="placar"></small></h2>
-              <button id="limpar-sugestoes-sniper" class="discreto">Limpar</button>
-            </div>
-            <!-- Barra de Filtros Rápidos por Função e Busca -->
-            <div class="sniper-filtros-ofertas-bar">
-              <div class="sniper-chips-funcoes" id="sniper-filtros-chips">
-                <button type="button" class="chip-filtro-sniper ativa" data-funcao="todas">Todas</button>
-                <button type="button" class="chip-filtro-sniper chip-destaque-item" data-funcao="fragmentos">🧩 Fragmentos</button>
-                <button type="button" class="chip-filtro-sniper chip-destaque-item" data-funcao="tokens">🎫 Boss Tokens</button>
-                <button type="button" class="chip-filtro-sniper chip-destaque-item" data-funcao="pedras">🪨 Pedras</button>
-                <button type="button" class="chip-filtro-sniper chip-destaque-item" data-funcao="tm">💿 TMs</button>
-                <button type="button" class="chip-filtro-sniper chip-destaque-poke" data-funcao="pokemon">🐾 Pokémon</button>
-                <button type="button" class="chip-filtro-sniper" data-funcao="tank">🛡️ Tanks</button>
-                <button type="button" class="chip-filtro-sniper" data-funcao="dano_atk">⚔️ Físicos</button>
-                <button type="button" class="chip-filtro-sniper" data-funcao="dano_spatk">🔮 Especiais</button>
-                <button type="button" class="chip-filtro-sniper" data-funcao="dano_misto">⚡ Mistos</button>
-                <button type="button" class="chip-filtro-sniper" data-funcao="manter">🌟 Time</button>
-                <button type="button" class="chip-filtro-sniper" data-funcao="vender">💰 Flip</button>
-              </div>
-              <input type="text" id="sniper-busca-oferta" placeholder="🔍 Filtrar itens ou pokémon..." autocomplete="off">
-            </div>
-            <div id="sugestoes-sniper" class="sugestoes-sniper">
-              <p class="vazio">Nenhuma oferta manual aguardando aprovação.</p>
-            </div>
-          </div>
-
-          <!-- RODAPÉ DE REGISTRO E EVENTOS (100% de largura, bem visível e espaçoso) -->
-          <div class="sniper-rodape-registro-unificado">
-            <div class="cabecalho-log">
-              <div class="titulo-log-tabs">
-                <h2>📋 Registro de Atividades</h2>
-                <div class="filtros-log-pills">
-                  <button type="button" class="pill-log ativa" id="btn-tab-log-tudo">Todos</button>
-                  <button type="button" class="pill-log" id="btn-tab-log-mercado">Mercado</button>
-                  <button type="button" class="pill-log" id="btn-tab-log-sorteios">Sorteios <small id="placar-sorteios" class="placar"></small></button>
+        <!-- ÁREA PRINCIPAL: REGRAS COMPACTAS (ESQUERDA) + OFERTAS/LOG GRANDES (DIREITA) -->
+        <div class="sniper-area-trabalho">
+          <!-- LADO ESQUERDO: PAINEL DE REGRAS COMPACTO -->
+          <aside class="painel sniper-coluna-regras" id="painel-regras-wrapper">
+            <div class="cabecalho-coluna-regras">
+              <div class="titulo-regras-conta">
+                <span class="icone-regras">🎯</span>
+                <div class="titulos-textos-regras">
+                  <h3 id="titulo-regras-conta">Regras — Conta 1</h3>
+                  <span id="contagem-regras-badge" class="badge-contagem-regras">0 regras</span>
                 </div>
               </div>
-              <div class="acoes-cabecalho-log">
-                <button type="button" id="limpar-log" class="discreto">Limpar</button>
-                <button type="button" id="limpar-sorteios" class="discreto" hidden>Limpar Sorteios</button>
+              <label class="switch-sniper-ativo" title="Ligar/Desligar Sniper nesta conta">
+                <input type="checkbox" id="sn-ativo">
+                <span class="switch-rotulo">⚡ Sniper</span>
+              </label>
+            </div>
+            <div id="lista-regras" class="lista-regras lista-regras-compacta"></div>
+          </aside>
+
+          <!-- LADO DIREITO: ÁREA DE OFERTAS (MAIOR) + REGISTRO DE ATIVIDADES -->
+          <main class="painel sniper-coluna-ofertas" id="painel-monitor-wrapper">
+            <div class="sniper-ofertas-topo-acoes">
+              <div id="filtro-conta" class="filtro-conta"></div>
+              <button id="limpar-sugestoes-sniper" class="discreto">Limpar Ofertas</button>
+            </div>
+
+            <!-- SEÇÃO DE OFERTAS PARA COMPRA MANUAL -->
+            <div class="secao-sugestoes-sniper" id="wrap-sugestoes-sniper">
+              <div class="cabecalho-ofertas-titulo">
+                <h2>🎯 Ofertas para Comprar <small id="contagem-sugestoes-sniper" class="placar"></small></h2>
+              </div>
+              <!-- Barra de Filtros Rápidos por Função e Busca -->
+              <div class="sniper-filtros-ofertas-bar">
+                <div class="sniper-chips-funcoes" id="sniper-filtros-chips">
+                  <button type="button" class="chip-filtro-sniper ativa" data-funcao="todas">Todas</button>
+                  <button type="button" class="chip-filtro-sniper chip-destaque-item" data-funcao="fragmentos">🧩 Fragmentos</button>
+                  <button type="button" class="chip-filtro-sniper chip-destaque-item" data-funcao="tokens">🎫 Boss Tokens</button>
+                  <button type="button" class="chip-filtro-sniper chip-destaque-item" data-funcao="pedras">🪨 Pedras</button>
+                  <button type="button" class="chip-filtro-sniper chip-destaque-item" data-funcao="tm">💿 TMs</button>
+                  <button type="button" class="chip-filtro-sniper chip-destaque-poke" data-funcao="pokemon">🐾 Pokémon</button>
+                  <button type="button" class="chip-filtro-sniper" data-funcao="tank">🛡️ Tanks</button>
+                  <button type="button" class="chip-filtro-sniper" data-funcao="dano_atk">⚔️ Físicos</button>
+                  <button type="button" class="chip-filtro-sniper" data-funcao="dano_spatk">🔮 Especiais</button>
+                  <button type="button" class="chip-filtro-sniper" data-funcao="dano_misto">⚡ Mistos</button>
+                  <button type="button" class="chip-filtro-sniper" data-funcao="manter">🌟 Time</button>
+                  <button type="button" class="chip-filtro-sniper" data-funcao="vender">💰 Flip</button>
+                </div>
+                <input type="text" id="sniper-busca-oferta" placeholder="🔍 Filtrar itens ou pokémon..." autocomplete="off">
+              </div>
+              <div id="sugestoes-sniper" class="sugestoes-sniper">
+                <p class="vazio">Nenhuma oferta manual aguardando aprovação.</p>
               </div>
             </div>
-            <div id="log" class="log log-unificado"></div>
-            <div id="sorteios" class="sorteios sorteios-unificado" hidden>
-              <p class="vazio">Nenhum disparo ainda.</p>
+
+            <div style="display: none;">
+              <div id="log"></div>
+              <div id="sorteios"></div>
+              <button id="limpar-log"></button>
+              <button id="limpar-sorteios"></button>
+              <span id="placar-sorteios"></span>
             </div>
-          </div>
+          </main>
         </div>
+
+        <!-- BASE / FINAL DA TELA: 4 CARDS FIXOS (DIVIDIDOS IGUALMENTE EM 4 COLUNAS, 100% DA LARGURA) -->
+        <footer class="sniper-dock-contas" id="sniper-dock-contas">
+          <!-- Injetado dinamicamente com os 4 cards das 4 contas -->
+        </footer>
       </div>
+    </section>
     </section>
 
     <section id="vista-flip" class="vista">
@@ -953,6 +976,17 @@
         <button type="button" id="catalogo-limpar-sel" class="discreto">Desmarcar Tudo</button>
       </div>
       <div id="catalogo-abas" class="catalogo-abas"></div>
+      <div id="catalogo-toolbar-filtro" class="catalogo-toolbar-filtro">
+        <span id="catalogo-rotulo-filtro" class="catalogo-rotulo-filtro">Todos</span>
+        <div class="catalogo-filtro-botoes">
+          <button type="button" id="catalogo-marcar-visiveis" class="btn-cat-marcar-visiveis" title="Marcar todos os itens desta categoria/filtro">
+            ☑ Marcar Todos (<span id="catalogo-qtd-visiveis">0</span>)
+          </button>
+          <button type="button" id="catalogo-desmarcar-visiveis" class="btn-cat-desmarcar-visiveis" title="Desmarcar itens desta categoria/filtro">
+            ☐ Desmarcar Categoria
+          </button>
+        </div>
+      </div>
       <div id="catalogo-grade" class="catalogo-grade"></div>
       <p id="catalogo-nota" class="nota"></p>
     </div>
@@ -1091,10 +1125,49 @@
                 <label class="preset-competitivo-card">
                   <input type="checkbox" id="sn-preset-competitivo">
                   <div class="preset-competitivo-texto">
-                    <strong>🏆 Ativar Preset Competitivo</strong>
+                    <strong>🏆 Ativar Preset Competitivo Geral</strong>
                     <small>Preenche automaticamente com Nota ≥ 3.3 e IV Chave ≥ 28</small>
                   </div>
                 </label>
+
+                <!-- IVs Mínimos Específicos para Farm / Competitivo -->
+                <div class="bloco-ivs-especificos">
+                  <div class="subtitulo-filtros-ivs">
+                    <strong>🎯 IVs Mínimos Específicos (Meta 32):</strong>
+                    <small>Filtre o Pokémon perfeito para farm e trocas de time</small>
+                  </div>
+                  <div class="grid-ivs-especificos">
+                    <div class="campo-iv-esp">
+                      <label for="sn-iv-atk">⚔️ ATK (Ataque):</label>
+                      <input name="ivAtkMin" id="sn-iv-atk" type="number" min="1" max="32" placeholder="ex: 32">
+                    </div>
+                    <div class="campo-iv-esp">
+                      <label for="sn-iv-spe">👟 SPE (Velocidade):</label>
+                      <input name="ivSpeMin" id="sn-iv-spe" type="number" min="1" max="32" placeholder="ex: 32">
+                    </div>
+                    <div class="campo-iv-esp">
+                      <label for="sn-iv-spatk">🔮 SPA (Sp. Atk):</label>
+                      <input name="ivSpAtkMin" id="sn-iv-spatk" type="number" min="1" max="32" placeholder="ex: 32">
+                    </div>
+                    <div class="campo-iv-esp">
+                      <label for="sn-iv-hp">❤️ HP (Vida):</label>
+                      <input name="ivHpMin" id="sn-iv-hp" type="number" min="1" max="32" placeholder="ex: 28">
+                    </div>
+                    <div class="campo-iv-esp">
+                      <label for="sn-iv-def">🛡️ DEF (Defesa):</label>
+                      <input name="ivDefMin" id="sn-iv-def" type="number" min="1" max="32" placeholder="ex: 25">
+                    </div>
+                    <div class="campo-iv-esp">
+                      <label for="sn-iv-spdef">✨ SPD (Sp. Def):</label>
+                      <input name="ivSpDefMin" id="sn-iv-spdef" type="number" min="1" max="32" placeholder="ex: 25">
+                    </div>
+                  </div>
+                  <div class="botoes-preset-ivs">
+                    <button type="button" class="btn-preset-iv" id="btn-preset-farm-fisico">⚔️ Farm Físico (P4+ | ATK 32 | SPE 32)</button>
+                    <button type="button" class="btn-preset-iv" id="btn-preset-farm-especial">🔮 Farm Especial (P4+ | SPA 32 | SPE 32)</button>
+                    <button type="button" class="btn-preset-iv" id="btn-preset-limpar-ivs">🧹 Limpar IVs</button>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -1211,6 +1284,7 @@
               <span class="subtitulo-filtros">Raridades & Variantes:</span>
               <div class="chips-raridades-modernas">
                 <label class="chip-raridade-check"><input type="checkbox" name="soShiny"> <span>✨ Só Shiny</span></label>
+                <label class="chip-raridade-check"><input type="checkbox" name="soP4"> <span><b class="tag p4">P4+</b> Mínimo P4</span></label>
                 <label class="chip-raridade-check"><input type="checkbox" name="soP5"> <span><b class="tag p5">P5</b> Apenas P5</span></label>
                 <label class="chip-raridade-check"><input type="checkbox" name="soMega"> <span>🧬 Mega Evolução</span></label>
                 <label class="chip-raridade-check"><input type="checkbox" name="soLendario"> <span>👑 Lendários</span></label>
@@ -1310,6 +1384,31 @@
       </div>
       <div id="calc-equipe-conteudo" class="calc-equipe-conteudo">
         <!-- Renderizado dinamicamente por desenharSugestaoEquipeUI() -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de Detalhes Táticos do Pokémon -->
+  <div id="modal-detalhes-pokemon" class="modal modal-detalhes-pokemon-overlay" hidden>
+    <div class="modal-caixa modal-caixa-detalhes-pokemon">
+      <div class="modal-topo cabecalho-modal-detalhes">
+        <div class="titulos-modal-detalhes">
+          <div class="detalhes-pokemon-sprite-wrap" id="det-poke-sprite"></div>
+          <div>
+            <h2 id="det-poke-nome">Pokémon #000</h2>
+            <div id="det-poke-subtitulos" class="subtitulos-detalhes"></div>
+          </div>
+        </div>
+        <button type="button" id="fechar-modal-detalhes" class="btn-fechar-modal-x" title="Fechar janela (Esc)">✕</button>
+      </div>
+
+      <div class="corpo-modal-detalhes" id="det-poke-corpo">
+        <!-- Renderizado dinamicamente por abrirDetalhesPokemon() em app.js -->
+      </div>
+
+      <div class="rodape-modal-detalhes" id="det-poke-rodape">
+        <div class="det-poke-preco-box" id="det-poke-preco"></div>
+        <div class="det-poke-botoes-acao" id="det-poke-botoes"></div>
       </div>
     </div>
   </div>

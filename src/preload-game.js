@@ -199,8 +199,14 @@ function motor() {
 
     if (t === 'market') return aoMercado(p);
 
+    // Avisos do jogo (notificações de sorteio, entrada ou recusa)
+    if (t === 'aviso' || t === 'alerta' || t === 'notificacao' || t === 'toast') {
+      const msg = p.msg || p.mensagem || p.texto || p.aviso || p.chave || '';
+      tratarAvisoMercado(msg, p);
+    }
+
     // Para calibrar: o que o servidor manda logo depois de um disparo (é aí que vem o aviso do sorteio).
-    if (S.ultimoDisparo && Date.now() - S.ultimoDisparo.em < 12000 && t !== 'estado' && t !== 'campo') {
+    if (S.ultimoDisparo && Date.now() - S.ultimoDisparo.em < 25000 && t !== 'estado' && t !== 'campo') {
       const chave = t + ':' + (p.aba || (Array.isArray(p.ev) ? p.ev.map((e) => e && e.k).join(',') : ''));
       if (!diag.aposDisparo) diag.aposDisparo = {};
       if (!diag.aposDisparo[chave] && Object.keys(diag.aposDisparo).length < 40) {
@@ -209,21 +215,24 @@ function motor() {
       }
     }
 
-    if (t === 'erro' && S.ultimoDisparo && Date.now() - S.ultimoDisparo.em < 8000) {
-      const motivo = p.msg || p.mensagem || p.chave || 'recusado pelo servidor';
-      log('recusado', `${S.ultimoDisparo.nome}: ${motivo}`, { id: S.ultimoDisparo.id });
-      fecharSorteio(S.ultimoDisparo.id, /sorte|sortei|perdeu|lottery/i.test(motivo) ? 'perdeu' : 'recusado', motivo);
+    if ((t === 'erro' || t === 'error') && S.ultimoDisparo && Date.now() - S.ultimoDisparo.em < 25000) {
+      const motivo = p.msg || p.mensagem || p.chave || p.erro || p.error || 'recusado pelo servidor';
+      const idAlvo = Number(p.id || p.anuncioId || p.offerId || S.ultimoDisparo.id);
+      log('recusado', `${S.ultimoDisparo.nome}: ${motivo}`, { id: idAlvo });
+      const ehSorteio = /sorte|sortei|perdeu|lottery|ja finalizado|finalizado|encerrado|vendido/i.test(motivo);
+      fecharSorteio(idAlvo, ehSorteio ? 'perdeu' : 'recusado', motivo);
     }
 
     if (t === 'batalha' && Array.isArray(p.ev)) {
       for (const e of p.ev) {
-        if (!e || String(e.k || e.t || '') !== 'marketComprado') continue;
-        const d = S.ultimoDisparo;
-        // A descrição do jogo às vezes vem só com ícone ("1× 💎"): com o disparo em mãos, o texto sai completo.
-        const texto = d ? `Comprado: ${d.qtd}× ${d.nome} por ${preco(d.preco)} ${rotuloMoeda(d.moeda)}${d.qtd > 1 ? ' cada' : ''}` : (e.descricao || 'Compra confirmada');
-        log('comprado', texto, d ? { id: d.id } : {});
-        if (d) fecharSorteio(d.id, 'ganhou', e.descricao || '', { total: Number(e.total) > 0 ? Number(e.total) : undefined });
-        if (d && d.regraId && Date.now() - d.em < 15000) postar('comprado', { regraId: d.regraId, qtd: d.qtd });
+        if (!e) continue;
+        if (String(e.k || e.t || '') === 'marketComprado') {
+          const d = S.ultimoDisparo;
+          const texto = d ? `Comprado: ${d.qtd}× ${d.nome} por ${preco(d.preco)} ${rotuloMoeda(d.moeda)}${d.qtd > 1 ? ' cada' : ''}` : (e.descricao || 'Compra confirmada');
+          log('comprado', texto, d ? { id: d.id } : {});
+          if (d) fecharSorteio(d.id, 'ganhou', e.descricao || '', { total: Number(e.total) > 0 ? Number(e.total) : undefined });
+          if (d && d.regraId && Date.now() - d.em < 25000) postar('comprado', { regraId: d.regraId, qtd: d.qtd });
+        }
       }
     }
   }
@@ -823,9 +832,8 @@ function motor() {
       classificarDrop(e, Number(e.qtd || e.quantidade || 1));
     }
 
-    // Avisos do sorteio (INFERIDO, sem captura do jogo). Não trazem id: valem para o último disparo.
-    if (k === 'aviso' && e.msg === 'market.sorteio' && S.ultimoDisparo) log('info', 'Entrou no sorteio do anúncio.', { id: S.ultimoDisparo.id });
-    if (k === 'aviso' && e.msg === 'market.sorteioPerdeu' && S.ultimoDisparo) fecharSorteio(S.ultimoDisparo.id, 'perdeu', 'Sorteio perdido (aviso do jogo)');
+    // Avisos do mercado e sorteios no fluxo de eventos de batalha
+    if (k === 'aviso') tratarAvisoMercado(e.msg || e.texto || e.mensagem, e);
 
     // O shiny só se revela no arremesso da bola: é aí que ele conta como "visto".
     if (k === 'bola' && ehShiny(e) && primeiraVez('visto:' + alvo)) {
@@ -911,7 +919,10 @@ function motor() {
       for (const k of ['anuncios', 'itens', 'linhas']) if (Array.isArray(p[k])) lista = lista.concat(p[k]);
       if (p.anuncio && typeof p.anuncio === 'object') lista.push(p.anuncio);
     }
-    if ((S.ativo || S.radar) && lista.length) avaliar(lista);
+    if ((S.ativo || S.radar) && lista.length) {
+      verificarSorteiosAbertos(lista);
+      avaliar(lista);
+    }
   }
 
   // ---------------------------------------------------------- Histórico global do mercado (aba Mercado)
@@ -1214,6 +1225,7 @@ function motor() {
       if (regra.especieId && an.speciesId ? an.speciesId !== Number(regra.especieId) : (regra.alvo && norm(regra.alvo) !== norm(an.nome))) return false;
       if (regra.semOutland !== false && ehOutland(an)) return false;
       if (regra.soShiny && !an.shiny) return false;
+      if (regra.soP4 && an.potencia < 4) return false;
       if (regra.soP5 && an.potencia < 5) return false;
       if (regra.soMega && !ehMega(an)) return false;
       if (regra.soLendario && !ehLendario(an)) return false;
@@ -1224,6 +1236,32 @@ function motor() {
       if (!dentro(an.ivTotal, regra.ivMin, regra.ivMax)) return false;
       if (!dentro(an.qualidade, regra.qualidadeMin, regra.qualidadeMax)) return false;
       if (!dentro(an.nota, regra.notaMin, regra.notaMax)) return false;
+
+      // Filtros de IVs Específicos Mínimos (ex: Atk 32, Spe 32, etc.)
+      if (temValor(regra.ivAtkMin)) {
+        const v = an.ivs?.atk;
+        if (v == null || Number(v) < Number(regra.ivAtkMin)) return false;
+      }
+      if (temValor(regra.ivSpeMin)) {
+        const v = an.ivs?.speed ?? an.ivs?.spe;
+        if (v == null || Number(v) < Number(regra.ivSpeMin)) return false;
+      }
+      if (temValor(regra.ivSpAtkMin)) {
+        const v = an.ivs?.spAtk ?? an.ivs?.spatk;
+        if (v == null || Number(v) < Number(regra.ivSpAtkMin)) return false;
+      }
+      if (temValor(regra.ivHpMin)) {
+        const v = an.ivs?.hp;
+        if (v == null || Number(v) < Number(regra.ivHpMin)) return false;
+      }
+      if (temValor(regra.ivDefMin)) {
+        const v = an.ivs?.def;
+        if (v == null || Number(v) < Number(regra.ivDefMin)) return false;
+      }
+      if (temValor(regra.ivSpDefMin)) {
+        const v = an.ivs?.spDef ?? an.ivs?.spdef;
+        if (v == null || Number(v) < Number(regra.ivSpDefMin)) return false;
+      }
 
       // Análise Competitiva Inteligente (Função, Nota Projetada Final e IVs Chave)
       if (regra.funcaoDesejada || Number(regra.notaProjetadaMin) > 0 || Number(regra.ivChaveMin) > 0) {
@@ -1258,16 +1296,25 @@ function motor() {
     for (const bruto of lista) {
       const an = lerAnuncio(bruto);
       if (!an.id || !an.aberto || S.ofertas.has(an.id)) continue;
-      const regra = regrasEmJogo().find((r) => r.ativa && casa(r, an));
-      if (!regra) continue;
+      // Procura regras ativas que casem com o anúncio e que ainda tenham cota disponível (não atingiram maxQtd)
+      const regrasCandidatas = regrasEmJogo().filter((r) => {
+        if (!r.ativa || !casa(r, an)) return false;
+        if (Number(r.maxQtd) > 0 && (r.compradas || 0) >= Number(r.maxQtd)) return false;
+        return true;
+      });
+      if (!regrasCandidatas.length) continue;
+      const regra = regrasCandidatas[0];
 
       let qtd = an.ehItem || an.ehDiamante ? an.qtd : 1;
-      if (Number(regra.maxQtd) > 0) qtd = Math.min(qtd, regra.maxQtd - (regra.compradas || 0));
+      if (Number(regra.maxQtd) > 0) qtd = Math.min(qtd, Number(regra.maxQtd) - (regra.compradas || 0));
       const saldo = saldoDe(an.moeda);
       if (saldo >= 0 && an.preco > 0) qtd = Math.min(qtd, Math.floor(Math.max(0, saldo - reservado(an.moeda)) / an.preco));
       if (qtd <= 0) {
-        S.ofertas.set(an.id, { estado: 'sem_saldo', em: Date.now() });
-        log('aviso', `${an.nome} por ${preco(an.preco)} ${rotuloMoeda(an.moeda)}: saldo ou limite da regra insuficiente.`, { id: an.id });
+        // Se a quantidade zerou por falta de saldo, anota sem_saldo para não reavaliar à toa
+        if (saldo >= 0 && an.preco > 0 && Math.floor(Math.max(0, saldo - reservado(an.moeda)) / an.preco) <= 0) {
+          S.ofertas.set(an.id, { estado: 'sem_saldo', em: Date.now() });
+          log('aviso', `${an.nome} por ${preco(an.preco)} ${rotuloMoeda(an.moeda)}: saldo ou limite da regra insuficiente.`, { id: an.id });
+        }
         continue;
       }
       if (regra.aprovar) sugerir(an, regra, qtd);
@@ -1341,23 +1388,58 @@ function motor() {
     for (const [id, sg] of sugestoes) if (Date.now() - sg.em > 30 * 60_000) sugestoes.delete(id);
   }
 
-  // A central arbitra entre as contas: cada anúncio só pode ser disputado por uma delas.
+  // A central arbitra entre as contas: envia o anúncio completo para sincronização multi-conta imediata.
   function reivindicar(an, regra, qtd) {
     S.ofertas.set(an.id, { estado: 'aguardando', em: Date.now(), regraId: regra.id });
     S.pendentes.set(an.id, { an, regra, qtd });
-    postar('reivindicar', { id: an.id });
+    postar('reivindicar', { id: an.id, an });
   }
 
   const rotuloMoeda = (m) => (m === 'orb' ? 'Gemas' : 'Coins');
 
   // ---------------------------------------------------------- Histórico de sorteios
   const sorteios = new Map(); // offerId -> registro
+
+  function tratarAvisoMercado(msg, dados = {}) {
+    const texto = String(msg || dados.msg || dados.mensagem || dados.texto || '');
+    if (!texto) return;
+
+    if (/market\.sorteio\b|sorteio/i.test(texto) && !/perdeu|encerra|fim/i.test(texto)) {
+      if (S.ultimoDisparo) log('info', `Entrou no sorteio do anúncio (${S.ultimoDisparo.nome}).`, { id: S.ultimoDisparo.id });
+    }
+    if (/sorteioPerdeu|perdeu|não foi contemplado|outro jogador|lottery.*lost|sorteio.*encerrado/i.test(texto)) {
+      const id = Number(dados.id || dados.anuncioId || (S.ultimoDisparo && S.ultimoDisparo.id));
+      if (id) fecharSorteio(id, 'perdeu', texto || 'Sorteio não contemplado');
+    }
+    if (/marketComprado|compra realizada|comprou com sucesso|venceu o sorteio|ganhou o sorteio/i.test(texto) || dados.k === 'marketComprado') {
+      const d = S.ultimoDisparo;
+      const id = Number(dados.id || (d && d.id));
+      if (id) fecharSorteio(id, 'ganhou', dados.descricao || texto || 'Compra confirmada');
+      if (d && d.regraId && Date.now() - d.em < 25000) postar('comprado', { regraId: d.regraId, qtd: d.qtd });
+    }
+  }
+
+  function verificarSorteiosAbertos(listaAtual) {
+    if (!sorteios.size) return;
+    const agora = agoraServidor();
+    const idsPresentes = new Set((listaAtual || []).map((x) => Number(x.id || 0)).filter(Boolean));
+    for (const [id, r] of sorteios) {
+      if (r.resultado !== 'aguardando') continue;
+      const prazoAbertura = (r.compravelEm || r.em) + JANELA_SORTEIO_MS + 2500;
+      if (agora > prazoAbertura) {
+        if (!idsPresentes.has(id)) {
+          fecharSorteio(id, 'perdeu', 'Sorteio concluído (vendido para outro jogador)');
+        }
+      }
+    }
+  }
+
   function abrirSorteio(reg) {
     const r = { ...reg, em: Date.now(), resultado: 'aguardando', motivo: '' };
     sorteios.set(reg.id, r);
     postar('sorteio', r);
-    // Sem confirmação nem recusa em 20 s: o jogo não respondeu nada que o app reconheça.
-    r.timer = setTimeout(() => fecharSorteio(reg.id, 'sem resposta', ''), 20_000);
+    // Sem confirmação nem recusa em 14 s: encerra com motivo claro para não travar a tela
+    r.timer = setTimeout(() => fecharSorteio(reg.id, 'sem resposta', 'Sem resposta do servidor após 14s'), 14_000);
   }
   function fecharSorteio(id, resultado, motivo, extra) {
     const r = sorteios.get(id);
@@ -1369,6 +1451,11 @@ function motor() {
     Object.assign(r, extra || {});
     const { timer, ...publico } = r;
     postar('sorteio', publico);
+    if (resultado === 'perdeu') {
+      log('info', `Sorteio encerrado: ${r.nome} (${motivo || 'não contemplado'}).`, { id });
+    } else if (resultado === 'sem resposta') {
+      log('aviso', `Sorteio expirou sem resposta: ${r.nome}.`, { id });
+    }
     if (sorteios.size > 200) sorteios.delete(sorteios.keys().next().value);
   }
   const preco = (n) => Number(n).toLocaleString('pt-BR');
@@ -1382,6 +1469,7 @@ function motor() {
     const aprovado = Boolean(regra.__aprovado);
     // Origem para o histórico de compras: o sniper automático, ou uma oferta que você aprovou.
     const origem = aprovado ? (regra.id === 'radar' ? 'radar aprovado' : 'regra aprovada') : 'sniper';
+    const tagAuto = !aprovado ? '⚡ [AUTO-BUY] ' : '';
     const alvo = an.ehDiamante ? 'diamante' : an.ehItem ? 'item' : 'pokemon';
     const passo = () => {
       if (!S.ativo && !aprovado) { reg.estado = 'cancelado'; return; }
@@ -1412,7 +1500,7 @@ function motor() {
       const detalheDisp = qtd > 1
         ? `${preco(an.preco)} ${rotuloMoeda(an.moeda)} cada (Total: ${preco(an.preco * qtd)} ${rotuloMoeda(an.moeda)})`
         : `${preco(an.preco)} ${rotuloMoeda(an.moeda)}`;
-      log('disparo', `${qtd}× ${nomeLog} por ${detalheDisp} — ${quando}`, { id: an.id });
+      log('disparo', `${tagAuto}${qtd}× ${nomeLog} por ${detalheDisp} — ${quando}`, { id: an.id });
       abrirSorteio({
         id: an.id, nome: an.nome, preco: an.preco, moeda: an.moeda, qtd, origem, alvo, regraId: regra.id,
         tipo: atraso != null && atraso <= JANELA_SORTEIO_MS ? 'sorteio' : 'direta'
@@ -1428,7 +1516,7 @@ function motor() {
           : (pct > 100 ? ` (${pct - 100}% acima da média)` : ' (preço na média)'))
       : '';
     const nomeAgendado = an.__analise ? an.__analise.resumoFormatado : an.nome;
-    log('agendado', `${nomeAgendado} por ${preco(an.preco)} ${rotuloMoeda(an.moeda)}${daMedia}` +
+    log('agendado', `${tagAuto}${nomeAgendado} por ${preco(an.preco)} ${rotuloMoeda(an.moeda)}${daMedia}` +
       (espera > 0 ? ` — libera em ${Math.ceil(espera / 1000)} s` : ''), { id: an.id });
     passo();
   }
@@ -1924,6 +2012,10 @@ function motor() {
       else {
         S.ofertas.set(p.an.id, { estado: 'outra_conta', em: Date.now() });
         log('info', `${p.an.nome}: outra conta sua já está neste anúncio, esta fica de fora.`, { id: p.an.id });
+      }
+    } else if (c.tipo === 'avaliarAnuncio') {
+      if ((S.ativo || S.radar) && c.anuncio) {
+        avaliar([c.anuncio]);
       }
     } else if (c.tipo === 'aprovarSugestao') {
       const sg = sugestoes.get(c.id);

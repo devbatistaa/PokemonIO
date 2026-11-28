@@ -4,26 +4,27 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#0f1011">
+  <meta name="theme-color" content="#08080D">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="PokéIdle">
-  <title>PokéIdle Central</title>
+  <meta name="apple-mobile-web-app-title" content="NEXO">
+  <title>NEXO — Estratégia. Evolução. Vitória.</title>
   <style>
-    /* Cores do tema da central (styles.css, :root). A página não carrega nada de fora. */
+    /* IDENTIDADE VISUAL — NEXO */
     :root {
-      --bg: #0f1011;
-      --painel: #18191b;
-      --painel-2: #202124;
-      --painel-3: #2a2b2f;
-      --borda: #2b2c30;
-      --borda-forte: #3d3e44;
-      --texto: #f3f4f1;
-      --suave: #8d8f96;
-      --destaque: #d4f55a;
-      --ok: #8fe36b;
-      --erro: #ff6b5e;
-      --aviso: #ffb547;
+      --bg: #08080D;
+      --painel: #171720;
+      --painel-2: #1c1c27;
+      --painel-3: #232332;
+      --borda: rgba(244, 242, 255, 0.13);
+      --borda-forte: rgba(244, 242, 255, 0.25);
+      --texto: #F4F2FF;
+      --suave: rgba(244, 242, 255, 0.65);
+      --destaque: #8B3DFF;
+      --destaque-escuro: #4B168F;
+      --ok: #34d399;
+      --erro: #ff4766;
+      --aviso: #f59e0b;
     }
     [hidden] { display: none !important; }
     * { box-sizing: border-box; }
@@ -138,7 +139,12 @@
       color: var(--texto); font: inherit; font-weight: 600; cursor: pointer;
       white-space: nowrap;
     }
-    .btn.primario { background: var(--destaque); border-color: var(--destaque); color: #15170d; }
+    .btn.primario {
+      background: linear-gradient(135deg, #8B3DFF, #4B168F);
+      border: 1px solid rgba(244, 242, 255, 0.28);
+      color: #F4F2FF;
+      box-shadow: 0 0 10px rgba(139, 61, 255, 0.35);
+    }
     .btn.perigo { color: var(--erro); border-color: var(--erro); }
     .btn:disabled { opacity: .45; cursor: default; }
     .controlar {
@@ -161,7 +167,12 @@
       border: 1px solid var(--borda-forte); background: var(--painel-2);
       color: var(--suave); font: inherit; font-weight: 600; cursor: pointer;
     }
-    .abas-conta button[aria-pressed="true"] { background: var(--destaque); border-color: var(--destaque); color: #15170d; }
+    .abas-conta button[aria-pressed="true"] {
+      background: linear-gradient(135deg, #8B3DFF, #4B168F);
+      border-color: rgba(244, 242, 255, 0.35);
+      color: #F4F2FF;
+      box-shadow: 0 0 10px rgba(139, 61, 255, 0.35);
+    }
     .resultado {
       margin: 0; padding: 10px 12px; border-radius: 12px;
       background: var(--painel-2); border: 1px solid var(--borda); overflow-wrap: anywhere;
@@ -187,8 +198,12 @@
     }
     .regiao b, .regiao small { display: block; white-space: nowrap; }
     .regiao small { color: var(--suave); font-size: 12px; }
-    .regiao[aria-pressed="true"] { background: var(--destaque); border-color: var(--destaque); color: #15170d; }
-    .regiao[aria-pressed="true"] small { color: #15170d; }
+    .regiao[aria-pressed="true"] {
+      background: linear-gradient(135deg, #8B3DFF, #4B168F);
+      border-color: rgba(244, 242, 255, 0.35);
+      color: #F4F2FF;
+    }
+    .regiao[aria-pressed="true"] small { color: #F4F2FF; opacity: 0.8; }
     .item .txt, .txt-pk { flex: 1; min-width: 0; }
     .item .txt b, .txt-pk b, .txt small, .txt-pk small {
       display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -290,7 +305,7 @@
 </head>
 <body>
   <header class="topo">
-    <div class="marca">PokéIdle <b>Central</b></div>
+    <div class="marca"><b>NEXO</b> <small style="font-size: 10px; opacity: 0.7; letter-spacing: 1.5px; font-weight: 700;">ESTRATÉGIA. EVOLUÇÃO. VITÓRIA.</small></div>
     <span id="estado" class="estado">Aguardando</span>
   </header>
   <main>

@@ -45,8 +45,8 @@ const DEFAULT_CONFIG = {
   sniper: {
     margemMs: 800,
     varreduraSeg: 20,
-    // Desligado: se duas contas acharem o mesmo anúncio, só a primeira dispara.
-    mesmoSorteio: false,
+    // Ligado por padrão: todas as contas configuradas entram no mesmo sorteio para maximizar chances
+    mesmoSorteio: true,
     // Notificações nativas no desktop quando encontrar ou comprar Pokémon
     notificacoes: true,
     notificarItens: false,
@@ -172,6 +172,8 @@ function loadConfig() {
   try {
     const raw = JSON.parse(fs.readFileSync(configPath(), 'utf8'));
     const sniper = { ...DEFAULT_CONFIG.sniper, ...(raw.sniper || {}) };
+    // Garante que mesmoSorteio esteja sempre ativo por padrão mesmo em configs antigas ou migradas
+    sniper.mesmoSorteio = true;
     if (!Array.isArray(sniper.contas) || sniper.contas.length !== 4) {
       // Config da versão de sniper único: as regras vão para a conta que estava escolhida.
       const contas = structuredClone(DEFAULT_CONFIG.sniper.contas);
@@ -306,8 +308,8 @@ function createWindow() {
     // minimizar, maximizar e fechar. Transparente para os cantos arredondados aparecerem no Windows 10.
     frame: false,
     transparent: !OPACO,
-    backgroundColor: OPACO ? '#0f1011' : '#00000000',
-    title: 'PokéIdle Central',
+    backgroundColor: OPACO ? '#08080D' : '#00000000',
+    title: 'NEXO — Estratégia. Evolução. Vitória.',
     webPreferences: {
       preload: path.join(__dirname, 'preload-host.js'),
       contextIsolation: true,
@@ -505,7 +507,20 @@ ipcMain.handle('especies:get', async () => {
       for (const c of (l && l.creatures) || []) {
         const id = Number(c.pokeId);
         if (id >= 1 && id <= 1025 && c.name && !porId.has(id)) {
-          porId.set(id, { id, nome: c.name, raridade: c.rarity || '', tipos: [c.type1, c.type2].filter(Boolean) });
+          porId.set(id, {
+            id,
+            nome: c.name,
+            raridade: c.rarity || '',
+            tipos: [c.type1, c.type2].filter(Boolean),
+            attacks: Array.isArray(c.attacks) ? c.attacks.map((a) => ({
+              name: a.name,
+              power: Number(a.power) || 40,
+              type: a.type,
+              category: a.category,
+              cooldownMs: Number(a.cooldownMs) || 2000,
+              learnLevel: Number(a.learnLevel) || 1
+            })) : []
+          });
         }
       }
     }
@@ -513,7 +528,39 @@ ipcMain.handle('especies:get', async () => {
     if (especies.length) fs.writeFileSync(cache, JSON.stringify(especies));
     return especies;
   } catch {
-    try { return JSON.parse(fs.readFileSync(cache, 'utf8')); } catch { return []; }
+    try {
+      const data = JSON.parse(fs.readFileSync(cache, 'utf8'));
+      if (Array.isArray(data) && data.length && data[0].attacks) return data;
+    } catch {}
+    // Fallback: carregar de arquivos locais se existirem
+    try {
+      const local = path.join(__dirname, 'creatures.json');
+      if (fs.existsSync(local)) {
+        const parsed = JSON.parse(fs.readFileSync(local, 'utf8'));
+        const porId = new Map();
+        for (const c of (parsed && parsed.creatures) || []) {
+          const id = Number(c.pokeId);
+          if (id >= 1 && id <= 1025 && c.name && !porId.has(id)) {
+            porId.set(id, {
+              id,
+              nome: c.name,
+              raridade: c.rarity || '',
+              tipos: [c.type1, c.type2].filter(Boolean),
+              attacks: Array.isArray(c.attacks) ? c.attacks.map((a) => ({
+                name: a.name,
+                power: Number(a.power) || 40,
+                type: a.type,
+                category: a.category,
+                cooldownMs: Number(a.cooldownMs) || 2000,
+                learnLevel: Number(a.learnLevel) || 1
+              })) : []
+            });
+          }
+        }
+        return [...porId.values()].sort((a, b) => a.id - b.id);
+      }
+    } catch {}
+    return [];
   }
 });
 
@@ -737,7 +784,7 @@ ipcMain.handle('notificacao:enviar', (_e, dados) => {
     if (!Notification.isSupported()) return false;
     const { titulo, corpo, tag, focar } = dados || {};
     const notif = new Notification({
-      title: titulo || 'PokeIdle Central',
+      title: titulo || 'NEXO',
       body: corpo || '',
       silent: false
     });
