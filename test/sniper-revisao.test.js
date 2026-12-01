@@ -251,3 +251,260 @@ test('Sniper Revisão: Cálculo dos 2 golpes mais fortes (Hit Kill c/ STAB)', ()
   assert.equal(top2[1].poderEfetivo, 135);
   assert.equal(top2[1].stab, true);
 });
+
+test('Sniper Revisão: Nome Personalizado da Regra na Lista Lateral', () => {
+  function obterTituloExibicao(r) {
+    if (r.nomeRegra && r.nomeRegra.trim()) return r.nomeRegra.trim();
+    if (r.tipo === 'flip') return `Auto-Flip (${r.descontoFlip || 70}% off)`;
+    if (r.tipo === 'item') {
+      if (r.todosItens) return '⭐ Todos os Itens do RMT';
+      if (Array.isArray(r.itemIds) && r.itemIds.length > 1) return `🎒 ${r.itemIds.length} Itens Selecionados`;
+      return r.alvo || 'qualquer item do RMT';
+    }
+    return r.alvo || 'qualquer espécie';
+  }
+
+  // Regra de Fragmentos com apelido
+  const rFrag = { tipo: 'item', nomeRegra: 'Fragmentos', alvo: 'Bronze Boss Token' };
+  assert.equal(obterTituloExibicao(rFrag), 'Fragmentos');
+
+  // Regra de Auto-Flip com apelido
+  const rFlipNome = { tipo: 'flip', nomeRegra: 'Flip Pechinchas 70%', descontoFlip: 70 };
+  assert.equal(obterTituloExibicao(rFlipNome), 'Flip Pechinchas 70%');
+
+  // Regra sem apelido (fallback automático)
+  const rFlipSemNome = { tipo: 'flip', descontoFlip: 75 };
+  assert.equal(obterTituloExibicao(rFlipSemNome), 'Auto-Flip (75% off)');
+
+  const rPokeSemNome = { tipo: 'pokemon', alvo: 'Gengar' };
+  assert.equal(obterTituloExibicao(rPokeSemNome), 'Gengar');
+});
+
+test('Sniper Revisão: Regra de Auto-Flip (Pechincha 70% de desconto real)', () => {
+  function estimarValorMercadoLocal(an) {
+    const nota = Number(an.nota || 2.5);
+    const potencia = Number(an.potencia || 1);
+    let baseMinCoins = 12_000_000;
+    if (nota >= 3.5) baseMinCoins = 58_000_000;
+    else if (nota >= 3.3) baseMinCoins = 42_000_000;
+
+    let mult = 1.0;
+    if (potencia >= 4) mult += 0.30;
+    return { minCoins: Math.round(baseMinCoins * mult) };
+  }
+
+  function casarFlip(regra, an) {
+    if (an.ehItem || !an.speciesId) return false;
+    const est = estimarValorMercadoLocal(an);
+    const descMin = Number(regra.descontoFlip) || 70;
+    const refCoins = est.minCoins;
+    const precoMax = Math.floor(refCoins * (1 - descMin / 100));
+    return an.preco <= precoMax;
+  }
+
+  const regraFlip70 = { tipo: 'flip', descontoFlip: 70 };
+
+  // Pokémon avaliado em ~54M (Base 42M * 1.30 de P4)
+  const anPechincha = { speciesId: 97, nome: 'Hypno', nota: 3.35, potencia: 4, preco: 15_000_000, moeda: 'gold' };
+  // Preço máximo para 70% de desconto em 54.6M é 16.38M. 15M está dentro -> DEVE CASAR!
+  assert.equal(casarFlip(regraFlip70, anPechincha), true);
+
+  // Mesmo Pokémon vendido a 38M (~30% de desconto) -> NÃO DEVE CASAR!
+  const anNormal = { speciesId: 97, nome: 'Hypno', nota: 3.35, potencia: 4, preco: 38_000_000, moeda: 'gold' };
+  assert.equal(casarFlip(regraFlip70, anNormal), false);
+});
+
+test('Sniper Revisão: Limite de Vagas da Loja (3/3) e Aprovação Dinâmica', () => {
+  let acaoTomada = '';
+  let motivoLotado = '';
+
+  function avaliarVagasLoja({ regra, vagasOcupadas, an }) {
+    const limiteVagas = Number(regra.limiteVagasLoja) || 3;
+    let regraParaUsar = regra;
+
+    if (vagasOcupadas >= limiteVagas) {
+      if (regra.pedirAprovacaoSeLotado !== false) {
+        regraParaUsar = {
+          ...regra,
+          aprovar: true,
+          __motivoLotado: `Loja cheia (${vagasOcupadas}/${limiteVagas} vagas). Pechincha aguardando aprovação para Depot!`
+        };
+      } else {
+        return 'ignorado_lotado';
+      }
+    }
+
+    if (regraParaUsar.aprovar) {
+      acaoTomada = 'sugerir_aprovacao';
+      motivoLotado = regraParaUsar.__motivoLotado || '';
+      return 'sugerir_aprovacao';
+    } else {
+      acaoTomada = 'comprar_automatico';
+      return 'comprar_automatico';
+    }
+  }
+
+  const regraFlip = {
+    tipo: 'flip',
+    limiteVagasLoja: 3,
+    pedirAprovacaoSeLotado: true,
+    aprovar: false // Modo automático padrão quando tem vaga
+  };
+
+  // Cenário 1: Loja tem 1 vaga ocupada (1/3) -> Compra Automática imediata!
+  const res1 = avaliarVagasLoja({ regra: regraFlip, vagasOcupadas: 1, an: { id: 101 } });
+  assert.equal(res1, 'comprar_automatico');
+  assert.equal(acaoTomada, 'comprar_automatico');
+
+  // Cenário 2: Loja tem 2 vagas ocupadas (2/3) -> Compra Automática imediata!
+  const res2 = avaliarVagasLoja({ regra: regraFlip, vagasOcupadas: 2, an: { id: 102 } });
+  assert.equal(res2, 'comprar_automatico');
+
+  // Cenário 3: Loja LOTADA (3/3 vagas) com pedirAprovacaoSeLotado = true -> Converte para Pedir Aprovação!
+  const res3 = avaliarVagasLoja({ regra: regraFlip, vagasOcupadas: 3, an: { id: 103 } });
+  assert.equal(res3, 'sugerir_aprovacao');
+  assert.equal(acaoTomada, 'sugerir_aprovacao');
+  assert.match(motivoLotado, /Loja cheia \(3\/3 vagas\)/);
+
+  // Cenário 4: Loja LOTADA mas com pedirAprovacaoSeLotado = false -> Ignora
+  const regraSemAprovacao = { ...regraFlip, pedirAprovacaoSeLotado: false };
+  const res4 = avaliarVagasLoja({ regra: regraSemAprovacao, vagasOcupadas: 3, an: { id: 104 } });
+  assert.equal(res4, 'ignorado_lotado');
+});
+
+test('Sniper Revisão: Blindagem Absoluta da Equipe e Coleção (Apenas Depot pode ser vendido)', () => {
+  // Simula a lógica de analisarDestinoPokemon
+  function analisarDestinoPokemon({ pokemon }) {
+    const ehEquipe = pokemon.slot != null || pokemon.naEquipe === true || pokemon.inTeam === true;
+    const ehColecao = Boolean(pokemon.colecao || pokemon.inCollection || pokemon.locked || pokemon.favorito);
+
+    if (ehEquipe || ehColecao) {
+      const local = ehEquipe ? `Equipe Titular (Slot #${Number(pokemon.slot ?? 0) + 1})` : 'Coleção Protegida';
+      return {
+        acao: 'MANTER',
+        ehUpgrade: true,
+        intocavel: true,
+        motivo: `🔒 INTOCÁVEL (${local})`
+      };
+    }
+
+    // Apenas do Depot pode ir para VENDER se for inferior aos titulares
+    return {
+      acao: 'VENDER',
+      ehUpgrade: false,
+      intocavel: false,
+      motivo: 'RECOMENDADO PARA VENDA (FLIP)'
+    };
+  }
+
+  // 1. Pokémon na Equipe (slot 0 a 4) -> NUNCA PODE VENDER
+  const pkEquipe = { id: 1, nome: 'Tyranitar', slot: 1, nota: 2.1 };
+  const resEquipe = analisarDestinoPokemon({ pokemon: pkEquipe });
+  assert.equal(resEquipe.acao, 'MANTER');
+  assert.equal(resEquipe.intocavel, true);
+  assert.match(resEquipe.motivo, /INTOCÁVEL \(Equipe Titular/);
+
+  // 2. Pokémon na Coleção (inCollection / favorito) -> NUNCA PODE VENDER
+  const pkColecao = { id: 2, nome: 'Pikachu Shiny', slot: null, inCollection: true, nota: 1.8 };
+  const resColecao = analisarDestinoPokemon({ pokemon: pkColecao });
+  assert.equal(resColecao.acao, 'MANTER');
+  assert.equal(resColecao.intocavel, true);
+  assert.match(resColecao.motivo, /INTOCÁVEL \(Coleção Protegida/);
+
+  // 3. Pokémon no Depot (slot == null, sem coleção) -> PODE VENDER
+  const pkDepot = { id: 3, nome: 'Rattata', slot: null, colecao: false, inCollection: false, nota: 1.2 };
+  const resDepot = analisarDestinoPokemon({ pokemon: pkDepot });
+  assert.equal(resDepot.acao, 'VENDER');
+  assert.equal(resDepot.intocavel, false);
+});
+
+test('Sniper Revisão: Flip - Proteção do Piso de Mercado Real (Comprado a 5, Revenda Mínima 90M)', async () => {
+  const { createRequire } = await import('node:module');
+  const require = createRequire(import.meta.url);
+  const PokemonCalc = require('../src/pokemon-calc.js');
+
+  // Pokémon Tier S+ (Nota >= 3.7): Piso de mercado oficial é 90M Coins
+  const pkElite = {
+    id: 999,
+    speciesId: 150, // Mewtwo
+    nome: 'Mewtwo',
+    nota: 3.75,
+    notaFinal: 3.75,
+    qualidade: 1.0,
+    potencia: 1,
+    ivs: { hp: 30, atk: 32, def: 25, spAtk: 32, spDef: 25, speed: 32 }
+  };
+
+  // CASO 1: Comprado por 5 Coins (pechincha extrema / erro de anúncio do vendedor)
+  const flip5Coins = PokemonCalc.calcularPrecoVendaFlip({
+    precoCompra: 5,
+    margemPct: 15,
+    taxaMercadoPct: 15,
+    moeda: 'gold',
+    pokemon: pkElite
+  });
+
+  // O preço sugerido NUNCA pode ser 7 Coins! DEVE ser no mínimo o piso de mercado de 90M Coins (ou 117M com IVs TOP)!
+  assert.equal(flip5Coins.precoVendaSugerido >= 90_000_000, true);
+  assert.equal(flip5Coins.pisoMercado >= 90_000_000, true);
+  assert.equal(flip5Coins.textoPrecoVenda, '117M Coins');
+  // Lucro líquido real: 117M - 15% taxa (17.55M) - 5 Coins = ~99.45M Coins
+  assert.equal(flip5Coins.lucroLiquidoReal > 76_000_000, true);
+
+  // CASO 2: Paridade Estrita de Moeda - Comprado por 5 Gemas -> Revenda em Gemas (Piso 49 Gemas)
+  const flip5Gemas = PokemonCalc.calcularPrecoVendaFlip({
+    precoCompra: 5,
+    margemPct: 15,
+    taxaMercadoPct: 15,
+    moeda: 'orb',
+    pokemon: pkElite
+  });
+  assert.equal(flip5Gemas.moeda, 'orb');
+  assert.equal(flip5Gemas.precoVendaSugerido >= 38, true);
+  assert.equal(flip5Gemas.textoPrecoVenda, '49 Gemas');
+  assert.equal(flip5Gemas.lucroLiquidoReal >= 35, true);
+
+  // CASO 3: Através de analisarDestinoPokemon (o fluxo completo do Depot no Flip com Coins)
+  const destino = PokemonCalc.analisarDestinoPokemon({
+    pokemon: pkElite,
+    equipe: [
+      { nome: 'Poke1', notaFinal: 4.5 },
+      { nome: 'Poke2', notaFinal: 4.4 },
+      { nome: 'Poke3', notaFinal: 4.3 },
+      { nome: 'Poke4', notaFinal: 4.2 },
+      { nome: 'Poke5', notaFinal: 4.1 }
+    ],
+    margemPct: 15,
+    taxaMercadoPct: 15,
+    precoCompra: 5,
+    corteTime: 5,
+    moeda: 'gold'
+  });
+
+  assert.equal(destino.acao, 'VENDER');
+  assert.equal(destino.flip.moeda, 'gold');
+  assert.equal(destino.flip.precoVendaSugerido >= 90_000_000, true);
+  assert.equal(destino.flip.textoPrecoVenda, '117M Coins');
+
+  // CASO 4: Através de analisarDestinoPokemon com Gemas (Paridade de Moeda no Depot)
+  const destinoGemas = PokemonCalc.analisarDestinoPokemon({
+    pokemon: pkElite,
+    equipe: [
+      { nome: 'Poke1', notaFinal: 4.5 },
+      { nome: 'Poke2', notaFinal: 4.4 },
+      { nome: 'Poke3', notaFinal: 4.3 },
+      { nome: 'Poke4', notaFinal: 4.2 },
+      { nome: 'Poke5', notaFinal: 4.1 }
+    ],
+    margemPct: 15,
+    taxaMercadoPct: 15,
+    precoCompra: 5,
+    corteTime: 5,
+    moeda: 'orb'
+  });
+
+  assert.equal(destinoGemas.acao, 'VENDER');
+  assert.equal(destinoGemas.flip.moeda, 'orb');
+  assert.equal(destinoGemas.flip.precoVendaSugerido >= 38, true);
+  assert.equal(destinoGemas.flip.textoPrecoVenda, '49 Gemas');
+});

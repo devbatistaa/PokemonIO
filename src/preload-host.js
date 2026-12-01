@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('central', {
   salvarDebugLives: (dados) => ipcRenderer.invoke('debug:lives', dados),
   salvarDebugTelemetria: (dados) => ipcRenderer.invoke('debug:telemetria', dados),
   salvarDebugMinigame: (dados) => ipcRenderer.invoke('debug:minigame', dados),
+  salvarDebugMercado: (dados) => ipcRenderer.invoke('debug:mercado', dados),
   resolverMinigameVisual: (dados) => ipcRenderer.invoke('minigame:resolverVisual', dados),
   catalogo: () => ipcRenderer.invoke('catalogo:get'),
   especies: () => ipcRenderer.invoke('especies:get'),

@@ -3480,6 +3480,47 @@ main {
   gap: 5px;
 }
 
+.bloco-nome-regra {
+  border-left: 3px solid var(--nexo-neon) !important;
+}
+
+.linha-input-nome-regra {
+  width: 100%;
+}
+
+.input-nome-regra {
+  width: 100%;
+  padding: 9px 14px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--borda);
+  color: var(--nexo-branco);
+  font-size: 13px;
+  font-weight: 600;
+  transition: all 0.2s ease;
+  outline: none;
+}
+
+.input-nome-regra:focus {
+  border-color: var(--nexo-neon);
+  box-shadow: 0 0 12px rgba(139, 61, 255, 0.35);
+}
+
+.card-flip-config {
+  border-left: 3px solid #10b981 !important;
+  background: rgba(16, 185, 129, 0.04) !important;
+}
+
+.regra.regra-flip {
+  border-left: 3px solid #10b981;
+}
+
+.regra-status-badge.badge-flip {
+  background: rgba(16, 185, 129, 0.2);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+
 .linha-input-alvo label {
   font-size: 12px;
   color: var(--suave);
@@ -3655,8 +3696,23 @@ main {
 .form-regra.tipo-pokemon .so-item,
 .form-regra-redesenhado.tipo-pokemon .so-item,
 .form-regra.tipo-item .so-poke,
-.form-regra-redesenhado.tipo-item .so-poke {
+.form-regra-redesenhado.tipo-item .so-poke,
+.form-regra.tipo-flip .so-item,
+.form-regra-redesenhado.tipo-flip .so-item,
+.form-regra.tipo-flip .so-poke,
+.form-regra-redesenhado.tipo-flip .so-poke,
+.form-regra.tipo-flip .bloco-alvo-detalhe {
   display: none !important;
+}
+
+.form-regra:not(.tipo-flip) .so-flip,
+.form-regra-redesenhado:not(.tipo-flip) .so-flip {
+  display: none !important;
+}
+
+.form-regra.tipo-flip .so-flip,
+.form-regra-redesenhado.tipo-flip .so-flip {
+  display: block !important;
 }
 
 .form-regra:not(.modo-media) .so-media,
@@ -6180,13 +6236,13 @@ img.sem-sprite-img {
 
 .card-top3 {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto 1fr auto auto;
   align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
+  gap: 12px;
+  padding: 10px 14px;
   background: var(--bg);
   border: 1px solid var(--borda);
-  border-radius: 6px;
+  border-radius: 8px;
   transition: border-color .15s ease, transform .1s ease;
 }
 
@@ -6200,8 +6256,8 @@ img.sem-sprite-img {
 }
 
 .card-top3-sprite {
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   image-rendering: pixelated;
   object-fit: contain;
 }
@@ -6229,12 +6285,218 @@ img.sem-sprite-img {
   margin-top: 2px;
 }
 
+.meta-alvo {
+  color: #f1c40f;
+  font-weight: 700;
+}
+
 .card-top3-valores {
   text-align: right;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 3px;
+}
+
+/* Decomposição Transparente de XP nos cards Top 3 */
+.top3-decomposicao-xp {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  background: #161b22;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+}
+
+.decomposicao-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.decomposicao-rotulo {
+  font-size: 9px;
+  text-transform: uppercase;
+  color: var(--suave);
+  letter-spacing: .3px;
+}
+
+.decomposicao-valor {
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.decomposicao-valor.bruto {
+  color: #e2e8f0;
+}
+
+.decomposicao-valor.bonus {
+  color: #7ee787;
+}
+
+.decomposicao-valor.total {
+  color: #58a6ff;
+  font-size: 14px;
+}
+
+.decomposicao-operador {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--suave);
+}
+
+.top3-sub-metricas {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--suave);
+  margin-top: 2px;
+}
+
+.top3-kpi-ouro-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+}
+
+.btn-ir-top3 {
+  white-space: nowrap;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+/* Barra de Atributos Reais do Pokémon no topo */
+.hunts-pokemon-stats-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  margin-bottom: 12px;
+  background: rgba(30, 41, 59, 0.45);
+  border: 1px solid #334155;
+  border-radius: 8px;
+  flex-wrap: wrap;
+}
+
+.stats-bar-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stats-bar-nome {
+  font-weight: 800;
+  font-size: 13px;
+  color: #f8fafc;
+}
+
+.tag-stats-modo {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px;
+  text-transform: uppercase;
+}
+
+.tag-stats-modo.reais {
+  background: rgba(56, 189, 248, 0.15);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+}
+
+.tag-stats-modo.base {
+  background: rgba(148, 163, 184, 0.15);
+  color: #94a3b8;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+}
+
+.stats-bar-itens {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.stat-chip {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #1e293b;
+  border: 1px solid #334155;
+  color: #e2e8f0;
+}
+
+.stat-chip.hp {
+  border-color: #f43f5e;
+  color: #fda4af;
+  background: rgba(244, 63, 94, 0.1);
+}
+
+/* Trilha de Up Inteligente - Novos estilos */
+.passo-cabecalho-linha {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.passo-tempo-tag {
+  font-size: 10px;
+  font-weight: 700;
+  color: #58a6ff;
+  background: rgba(88, 166, 255, 0.15);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+.passo-decomposicao-xp {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 4px 6px;
+  background: #161b22;
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.passo-decom-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.passo-decom-col .rotulo {
+  font-size: 8px;
+  color: var(--suave);
+  text-transform: uppercase;
+}
+
+.passo-decom-col b {
+  font-size: 11px;
+}
+
+.passo-decom-col b.bonus {
+  color: #7ee787;
+}
+
+.passo-decom-col.total b {
+  color: #58a6ff;
+  font-weight: 800;
+}
+
+.passo-decomposicao-xp .op {
+  font-size: 10px;
+  color: var(--suave);
+  font-weight: 800;
 }
 
 .top3-kpi {
@@ -6285,6 +6547,26 @@ img.sem-sprite-img {
   border-radius: 4px;
   background: #21262d;
   color: #8b949e;
+}
+
+.badge-sazonal-beneficio {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #2e1f00;
+  color: #f2cc60;
+  border: 1px solid #d29922;
+}
+
+.badge-sazonal-perigo {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #3c1418;
+  color: #ff7b72;
+  border: 1px solid #da3633;
 }
 
 .badge-risco-seguro {
@@ -7323,15 +7605,64 @@ button.chave:active {
 
 /* Sniper: regra de Diamantes (preço por diamante, teto fixo ou abaixo da média) */
 
-/* Captura: reposição automática */
-.reposicao {
+/* Captura: reposição automática de suprimentos (Gerais da Conta) */
+.reposicao-suprimentos-card {
   display: flex;
   flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+  border-radius: 14px;
+  margin-top: 4px;
+}
+
+.rep-card-topo {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.rep-card-tit-wrap {
+  display: flex;
+  align-items: center;
   gap: 8px;
 }
 
-.reposicao .rotulo {
-  margin-bottom: 0;
+.rep-card-ico {
+  font-size: 16px;
+}
+
+.rep-card-titulo {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--texto);
+}
+
+.badge-suprimentos-geral {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  background: rgba(59, 130, 246, 0.15);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  border-radius: 6px;
+  padding: 1px 7px;
+}
+
+.rep-card-desc {
+  color: var(--suave);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.rep-linhas-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .rep-linha {
@@ -7339,19 +7670,26 @@ button.chave:active {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 10px;
-  padding: 8px 10px;
-  border-radius: 12px;
-  background: var(--painel-2);
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.22);
   border: 1px solid var(--borda);
   font-size: 13px;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
 .rep-linha.on {
-  border-color: var(--borda-forte);
+  border-color: rgba(59, 130, 246, 0.45);
+  background: rgba(59, 130, 246, 0.06);
 }
 
-.rep-linha>b {
-  min-width: 42px;
+.rep-ico {
+  font-size: 15px;
+}
+
+.rep-rotulo {
+  min-width: 65px;
+  font-size: 12.5px;
 }
 
 .rep-linha label {
@@ -7360,7 +7698,7 @@ button.chave:active {
   gap: 6px;
   color: var(--suave);
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .rep-linha label small {
@@ -7368,25 +7706,37 @@ button.chave:active {
 }
 
 .rep-linha .rep-num {
-  width: 74px;
+  width: 72px;
   padding: 4px 8px;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  color: var(--texto);
+  font-size: 12px;
 }
 
 .rep-linha .rep-item {
   padding: 4px 8px;
-  max-width: 220px;
+  max-width: 210px;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  color: var(--texto);
+  font-size: 12px;
 }
 
 .rep-linha .rep-tem {
-  color: var(--suave);
+  color: #10b981;
+  font-weight: 600;
   font-size: 12px;
-  min-width: 60px;
+  min-width: 65px;
 }
 
 .rep-linha .rep-info {
   flex-basis: 100%;
   color: var(--suave);
-  font-size: 12px;
+  font-size: 11.5px;
+  padding-left: 48px;
 }
 
 .rep-linha .rep-info.aviso {
@@ -9480,13 +9830,50 @@ button.chave.mini.on::after {
 
 .calc-mega-item {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  flex-direction: column;
+  gap: 4px;
   font-size: 12px;
   background: rgba(0, 0, 0, 0.2);
-  padding: 3px 8px;
-  border-radius: 4px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border-left: 3px solid #a855f7;
+  transition: all 0.2s ease;
+}
+
+.calc-mega-item.trap {
+  border-left: 3px solid #ef4444;
+  background: rgba(239, 68, 68, 0.08);
+}
+
+.calc-mega-item-linha {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.calc-mega-alerta-trap {
+  background: rgba(239, 68, 68, 0.15);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: #fca5a5;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 11px;
+  line-height: 1.35;
+  margin-top: 4px;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.calc-trap-ico {
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.calc-trap-msg {
+  flex: 1;
 }
 
 .calc-mega-item b {
@@ -9895,6 +10282,303 @@ button.chave.mini.on::after {
   align-items: center;
   gap: 18px;
   box-shadow: 0 4px 18px rgba(234, 179, 8, 0.15);
+}
+
+/* --- Barra de Modos de Equipe (Atual vs Potencial) --- */
+.calc-equipe-modos-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 10px;
+  padding: 10px 14px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.calc-equipe-modos-tit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--texto);
+}
+
+.calc-equipe-modos-botoes {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.calc-btn-modo-equipe {
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+  color: var(--texto-suave);
+  padding: 6px 14px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.calc-btn-modo-equipe:hover {
+  background: var(--borda);
+  color: var(--texto);
+}
+
+.calc-btn-modo-equipe.ativo {
+  background: rgba(59, 130, 246, 0.2);
+  border-color: #3b82f6;
+  color: #60a5fa;
+  box-shadow: 0 0 10px rgba(59, 130, 246, 0.25);
+}
+
+/* --- Banner Duplo de Farm Lead --- */
+.calc-banner-farm-duplo-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.calc-banner-farm-duplo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 14px;
+}
+
+.calc-card-farm-duplo {
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  position: relative;
+  overflow: hidden;
+}
+
+.calc-card-farm-duplo.card-farm-atual {
+  background: linear-gradient(135deg, rgba(234, 179, 8, 0.16), rgba(161, 98, 7, 0.1));
+  border: 1.5px solid #eab308;
+  box-shadow: 0 4px 18px rgba(234, 179, 8, 0.12);
+}
+
+.calc-card-farm-duplo.card-farm-potencial {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.16), rgba(99, 102, 241, 0.1));
+  border: 1.5px solid #0ea5e9;
+  box-shadow: 0 4px 18px rgba(14, 165, 233, 0.12);
+}
+
+.calc-farm-duplo-badge-topo {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  align-self: flex-start;
+}
+
+.calc-farm-duplo-badge-topo.badge-ouro {
+  background: #eab308;
+  color: #000;
+}
+
+.calc-farm-duplo-badge-topo.badge-ciano {
+  background: #0ea5e9;
+  color: #000;
+}
+
+.calc-farm-duplo-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.calc-farm-duplo-sprite {
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.calc-farm-duplo-titulos {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.calc-farm-duplo-nome {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--texto);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.calc-farm-duplo-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.calc-pill-nivel {
+  background: rgba(255, 255, 255, 0.1);
+  color: #f1f5f9;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-weight: 700;
+}
+
+.calc-pill-dano {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-weight: 700;
+}
+
+.calc-pill-vel {
+  background: rgba(234, 179, 8, 0.2);
+  color: #fde047;
+  border: 1px solid rgba(234, 179, 8, 0.4);
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-weight: 700;
+}
+
+.calc-pill-poder {
+  background: rgba(168, 85, 247, 0.2);
+  color: #d8b4fe;
+  border: 1px solid rgba(168, 85, 247, 0.4);
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-weight: 700;
+}
+
+.calc-pill-nota {
+  background: rgba(34, 197, 94, 0.2);
+  color: #86efac;
+  border: 1px solid rgba(34, 197, 94, 0.4);
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-weight: 800;
+}
+
+.calc-pill-projecao {
+  background: rgba(14, 165, 233, 0.15);
+  color: #7dd3fc;
+  border: 1px solid rgba(14, 165, 233, 0.3);
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-weight: 700;
+}
+
+.calc-farm-duplo-motivo {
+  font-size: 12px;
+  color: #cbd5e1;
+  line-height: 1.4;
+  margin: 0;
+}
+
+.calc-banner-farm-duplo-resumo {
+  background: rgba(30, 41, 59, 0.7);
+  border: 1px solid rgba(14, 165, 233, 0.3);
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 13px;
+  color: #e2e8f0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* --- Slots de Equipe & Upgrade Avisos --- */
+.calc-slot-nivel {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f1f5f9;
+  background: rgba(255, 255, 255, 0.1);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.calc-slot-mini-stats {
+  display: flex;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--texto-suave);
+  font-weight: 600;
+}
+
+.calc-slot-upgrade-aviso {
+  background: linear-gradient(135deg, rgba(234, 179, 8, 0.12), rgba(202, 138, 4, 0.08));
+  border: 1px solid rgba(234, 179, 8, 0.35);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 11px;
+  color: #fef08a;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  line-height: 1.35;
+  margin-top: 4px;
+}
+
+.calc-slot-upgrade-ico {
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.calc-slot-upgrade-txt {
+  flex: 1;
+}
+
+/* --- Badges de Dano Atual nos Cards Principais --- */
+.calc-card-poder-linha {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  margin-top: 2px;
+}
+
+.calc-badge-dano-atual {
+  background: rgba(239, 68, 68, 0.15);
+  color: #fca5a5;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-weight: 700;
+}
+
+.calc-badge-vel-atual {
+  background: rgba(234, 179, 8, 0.15);
+  color: #fde047;
+  border: 1px solid rgba(234, 179, 8, 0.3);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-weight: 700;
+}
+
+.calc-badge-poder-atual {
+  background: rgba(168, 85, 247, 0.15);
+  color: #d8b4fe;
+  border: 1px solid rgba(168, 85, 247, 0.3);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-weight: 700;
 }
 
 .calc-farm-lead-sprite {
@@ -10545,58 +11229,890 @@ button.chave.mini.on::after {
 }
 
 /* ==========================================================================
-   Aba: 💰 Flip / Revenda de Pokémon (Trader)
+   Aba: 🏆 Top Catch Central (NEXO Layout Espaçoso baseado no Sniper)
    ========================================================================== */
 
-.flip-painel {
-  padding: 16px 20px 40px;
+.topcatch-layout-nexo {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  max-width: 1500px;
-  margin: 0 auto;
+  height: 100%;
+  gap: 10px;
+  overflow: hidden;
+  padding: 0 4px 6px 4px;
   box-sizing: border-box;
 }
 
-.flip-topo-barra {
-  background: var(--painel);
-  border: 1px solid var(--borda);
-  border-radius: 10px;
-  padding: 14px 18px;
+.topcatch-header-bar {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 12px;
+  padding: 10px 16px;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+
+.topcatch-header-esquerda {
+  display: flex;
+  align-items: center;
+  gap: 16px;
   flex-wrap: wrap;
-  gap: 14px;
 }
 
-.flip-topo-titulos h2 {
-  margin: 0 0 4px;
-  font-size: 18px;
-  color: var(--texto);
-  font-weight: 800;
-}
-
-.flip-topo-titulos .nota {
+.topcatch-header-esquerda h2 {
   margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--fonte-gamer);
+  color: var(--texto);
+}
+
+.topcatch-resumo-semana {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.tc-semana-tag {
+  background: rgba(139, 61, 255, 0.15);
+  color: #c084fc;
+  border: 1px solid rgba(139, 61, 255, 0.3);
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-weight: 700;
+  font-family: var(--fonte-gamer);
+}
+
+.tc-tempo-restante {
+  color: var(--suave);
+  font-weight: 600;
+}
+
+.topcatch-header-direita {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-topcatch-recarregar,
+.btn-topcatch-config {
+  padding: 5px 12px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+  color: var(--texto);
+  transition: all 0.15s;
+}
+
+.btn-topcatch-recarregar:hover,
+.btn-topcatch-config:hover {
+  background: var(--hover);
+  border-color: var(--borda-forte);
+}
+
+/* Dock Horizontal das Contas */
+.topcatch-dock-contas {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.topcatch-dock-card {
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 12px;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+}
+
+.topcatch-dock-card:hover {
+  border-color: rgba(244, 242, 255, 0.3);
+  transform: translateY(-1px);
+}
+
+.topcatch-dock-card.selecionada {
+  border-color: var(--destaque);
+  box-shadow: 0 0 12px rgba(139, 61, 255, 0.35);
+  background: linear-gradient(180deg, rgba(139, 61, 255, 0.12), var(--painel));
+}
+
+.topcatch-dock-card.off {
+  opacity: 0.6;
+}
+
+.tc-dock-card-topo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.tc-dock-conta-ident {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.avatar-mini {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--painel-3);
+  border: 1px solid var(--borda-forte);
+  font-size: 11px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  color: var(--texto);
+  flex-shrink: 0;
+}
+
+.tc-dock-nomes {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tc-dock-conta-nome {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--texto);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tc-dock-status-dot {
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.tc-dock-status-dot.online {
+  color: #2ecc71;
+}
+
+.tc-dock-status-dot.offline {
+  color: var(--suave);
+}
+
+.badge-farm-tc {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 4px;
+  text-transform: uppercase;
+}
+
+.badge-farm-tc.on {
+  background: rgba(46, 204, 113, 0.2);
+  color: #2ecc71;
+  border: 1px solid rgba(46, 204, 113, 0.4);
+}
+
+.badge-farm-tc.off {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--suave);
+  border: 1px solid var(--borda);
+}
+
+.tc-dock-card-metricas {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.tc-dock-placar {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.tc-dock-trofeu-ico {
+  font-size: 14px;
+}
+
+.tc-dock-num {
+  font-size: 16px;
+  font-weight: 800;
+  color: #fff;
+  font-family: var(--fonte-gamer);
+}
+
+.tc-dock-rotulo-esp {
+  font-size: 10px;
+  color: var(--suave);
+}
+
+.tc-dock-rota-atual {
+  font-size: 11px;
+  color: var(--suave);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 140px;
+}
+
+.tc-dock-card-rodape {
+  font-size: 10.5px;
+  color: #f39c12;
+  font-weight: 600;
+}
+
+/* Área Principal em 2 Colunas (Status Esq + Mapas Dir) */
+.topcatch-area-trabalho {
+  display: grid;
+  grid-template-columns: 340px 1fr;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.topcatch-coluna-status {
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 12px;
+  padding: 12px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tc-painel-bloco {
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tc-painel-bloco.tc-bloco-rota-atual {
+  border-color: rgba(139, 61, 255, 0.35);
+  background: linear-gradient(180deg, rgba(139, 61, 255, 0.06), var(--painel-2));
+}
+
+.tc-painel-bloco-topo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.tc-bloco-tit-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tc-bloco-ico {
+  font-size: 18px;
+}
+
+.tc-bloco-titulo {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--texto);
+}
+
+.tc-bloco-sub {
+  font-size: 11px;
+  color: var(--suave);
+  display: block;
+}
+
+.badge-status-farm {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 4px;
+}
+
+.badge-status-farm.on {
+  background: rgba(46, 204, 113, 0.2);
+  color: #2ecc71;
+  border: 1px solid rgba(46, 204, 113, 0.4);
+}
+
+.badge-status-farm.off {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--suave);
+  border: 1px solid var(--borda);
+}
+
+.tc-placar-destaque-box {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  padding: 10px 14px;
+}
+
+.tc-placar-grande {
+  font-size: 32px;
+  font-weight: 900;
+  color: #f4f2ff;
+  font-family: var(--fonte-gamer);
+}
+
+.tc-placar-detalhes {
+  display: flex;
+  flex-direction: column;
+}
+
+.tc-placar-detalhes b {
+  font-size: 12.5px;
+  color: var(--texto);
+}
+
+.tc-placar-detalhes small {
+  font-size: 10.5px;
+  color: var(--suave);
+}
+
+.tc-kpis-mini-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.tc-kpi-item {
+  background: var(--painel-3);
+  border-radius: 6px;
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--borda);
+}
+
+.tc-kpi-val {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--texto);
+  font-family: var(--fonte-gamer);
+}
+
+.tc-kpi-item.ok .tc-kpi-val {
+  color: #2ecc71;
+}
+
+.tc-kpi-item.alerta .tc-kpi-val {
+  color: #f39c12;
+}
+
+.tc-kpi-rot {
+  font-size: 10px;
+  color: var(--suave);
+}
+
+.tc-pct-rota-badge {
+  font-size: 11px;
+  font-weight: 800;
+  background: rgba(243, 156, 18, 0.2);
+  color: #f39c12;
+  border: 1px solid rgba(243, 156, 18, 0.4);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.tc-pct-rota-badge.ok {
+  background: rgba(46, 204, 113, 0.2);
+  color: #2ecc71;
+  border-color: rgba(46, 204, 113, 0.4);
+}
+
+.tc-status-aviso {
+  font-size: 11.5px;
+  color: var(--suave);
+  font-style: italic;
+  padding: 6px 0;
+}
+
+.tc-status-ok-rota {
+  display: flex;
+  gap: 8px;
+  background: rgba(46, 204, 113, 0.1);
+  border: 1px solid rgba(46, 204, 113, 0.3);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 11px;
+  color: #2ecc71;
+}
+
+.tc-status-ok-rota p {
+  margin: 3px 0 0 0;
+  color: var(--suave);
+  font-size: 10.5px;
+}
+
+.tc-status-pendente-rota {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tc-pendente-aviso {
+  font-size: 11.5px;
+  color: #f39c12;
+}
+
+.tc-chips-grid-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-height: 160px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.tc-chip-pk {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--painel-3);
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 11px;
+  color: var(--texto);
+}
+
+.tc-chip-pk-img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+.tc-lista-regioes-prog {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.tc-regiao-prog-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tc-regiao-prog-topo {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+}
+
+.tc-regiao-nome {
+  color: var(--texto);
+  font-weight: 600;
+}
+
+.tc-regiao-contagem {
+  color: var(--suave);
+  font-weight: 700;
+}
+
+.tc-regiao-contagem.completa {
+  color: #2ecc71;
+}
+
+.tc-barra-fina {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--painel-3);
+  overflow: hidden;
+}
+
+.tc-barra-fina-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #f39c12;
+  transition: width 0.3s;
+}
+
+.tc-barra-fina-fill.completa {
+  background: #2ecc71;
+}
+
+/* Coluna Direita: Mapas e Faltantes */
+.topcatch-coluna-mapas {
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+  min-height: 0;
+}
+
+.topcatch-filtros-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.topcatch-filtros-status {
+  display: flex;
+  gap: 6px;
+}
+
+.btn-tc-filtro-st {
+  padding: 5px 12px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+  color: var(--suave);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.btn-tc-filtro-st.ativa {
+  background: var(--destaque);
+  color: #fff;
+  border-color: var(--destaque);
+}
+
+.topcatch-busca-wrap {
+  flex: 1;
+  max-width: 320px;
+}
+
+#topcatch-busca-input {
+  width: 100%;
+  padding: 6px 12px;
+  border-radius: 6px;
   font-size: 12px;
-  color: var(--texto-suave);
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+  color: var(--texto);
+}
+
+.topcatch-regioes-bar {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  padding-bottom: 2px;
+}
+
+.btn-tc-aba-reg {
+  padding: 3px 9px;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+  color: var(--suave);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.btn-tc-aba-reg.ativa {
+  background: var(--hover);
+  color: var(--texto);
+  border-color: var(--borda-forte);
+  font-weight: 700;
+}
+
+.topcatch-mapas-info-linha {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: var(--suave);
+  flex-shrink: 0;
+  padding: 0 2px;
+}
+
+.topcatch-contador-rotas {
+  font-weight: 700;
+}
+
+.topcatch-dica-viagem {
+  font-size: 11px;
+  color: var(--suave);
+}
+
+.topcatch-grade-mapas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 10px;
+  overflow-y: auto;
+  flex: 1;
+  padding: 2px;
+  min-height: 0;
+  align-content: start;
+}
+
+.tc-rota-card {
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.tc-rota-card:hover {
+  border-color: rgba(244, 242, 255, 0.25);
+}
+
+.tc-rota-card.rota-atual {
+  border-color: var(--destaque);
+  box-shadow: 0 0 10px rgba(139, 61, 255, 0.25);
+}
+
+.tc-rota-card.concluida {
+  border-color: rgba(46, 204, 113, 0.3);
+  background: rgba(46, 204, 113, 0.04);
+}
+
+.tc-rota-card-topo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.tc-rota-nome-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.tc-rota-nome {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--texto);
+  font-family: var(--fonte-gamer);
+}
+
+.tc-rota-tag-nv {
+  font-size: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: var(--suave);
+}
+
+.tc-rota-tag-regiao {
+  font-size: 10px;
+  background: rgba(139, 61, 255, 0.12);
+  color: #c084fc;
+  border: 1px solid rgba(139, 61, 255, 0.25);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-weight: 600;
+}
+
+.tc-rota-badge-atual {
+  font-size: 9.5px;
+  font-weight: 800;
+  background: rgba(139, 61, 255, 0.25);
+  color: #e9d5ff;
+  border: 1px solid var(--destaque);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.btn-tc-viajar-card {
+  background: linear-gradient(135deg, #8b3dff, #4b168f);
+  border: 1px solid rgba(244, 242, 255, 0.28);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s;
+  flex-shrink: 0;
+}
+
+.btn-tc-viajar-card:hover {
+  opacity: 0.9;
+  box-shadow: 0 0 8px rgba(139, 61, 255, 0.4);
+}
+
+.tc-rota-progresso-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tc-rota-progresso-info {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--suave);
+}
+
+.tc-rota-barra {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--painel-3);
+  overflow: hidden;
+}
+
+.tc-rota-barra-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #f39c12;
+  transition: width 0.3s;
+}
+
+.tc-rota-barra-fill.concluida {
+  background: #2ecc71;
+}
+
+.tc-rota-card-corpo {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tc-rota-completa-msg {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #2ecc71;
+  padding: 4px 0;
+}
+
+.tc-completa-ico {
+  font-size: 14px;
+}
+
+.tc-rota-faltam-tit {
+  font-size: 11px;
+  font-weight: 700;
+  color: #f39c12;
+}
+
+.tc-rota-chips-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tc-vazio-card-aviso {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 40px 20px;
+  color: var(--suave);
+}
+
+.tc-vazio-ico {
+  font-size: 28px;
+  display: block;
+  margin-bottom: 8px;
+}
+
+/* ==========================================================================
+   Aba: 💰 Flip / Revenda de Pokémon (Trader NEXO Layout)
+   ========================================================================== */
+
+.flip-layout-nexo {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: 8px;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.flip-header-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-painel);
+  padding: 6px 14px;
+  flex: none;
+}
+
+.flip-header-esquerda {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.flip-header-esquerda h2 {
+  margin: 0;
+  font-size: 16px;
+  font-family: var(--fonte-gamer);
+  color: var(--branco);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  letter-spacing: 0.5px;
+}
+
+.flip-taxa-badge {
+  background: rgba(239, 68, 68, 0.15);
+  border: 1px solid rgba(239, 68, 68, 0.4);
+  color: #fca5a5;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.flip-header-direita {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .flip-controles-margem {
   display: flex;
   align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .flip-margem-campo-wrap {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 12px;
+  gap: 6px;
+  font-size: 11.5px;
   font-weight: 700;
-  color: var(--texto);
+  color: var(--texto-suave);
 }
 
 .flip-margem-input-grupo {
@@ -10605,23 +12121,23 @@ button.chave.mini.on::after {
   background: var(--fundo);
   border: 1px solid var(--borda);
   border-radius: 6px;
-  padding: 3px 8px;
-  gap: 4px;
+  padding: 2px 7px;
+  gap: 3px;
 }
 
 #flip-margem-input {
-  width: 48px;
+  width: 40px;
   background: transparent;
   border: none;
   color: #fde047;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 800;
   text-align: right;
   outline: none;
 }
 
 .flip-margem-sufixo {
-  font-size: 11px;
+  font-size: 10px;
   color: var(--texto-suave);
 }
 
@@ -10635,7 +12151,7 @@ button.chave.mini.on::after {
   border: 1px solid var(--borda);
   color: var(--texto);
   border-radius: 6px;
-  padding: 4px 10px;
+  padding: 4px 9px;
   font-size: 11px;
   font-weight: 700;
   cursor: pointer;
@@ -10650,34 +12166,36 @@ button.chave.mini.on::after {
   box-shadow: 0 0 10px rgba(139, 61, 255, 0.35);
 }
 
-.flip-taxa-badge {
-  background: rgba(239, 68, 68, 0.15);
-  border: 1px solid rgba(239, 68, 68, 0.4);
-  color: #fca5a5;
-  padding: 5px 12px;
-  border-radius: 6px;
-  font-size: 12px;
-  font-weight: 700;
+/* Área de Trabalho Central */
+.flip-area-trabalho {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
+/* Grid de Métricas Financeiras */
 .flip-metricas-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  flex: none;
 }
 
 .flip-metrica-card {
   background: var(--painel);
   border: 1px solid var(--borda);
-  border-radius: 8px;
-  padding: 12px 16px;
+  border-radius: var(--raio-card);
+  padding: 7px 12px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 
 .flip-metrica-rotulo {
-  font-size: 11px;
+  font-size: 10px;
   color: var(--texto-suave);
   font-weight: 700;
   text-transform: uppercase;
@@ -10685,7 +12203,7 @@ button.chave.mini.on::after {
 }
 
 .flip-metrica-valor {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 800;
   color: var(--texto);
 }
@@ -10693,109 +12211,431 @@ button.chave.mini.on::after {
 .flip-metrica-card.destaque {
   border-color: rgba(139, 61, 255, 0.45);
   background: linear-gradient(135deg, rgba(139, 61, 255, 0.12), transparent);
-  box-shadow: 0 0 16px rgba(139, 61, 255, 0.2);
+  box-shadow: 0 0 14px rgba(139, 61, 255, 0.15);
 }
 
 .flip-metrica-card.destaque .flip-metrica-valor {
   color: #F4F2FF;
-  font-size: 18px;
-  text-shadow: 0 0 10px rgba(139, 61, 255, 0.5);
+  font-size: 15.5px;
+  text-shadow: 0 0 8px rgba(139, 61, 255, 0.45);
 }
 
-.flip-filtros-barra {
+/* Barra de Filtros Rápidos */
+.flip-filtros-ofertas-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-card);
+  padding: 6px 12px;
+  flex: none;
+  flex-wrap: wrap;
+}
+
+.flip-chips-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.flip-filtros-dir-controles {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.flip-filtro-conta-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--texto-suave);
+}
+
+.flip-filtro-conta-wrap select {
+  background: var(--fundo);
+  border: 1px solid var(--borda);
+  color: var(--texto);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+#flip-busca-pokemon {
+  background: var(--fundo);
+  border: 1px solid var(--borda);
+  color: var(--texto);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  width: 170px;
+  outline: none;
+  transition: all 0.2s ease;
+}
+
+#flip-busca-pokemon:focus {
+  border-color: var(--roxo-neon);
+  box-shadow: 0 0 8px rgba(139, 61, 255, 0.3);
+  width: 210px;
+}
+
+/* Grid Rolável */
+.flip-grid-wrapper {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+/* Layout Padrão NEXO Compartilhado (Baseado no Sniper) para o Mercado */
+.mercado-layout-nexo {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: 8px;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.mercado-header-bar {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
   background: var(--painel);
   border: 1px solid var(--borda);
-  border-radius: 8px;
-  padding: 8px 14px;
+  border-radius: var(--raio-painel);
+  padding: 6px 14px;
+  flex: none;
+}
+
+.mercado-header-esquerda {
+  display: flex;
+  align-items: center;
+  gap: 16px;
   flex-wrap: wrap;
 }
 
-.flip-filtros-esq {
+.mercado-header-direita {
   display: flex;
-  gap: 16px;
   align-items: center;
+  gap: 12px;
+}
+
+.mercado-conta-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 12px;
   font-weight: 600;
 }
 
-.flip-filtros-esq select {
-  background: var(--fundo);
+.mercado-subabas-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mercado-subaba-btn {
+  background: var(--painel-2);
   border: 1px solid var(--borda);
-  color: var(--texto);
+  color: var(--texto-suave);
+  padding: 5px 12px;
   border-radius: 6px;
-  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.mercado-subaba-btn:hover {
+  color: var(--texto);
+  background: rgba(139, 61, 255, 0.1);
+  border-color: rgba(139, 61, 255, 0.3);
+}
+
+.mercado-subaba-btn.ativa {
+  background: linear-gradient(135deg, #8B3DFF, #4B168F);
+  color: #fff;
+  border-color: rgba(244, 242, 255, 0.3);
+  box-shadow: 0 0 10px rgba(139, 61, 255, 0.3);
+}
+
+.mercado-area-trabalho {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.mercado-coluna-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  padding: 12px;
+  background: var(--painel);
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-painel);
+}
+
+.mercado-sidebar-card {
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mercado-card-topo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  padding-bottom: 6px;
+}
+
+.mercado-card-topo h4 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--texto);
+}
+
+.mercado-metricas-mini {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mercado-metrica-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
   font-size: 12px;
 }
 
-.flip-grid-pokemons {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
-  gap: 14px;
-}
-
-.flip-vazio-aviso {
-  grid-column: 1 / -1;
-  text-align: center;
-  padding: 40px 20px;
+.mercado-metrica-item small {
   color: var(--texto-suave);
-  font-size: 14px;
-  background: var(--painel);
-  border: 1px dashed var(--borda);
-  border-radius: 10px;
+  font-weight: 600;
 }
 
-.flip-card {
+.mercado-metrica-item b {
+  color: var(--texto);
+  font-weight: 800;
+}
+
+.mercado-metrica-item.destaque {
+  border-top: 1px dashed rgba(255, 255, 255, 0.08);
+  padding-top: 6px;
+  margin-top: 2px;
+}
+
+.mercado-metrica-item.destaque b {
+  color: #fde047;
+}
+
+.mercado-coluna-principal {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  padding: 14px;
   background: var(--painel);
   border: 1px solid var(--borda);
+  border-radius: var(--raio-painel);
+  flex: 1;
+  min-height: 0;
+}
+
+/* Relatório Diário de Operações */
+.mercado-relatorio-dias-container {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.relatorio-dia-bloco {
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.07);
   border-radius: 10px;
   padding: 12px 14px;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-  transition: transform 0.15s ease, border-color 0.15s ease;
 }
 
-.flip-card:hover {
-  border-color: rgba(96, 165, 250, 0.5);
-  transform: translateY(-2px);
-}
-
-.flip-card.manter {
-  border-left: 4px solid #22c55e;
-}
-
-.flip-card.vender {
-  border-left: 4px solid #3b82f6;
-}
-
-.flip-card-topo {
+.relatorio-dia-header {
   display: flex;
-  gap: 12px;
+  justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-.flip-card-sprite-wrap {
-  width: 48px;
-  height: 48px;
-  border-radius: 8px;
+.relatorio-dia-titulo {
+  font-size: 14px;
+  font-weight: 800;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.relatorio-dia-totais-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.relatorio-tag-total {
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-weight: 700;
+}
+
+.relatorio-tag-compras {
+  background: rgba(59, 130, 246, 0.15);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.3);
+}
+
+.relatorio-tag-vendas {
+  background: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.3);
+}
+
+.relatorio-tag-sorteios {
+  background: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.relatorio-dia-itens-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.relatorio-card-operacao {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
   background: var(--painel-2);
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  padding: 8px 12px;
+  gap: 12px;
+  transition: transform 0.1s ease, border-color 0.1s ease;
+}
+
+.relatorio-card-operacao:hover {
+  transform: translateX(2px);
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+.relatorio-operacao-esquerda {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.relatorio-badge-tipo {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 4px;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+.relatorio-badge-tipo.compra {
+  background: rgba(59, 130, 246, 0.2);
+  color: #60a5fa;
+}
+
+.relatorio-badge-tipo.venda {
+  background: rgba(16, 185, 129, 0.2);
+  color: #34d399;
+}
+
+.relatorio-badge-tipo.sorteio-ganho {
+  background: rgba(16, 185, 129, 0.2);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+
+.relatorio-badge-tipo.sorteio-perdido {
+  background: rgba(239, 68, 68, 0.15);
+  color: #f87171;
+}
+
+.relatorio-operacao-sprite {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.3);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  border: 1px solid var(--borda);
 }
 
-.flip-card-sprite {
-  width: 44px;
-  height: 44px;
+.relatorio-operacao-sprite img {
+  width: 28px;
+  height: 28px;
   image-rendering: pixelated;
 }
+
+.relatorio-operacao-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.relatorio-operacao-nome {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--texto);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.relatorio-operacao-sub {
+  font-size: 10px;
+  color: var(--texto-suave);
+}
+
+.relatorio-operacao-direita {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.relatorio-operacao-valor {
+  font-size: 13px;
+  font-weight: 800;
+  color: #fff;
+  text-align: right;
+}
+
 
 .flip-card-ident {
   display: flex;
@@ -10950,4 +12790,366 @@ button.chave.mini.on::after {
 
 .flip-btn-copiar.copiado {
   background: #16a34a;
+}
+
+/* ==================================================================
+   📊 DASHBOARD & RESUMO DE MERCADO (NEXO DECISÕES)
+================================================================== */
+
+.mercado-dash-header-wrap {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.mercado-dash-titulos h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mercado-dash-titulos .nota {
+  margin: 3px 0 0 0;
+  font-size: 12px;
+  color: var(--texto-suave);
+}
+
+.mercado-dash-chips-operacao {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dash-chip-btn {
+  padding: 6px 14px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--texto-suave);
+  outline: none;
+}
+
+.dash-chip-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.dash-chip-btn.ativa {
+  background: #8b3dff;
+  border-color: #a855f7;
+  color: #fff;
+  box-shadow: 0 0 12px rgba(139, 61, 255, 0.45);
+}
+
+.dash-chip-btn.chip-compra.ativa {
+  background: #2563eb;
+  border-color: #3b82f6;
+  color: #fff;
+  box-shadow: 0 0 12px rgba(37, 99, 235, 0.45);
+}
+
+.dash-chip-btn.chip-venda.ativa {
+  background: #059669;
+  border-color: #10b981;
+  color: #fff;
+  box-shadow: 0 0 12px rgba(16, 185, 129, 0.45);
+}
+
+.dash-chip-btn.chip-sorteio.ativa {
+  background: #d97706;
+  border-color: #f59e0b;
+  color: #fff;
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.45);
+}
+
+/* 4 Grandes Cards de KPIs do Dashboard */
+.mercado-dash-kpis-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.dash-kpi-card {
+  background: var(--painel-2, #181926);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.dash-kpi-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.dash-kpi-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 4px;
+  height: 100%;
+}
+
+.card-kpi-compras::before { background: #3b82f6; }
+.card-kpi-vendas::before { background: #10b981; }
+.card-kpi-balanco::before { background: #f59e0b; }
+.card-kpi-sorteios::before { background: #8b3dff; }
+
+.kpi-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--texto-suave);
+  gap: 6px;
+}
+
+.kpi-icone {
+  font-size: 14px;
+}
+
+.kpi-valor-destaque {
+  font-size: 18px;
+  font-weight: 900;
+  color: #fff;
+  line-height: 1.2;
+}
+
+.kpi-subtexto {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--texto-suave);
+}
+
+.badge-balanco {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 4px;
+  text-transform: uppercase;
+}
+
+.badge-balanco.lucro {
+  background: rgba(16, 185, 129, 0.2);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+
+.badge-balanco.deficit {
+  background: rgba(239, 68, 68, 0.2);
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.4);
+}
+
+.badge-balanco.neutro {
+  background: rgba(148, 163, 184, 0.15);
+  color: #cbd5e1;
+}
+
+/* Barra de Filtros do Dashboard */
+.mercado-dash-barra-filtros {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 14px;
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+  margin-bottom: 14px;
+}
+
+.filtro-item-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--texto);
+}
+
+.filtro-item-inline.flex-busca {
+  flex: 1;
+  min-width: 180px;
+}
+
+.dash-select {
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+  color: var(--texto);
+  font-size: 12px;
+  font-weight: 600;
+  outline: none;
+  cursor: pointer;
+}
+
+.dash-input-busca {
+  width: 100%;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+  color: var(--texto);
+  font-size: 12px;
+  outline: none;
+}
+
+.dash-input-busca:focus,
+.dash-select:focus {
+  border-color: var(--destaque);
+}
+
+/* ------------------------------------------------------------------ Formas, Evoluções e Megas no Modal de Detalhes do Sniper */
+.det-badge-mega-mini,
+.det-badge-formas-mini {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+.det-badge-mega-mini {
+  background: rgba(168, 85, 247, 0.2);
+  color: #d8b4fe;
+  border: 1px solid rgba(168, 85, 247, 0.4);
+}
+.det-badge-formas-mini {
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.det-formas-grade {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.det-forma-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--borda, rgba(255, 255, 255, 0.1));
+}
+.det-forma-card.melhor {
+  border-color: rgba(74, 222, 128, 0.45);
+  background: rgba(74, 222, 128, 0.07);
+}
+
+.det-forma-sprite {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  flex-shrink: 0;
+  image-rendering: pixelated;
+}
+
+.det-forma-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.det-forma-topo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+}
+.det-forma-topo strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.det-forma-nota {
+  font-size: 11px;
+  color: var(--texto-suave, #cbd5e1);
+  flex-shrink: 0;
+}
+.det-forma-nota.boa {
+  color: #4ade80;
+}
+.det-forma-nota.mega {
+  color: #d8b4fe;
+}
+
+.det-forma-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+}
+.det-forma-tipos {
+  color: var(--texto-suave, #94a3b8);
+  font-weight: 600;
+}
+
+.det-megas-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.det-mega-card {
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(168, 85, 247, 0.1);
+  border: 1px solid rgba(168, 85, 247, 0.35);
+}
+.det-mega-card.alerta {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.det-mega-linha {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.det-mega-pedra {
+  color: #e9d5ff;
+  font-weight: 600;
+}
+
+.det-mega-alerta {
+  margin-top: 5px;
+  font-size: 10.5px;
+  color: #fbbf24;
+  line-height: 1.35;
 }

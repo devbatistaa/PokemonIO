@@ -431,6 +431,19 @@ ipcMain.handle('debug:telemetria', (_e, dados) => {
 ipcMain.handle('debug:lives', (_e, dados) => {
   fs.writeFileSync(path.join(app.getPath('userData'), 'lives-debug.json'), JSON.stringify(dados, null, 2));
 });
+ipcMain.handle('debug:mercado', (_e, dados) => {
+  try {
+    const arq = path.join(app.getPath('userData'), 'mercado-anuncios-debug.json');
+    let lista = [];
+    try { lista = JSON.parse(fs.readFileSync(arq, 'utf8')); } catch { }
+    if (!Array.isArray(lista)) lista = [];
+    lista.push(dados);
+    if (lista.length > 500) lista = lista.slice(-500);
+    fs.writeFileSync(arq, JSON.stringify(lista, null, 2));
+  } catch (err) {
+    console.error('Erro ao salvar mercado-anuncios-debug:', err);
+  }
+});
 ipcMain.handle('debug:minigame', (_e, dados) => {
   try {
     const arq = path.join(app.getPath('userData'), 'minigame-debug.json');

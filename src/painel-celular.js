@@ -267,7 +267,7 @@ const sanitizarCaptura = (x) => {
     ativo: x.ativo === true,
     modo: x.modo === 'sempre' ? 'sempre' : 'capturar',
     ballId: inteiroId(x.ballId) ?? 1,
-    reposicao: { bola: reposicao(rep.bola), pocao: reposicao(rep.pocao) },
+    reposicao: { bola: reposicao(rep.bola), pocao: reposicao(rep.pocao), revive: reposicao(rep.revive) },
     pausa: texto(x.pausa, 30),
     lancadas: numero(x.lancadas),
     capturas: numero(x.capturas),
@@ -278,8 +278,8 @@ const sanitizarCaptura = (x) => {
     bolas: trecho(x.bolas, 10, bola),
     lojaBolas: trecho(x.lojaBolas, 20, loja),
     lojaPocoes: trecho(x.lojaPocoes, 20, loja),
-    estoqueRep: { bola: numero(est.bola), pocao: numero(est.pocao) },
-    reposicaoStatus: { bola: status(rs.bola), pocao: status(rs.pocao) }
+    estoqueRep: { bola: numero(est.bola), pocao: numero(est.pocao), revive: numero(est.revive) },
+    reposicaoStatus: { bola: status(rs.bola), pocao: status(rs.pocao), revive: status(rs.revive) }
   };
 };
 

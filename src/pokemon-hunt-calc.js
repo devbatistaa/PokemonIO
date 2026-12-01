@@ -93,7 +93,18 @@
 
   function xpDoNivel(n) {
     const nv = Math.max(1, Number(n) || 1);
-    return nv <= 150 ? Math.floor((6 * nv * nv) / 10) + 8 : Math.round(13500 * (nv / 150) ** 1.25);
+    if (nv <= 150) {
+      return Math.floor((6 * nv * nv) / 10) + 8;
+    }
+    if (nv <= 550) {
+      // De 150 (13.508) a 550 (19.508) conforme tabela real de espécies em creatures.json
+      return Math.round(13508 + (19508 - 13508) * ((nv - 150) / 400));
+    }
+    if (nv <= 600) {
+      // De 550 (19.508) a 600 (216.008 para megas e lendários)
+      return Math.round(19508 + (216008 - 19508) * ((nv - 550) / 50));
+    }
+    return Math.round(216008 * Math.sqrt(nv / 600));
   }
 
   const EXPOENTE_OURO_KILL = Math.log(6000 / 36) / Math.log(5000);
@@ -115,21 +126,78 @@
   const EXPO_QUALIDADE = { hp: 0.95, atk: 0.8, def: 0.8, spAtk: 0.8, spDef: 0.8, speed: 0.95 };
   const BONUS_POTENCIA = [0, 0.05, 0.1, 0.25, 1];
 
+  function extrairStatsReais(pk) {
+    if (!pk) return null;
+    const s = pk.stats || pk.status || pk.currentStats || pk.atributos;
+    if (s && typeof s === 'object') {
+      const atk = Number(s.atk ?? s.attack);
+      const def = Number(s.def ?? s.defense);
+      const speed = Number(s.speed ?? s.spd ?? s.velocidade);
+      if (atk > 0 && def > 0 && speed > 0) {
+        return {
+          hp: Number(s.hp ?? pk.hp ?? 80),
+          atk,
+          def,
+          spAtk: Number(s.spAtk ?? s.spatk ?? s.specialAttack ?? atk),
+          spDef: Number(s.spDef ?? s.spdef ?? s.specialDefense ?? def),
+          speed
+        };
+      }
+    }
+    const atk = Number(pk.atk ?? pk.attack);
+    const def = Number(pk.def ?? pk.defense);
+    const speed = Number(pk.speed ?? pk.spd ?? pk.velocidade);
+    if (atk > 0 && def > 0 && speed > 0) {
+      return {
+        hp: Number(pk.hp ?? 80),
+        atk,
+        def,
+        spAtk: Number(pk.spAtk ?? pk.spatk ?? pk.specialAttack ?? atk),
+        spDef: Number(pk.spDef ?? pk.spdef ?? pk.specialDefense ?? def),
+        speed
+      };
+    }
+    return null;
+  }
+
   function calcularStatsNivel(pk, nivelAlvo = null, basesFallback = null) {
     const nivel = Number(nivelAlvo ?? pk.nivel ?? pk.level) || 100;
-    if (pk.stats && (!nivelAlvo || nivelAlvo === (pk.nivel ?? pk.level))) {
-      const hpBase = Number(pk.stats.hp) || 80;
+    const nivelPk = Number(pk.nivel ?? pk.level) || 100;
+    const reais = extrairStatsReais(pk);
+
+    // 1. Prioriza os atributos reais do Pokémon do jogador (refino, potência, treino, IVs)
+    if (reais) {
+      if (!nivelAlvo || nivelAlvo === nivelPk) {
+        const hpBase = reais.hp;
+        return {
+          hp: hpBase,
+          atk: reais.atk,
+          def: reais.def,
+          spAtk: reais.spAtk,
+          spDef: reais.spDef,
+          speed: reais.speed,
+          hpCombate: Number(pk.hpCombate ?? pk.maxHp ?? pk.hpMax) || Math.max(REGRAS.hpCombateMin, Math.round(hpBase * REGRAS.hpCombateMult)),
+          ivs: pk.ivs || null,
+          usouStatsReais: true
+        };
+      }
+      // Se simulando projeção de nível (ex: Trilha de Up), escala a partir dos atributos reais
+      const fatorEscala = nivel / Math.max(1, nivelPk);
+      const hpBase = Math.round(reais.hp * fatorEscala);
       return {
         hp: hpBase,
-        atk: Number(pk.stats.atk) || 80,
-        def: Number(pk.stats.def) || 80,
-        spAtk: Number(pk.stats.spAtk) || 80,
-        spDef: Number(pk.stats.spDef) || 80,
-        speed: Number(pk.stats.speed) || 80,
-        hpCombate: Number(pk.maxHp ?? pk.hpMax) || Math.max(REGRAS.hpCombateMin, Math.round(hpBase * REGRAS.hpCombateMult))
+        atk: Math.round(reais.atk * fatorEscala),
+        def: Math.round(reais.def * fatorEscala),
+        spAtk: Math.round(reais.spAtk * fatorEscala),
+        spDef: Math.round(reais.spDef * fatorEscala),
+        speed: Math.round(reais.speed * Math.sqrt(fatorEscala)),
+        hpCombate: Math.max(REGRAS.hpCombateMin, Math.round(hpBase * REGRAS.hpCombateMult)),
+        ivs: pk.ivs || null,
+        usouStatsReais: true
       };
     }
 
+    // 2. Fallback baseado em bases de catálogo e fórmula de nascimento
     const b = pk.bases || basesFallback || { hp: 80, atk: 80, def: 80, spAtk: 80, spDef: 80, speed: 80 };
     const ivs = pk.ivs || { hp: 16, atk: 16, def: 16, spAtk: 16, spDef: 16, speed: 16 };
     const q = Math.min(1.8, Math.max(0.8, Number(pk.quality ?? pk.qualidade) || 1));
@@ -145,6 +213,8 @@
       stats[k] = Math.round((baseStat + 2 * v) * fatorNivel * (q ** EXPO_QUALIDADE[k]) * mult);
     }
     stats.hpCombate = Math.max(REGRAS.hpCombateMin, Math.round(stats.hp * REGRAS.hpCombateMult));
+    stats.ivs = ivs;
+    stats.usouStatsReais = false;
     return stats;
   }
 
@@ -162,6 +232,7 @@
   }
 
   function calcularDano(nivelAtq, power, statAtk, statDef, stab, efet, multSazonal = 1) {
+    if (efet <= 0) return 0;
     const base = (((2 * nivelAtq) / 5 + 2) * power * Math.max(1, statAtk)) / Math.max(1, statDef) / 50 + 2;
     return Math.max(1, base * (stab ? REGRAS.stab : 1) * efet * REGRAS.randMedio * multSazonal);
   }
@@ -184,12 +255,15 @@
         const fisico = g.category !== 'SPECIAL';
         const atqStat = fisico ? pkStats.atk : pkStats.spAtk;
         const defStat = fisico ? stSelv.def : stSelv.spDef;
-        const stab = pkTipos.includes(g.type);
+        const stab = pkTipos.some((t) => String(t).toUpperCase() === String(g.type).toUpperCase());
         const ef = efetividadeTipos(g.type, tiposAlvo[0], tiposAlvo[1] || null, tabelaTipos, diagonal);
         const d = calcularDano(pkNivel, Math.max(REGRAS.poderMinimo, Number(g.power) || 40), atqStat, defStat, stab, amplificarHunt(ef), multEu);
         const cdS = Math.max(REGRAS.pisoCdMs, (Number(g.cooldownMs) || 2000) - speedIv * REGRAS.msPorIvSpd) / 1000;
-        return { nome: g.name, d, cdS };
+        return { nome: g.name, d, cdS, ef, tipo: g.type };
       });
+
+    const golpesImunes = golpes.filter((g) => g.ef === 0);
+    const pctGolpesImunes = golpes.length ? (golpesImunes.length / golpes.length) : 0;
 
     // Investida padrão: escolhe o tipo mais vantajoso entre os tipos nativos do jogador
     let tipoInv = pkTipos[0] || 'NORMAL';
@@ -201,14 +275,18 @@
         tipoInv = pkTipos[k];
       }
     }
+    const atqInvStat = pkStats.spAtk > pkStats.atk ? pkStats.spAtk : pkStats.atk;
+    const defInvStat = pkStats.spAtk > pkStats.atk ? stSelv.spDef : stSelv.def;
     const investida = {
       nome: 'Investida',
-      d: calcularDano(pkNivel, REGRAS.investidaPower, pkStats.atk, stSelv.def, true, amplificarHunt(efInv), multEu),
-      cdS: cdInvS
+      d: calcularDano(pkNivel, REGRAS.investidaPower, atqInvStat, defInvStat, true, amplificarHunt(efInv), multEu),
+      cdS: cdInvS,
+      ef: efInv
     };
+    const imuneAInvestida = efInv === 0;
 
     // Avalia a maior efetividade ofensiva do jogador contra este monstro (tipos nativos + golpes)
-    const tiposOfensivos = Array.from(new Set([...pkTipos, ...(golpesPk || []).map((g) => g.type)].filter(Boolean)));
+    const tiposOfensivos = Array.from(new Set([...pkTipos, ...(golpesPk || []).map((g) => g.type)].filter(Boolean).map((t) => String(t).toUpperCase())));
     let melhorEfMob = efInv;
     for (const tAtq of tiposOfensivos) {
       const ef = efetividadeTipos(tAtq, tiposAlvo[0], tiposAlvo[1] || null, tabelaTipos, diagonal);
@@ -253,7 +331,7 @@
       const fisico = a.category !== 'SPECIAL';
       const atqStat = fisico ? stSelv.atk : stSelv.spAtk;
       const defStat = fisico ? pkStats.def : pkStats.spDef;
-      const stab = tiposAlvo.includes(a.type);
+      const stab = tiposAlvo.some((t) => String(t).toUpperCase() === String(a.type).toUpperCase());
       const ef = efetividadeTipos(a.type, pkTipos[0], pkTipos[1] || null, tabelaTipos, diagonal);
       return calcularDano(nivelHunt, Math.max(REGRAS.poderMinimo, Number(a.power) || 40), atqStat, defStat, stab, amplificarHunt(ef), multMob) * REGRAS.multDanoSelvagem;
     });
@@ -280,7 +358,10 @@
       hpSelvagem: hpAlvo,
       melhorEf: melhorEfMob,
       tipoInv,
-      ehDoTipoDoDia: tipoDoDia && tiposAlvo.some((t) => String(t).toUpperCase() === String(tipoDoDia).toUpperCase())
+      imuneAInvestida,
+      pctGolpesImunes,
+      temGolpeImune: pctGolpesImunes > 0,
+      ehDoTipoDoDia: Boolean(tipoDoDia && tiposAlvo.some((t) => String(t).toUpperCase() === String(tipoDoDia).toUpperCase()))
     };
   }
 
@@ -288,44 +369,51 @@
   function simularHunt(pk, hunt, ctx = {}, opcoes = {}) {
     const nivelHunt = Number(hunt.nivel ?? hunt.level) || 1;
     const nivelTreinador = Number(ctx.nivelTreinador) || 0;
-    const liberada = opcoes.simularTrilha
-      ? (nivelTreinador === 0 || nivelHunt <= nivelTreinador)
-      : ((nivelTreinador === 0 || nivelHunt <= nivelTreinador) && Boolean(hunt.liberada !== false));
+    const nivelPk = Number(opcoes.nivelSimulado ?? pk.nivel ?? pk.level) || 100;
+    const nivelMaximoPermitido = Number(opcoes.nivelMaximoPermitido ?? (opcoes.simularTrilha ? nivelPk : (nivelTreinador > 0 ? Math.min(nivelPk, nivelTreinador) : nivelPk)));
+
+    // Trava de Nível: a hunt só é liberada se o Treinador tem acesso E o monstro da hunt não supera o nível do Pokémon
+    // No PokeIdle, se nivelHunt > pk.nivel, o Pokémon toma penalidade brutal de XP (ex: ganha míseros 18 XP)
+    const liberadaTreinador = (nivelTreinador === 0 || nivelHunt <= nivelTreinador) && Boolean(hunt.liberada !== false);
+    const bloqueadaPorNivelPk = nivelHunt > nivelMaximoPermitido;
+    const liberada = liberadaTreinador && !bloqueadaPorNivelPk;
     const tipoDoDia = ctx.diaSazonal?.tipo || ctx.tipoDoDia || null;
     const tabelaTipos = ctx.tabelaTipos || {};
     const diagonal = ctx.diagonal || {};
 
-    const nivelPk = Number(opcoes.nivelSimulado ?? pk.nivel ?? pk.level) || 100;
     const pkStats = calcularStatsNivel(pk, nivelPk);
-    const pkTipos = pk.tipos || [];
+    const pkTipos = (pk.tipos && pk.tipos.length) ? pk.tipos : [pk.type1, pk.type2, pk.tipo1, pk.tipo2].filter(Boolean);
     const golpesPk = pk.attacks || [];
 
     const especies = (hunt.especies || []).filter((e) => e && (Number(e.pontos) || 0) > 0);
     const totalPontos = especies.reduce((acc, e) => acc + (Number(e.pontos) || 1), 0) || 1;
+    const getTiposMob = (e) => (e.tipos && e.tipos.length) ? e.tipos : [e.type1, e.type2].filter(Boolean);
 
     // 1. Perigo Sazonal: se a hunt possui qualquer monstro que seja do Tipo do Dia
     // Monstros selvagens sazonais dão 2x dano e recebem 1/4 dano (são esponjas de dano e quebram o lucro com poções)
     const temPerigoSazonal = Boolean(
-      tipoDoDia && especies.some((e) => (e.tipos || []).some((t) => String(t).toUpperCase() === String(tipoDoDia).toUpperCase()))
+      tipoDoDia && especies.some((e) => getTiposMob(e).some((t) => String(t).toUpperCase() === String(tipoDoDia).toUpperCase()))
     );
 
-    // 2. Benefício Sazonal: se o jogador é do Tipo do Dia
+    // 2. Benefício Sazonal: se o jogador é do Tipo do Dia (causa 2x de dano e recebe 1/4 do dano)
     const beneficioSazonal = Boolean(
       tipoDoDia && pkTipos.some((t) => String(t).toUpperCase() === String(tipoDoDia).toUpperCase())
     );
 
     // 3. Vantagem elemental média e detecção de fraquezas 4x
+    // Recalcula SEMPRE baseado no Pokémon avaliado e suas tipagens reais
     let vantagem = 1;
-    if (typeof hunt.vantagem === 'number') {
-      vantagem = hunt.vantagem;
-    } else if (pkTipos.length && especies.length && totalPontos > 0) {
+    if (pkTipos.length && especies.length && totalPontos > 0) {
       let soma = 0;
       for (const e of especies) {
-        if (!e.tipos || !e.tipos.length) continue;
-        const melhor = Math.max(...pkTipos.map((t) => efetividadeTipos(t, e.tipos[0], e.tipos[1] || null, tabelaTipos, diagonal)));
+        const mobTipos = getTiposMob(e);
+        if (!mobTipos.length) continue;
+        const melhor = Math.max(...pkTipos.map((t) => efetividadeTipos(t, mobTipos[0], mobTipos[1] || null, tabelaTipos, diagonal)));
         soma += amplificarHunt(melhor) * (Number(e.pontos) || 1);
       }
       vantagem = Math.round((soma / totalPontos) * 100) / 100;
+    } else if (typeof hunt.vantagem === 'number') {
+      vantagem = hunt.vantagem;
     }
 
     // 4. Simulação Real de Combate contra cada espécie da Hunt
@@ -333,6 +421,7 @@
     let somaDanoPorAbate = 0;
     let maxHitInimigo = 0;
     let temMonstroInviavel = false;
+    let maxPctGolpesImunes = 0;
     let somaEfMax = 0;
     let maxEfMob = 1;
     let peso4x = 0;
@@ -349,7 +438,11 @@
         if (mobEf >= 4) peso4x += peso;
         if (mobEf >= 2) pesoSuperEfetivo += peso;
 
-        if (!Number.isFinite(sim.ttk) || sim.ttk > 120) {
+        if (sim.pctGolpesImunes > maxPctGolpesImunes) {
+          maxPctGolpesImunes = sim.pctGolpesImunes;
+        }
+
+        if (!Number.isFinite(sim.ttk) || sim.ttk > 120 || sim.melhorEf <= 0) {
           temMonstroInviavel = true;
           somaTtk += 120 * peso;
           somaDanoPorAbate += (pkStats.hpCombate * 2) * peso;
@@ -397,13 +490,49 @@
     // 5. XP/hora com multiplicadores reais da conta (VIP, Guild, Loja)
     const multXpPk = Number(ctx.multXpPk) || 1;
     const multXpTr = Number(ctx.multXpTr) || 1;
-    const xpBase = xpDoNivel(nivelHunt);
-    const xpPokemonH = Math.round(xpBase * kph * multXpPk);
-    const xpTreinadorH = Math.round(xpBase * 0.5 * kph * multXpTr);
+
+    let xpPokemonH = 0;
+    let xpPokemonBrutoH = 0;
+    let xpTreinadorH = 0;
+    let xpTreinadorBrutoH = 0;
+
+    // Se a telemetria forneceu dados reais de XP e abates do jogo (hunt.xpPkH e hunt.killsH),
+    // o valor de hunt.xpPkH vindo do hunt-analyser já contém os multiplicadores reais da conta (VIP, Guild, Boosts).
+    // O XP efetivo por abate já com bônus é (hunt.xpPkH / hunt.killsH).
+    // Multiplicamos pelo kph simulado do pokémon sem reaplicar multXpPk para não duplicar o multiplicador.
+    if (Number(hunt.xpPkH) > 0 && Number(hunt.killsH) > 0) {
+      const xpPkPorAbate = Number(hunt.xpPkH) / Number(hunt.killsH);
+      xpPokemonH = Math.round(xpPkPorAbate * kph);
+      xpPokemonBrutoH = Math.round(xpPokemonH / Math.max(1, multXpPk));
+    } else {
+      const xpBase = xpDoNivel(nivelHunt);
+      xpPokemonBrutoH = Math.round(xpBase * kph);
+      xpPokemonH = Math.round(xpPokemonBrutoH * multXpPk);
+    }
+
+    if (Number(hunt.xpTrH) > 0 && Number(hunt.killsH) > 0) {
+      const xpTrPorAbate = Number(hunt.xpTrH) / Number(hunt.killsH);
+      xpTreinadorH = Math.round(xpTrPorAbate * kph);
+      xpTreinadorBrutoH = Math.round(xpTreinadorH / Math.max(1, multXpTr));
+    } else {
+      const xpBase = xpDoNivel(nivelHunt);
+      xpTreinadorBrutoH = Math.round(xpBase * 0.5 * kph);
+      xpTreinadorH = Math.round(xpTreinadorBrutoH * multXpTr);
+    }
+
+    const bonusXpPkPct = Math.round((Math.max(1, multXpPk) - 1) * 100);
+    const bonusXpTrPct = Math.round((Math.max(1, multXpTr) - 1) * 100);
+
+    // Monstro/Espécie alvo principal da hunt
+    const alvoPrincipal = (hunt.especies || []).slice().sort((a, b) => (Number(b.pontos) || 0) - (Number(a.pontos) || 0))[0] || null;
+    const alvoNome = alvoPrincipal ? (alvoPrincipal.nome || alvoPrincipal.name || '') : '';
+    const alvoDex = alvoPrincipal ? Number(alvoPrincipal.pokeId) : null;
 
     // 6. Ouro bruto, custo real de poções e lucro líquido
     const farmEventoPct = Number(ctx.farmEventoPct) || Number(ctx.bonusLootPct) || 0;
-    const ouroBase = ouroDoAbate(nivelHunt, farmEventoPct);
+    const ouroBase = (Number(hunt.goldH) > 0 && Number(hunt.killsH) > 0)
+      ? (Number(hunt.goldH) / Number(hunt.killsH))
+      : ouroDoAbate(nivelHunt, farmEventoPct);
     const ouroBrutoH = Math.round(ouroBase * kph);
     const custoPocoesH = Math.round(somaDanoPorAbate * kph * REGRAS.custoPocaoPorHp);
     const ouroLiquidoH = ouroBrutoH - custoPocoesH;
@@ -413,15 +542,48 @@
     const hitPctMax = Math.round((maxHitInimigo / hpCombate) * 100) / 100;
     const umHit = hitPctMax >= 0.85 || temMonstroInviavel || (temPerigoSazonal && hitPctMax >= 0.45);
 
-    // 8. Score de Eficiência de Farm XP (prioriza 4×, 1-hit kills ultra rápidos e zero poções)
+    // 8. Score de Eficiência de Farm XP (prioriza 4× como ideal absoluto, 1-hit kills ultra rápidos e zero poções)
     let multScoreXp = 1;
     if (tem4x) {
-      multScoreXp += pct4x >= 0.75 ? 0.45 : (0.25 * pct4x);
+      // 4× Fraqueza Dupla dá 5.5× de dano amplificado: prioridade massiva sobre hunts neutras
+      multScoreXp += (pct4x >= 0.75 ? 3.5 : (2.0 * pct4x));
     } else if (pctSuperEfetivo >= 0.75) {
-      multScoreXp += 0.15;
+      multScoreXp += 0.8;
+    } else if (pctSuperEfetivo > 0) {
+      multScoreXp += (0.4 * pctSuperEfetivo);
     }
+
+    if (efetividadeMedia < 0.9) {
+      multScoreXp *= 0.25; // Penalidade forte para desvantagem elemental
+    }
+
     if (ttk <= 0.6) {
+      multScoreXp += 0.35;
+    } else if (ttk <= 0.8) {
       multScoreXp += 0.20;
+    } else if (ttk > 2.5) {
+      multScoreXp *= 0.5;
+    }
+
+    // Perigo Sazonal: monstro selvagem do Tipo do Dia dá 2x dano e tem 4x vida efetiva
+    if (temPerigoSazonal) {
+      multScoreXp *= 0.02; // Quase anula para nunca figurar no topo
+    }
+
+    // Benefício Sazonal: jogador é do Tipo do Dia (dá 2x dano e toma 1/4 dano)
+    if (beneficioSazonal) {
+      multScoreXp *= 1.6;
+    }
+
+    // Penalidade se há monstros com imunidade a golpes do Pokémon (ex: Normal vs Ghost)
+    if (maxPctGolpesImunes >= 0.5) {
+      multScoreXp *= 0.1; // Se metade dos golpes falham, derruba para não recomendar
+    } else if (maxPctGolpesImunes > 0) {
+      multScoreXp *= (1 - maxPctGolpesImunes * 0.6);
+    }
+
+    if (bloqueadaPorNivelPk) {
+      multScoreXp = 0;
     }
 
     // PENALIDADE SEVERA DE POÇÕES E DANO RECEBIDO:
@@ -431,8 +593,8 @@
     if (somaDanoPorAbate > 0) {
       if (danoRelativoHp > 0.04 || pctGastoPocao > 0.05) {
         // Reduz drasticamente a pontuação de rotas onde você toma dano e queima poções
-        const fatorDano = Math.max(0.08, 1 - (danoRelativoHp * 6));
-        const fatorPocao = Math.max(0.08, 1 - (pctGastoPocao * 5));
+        const fatorDano = Math.max(0.05, 1 - (danoRelativoHp * 6));
+        const fatorPocao = Math.max(0.05, 1 - (pctGastoPocao * 5));
         multScoreXp *= (fatorDano * fatorPocao);
       } else {
         multScoreXp *= Math.max(0.65, 1 - pctGastoPocao * 2);
@@ -446,8 +608,14 @@
       area: hunt.area || '',
       regiao: hunt.regiao || '',
       nivel: nivelHunt,
+      alvoNome: alvoNome || hunt.nome || hunt.slug,
+      alvoDex,
+      alvoPrincipal,
       liberada,
+      bloqueadaPorNivelPk,
       inviavel: !kph || temMonstroInviavel,
+      temMonstroInviavel,
+      maxPctGolpesImunes: Math.round(maxPctGolpesImunes * 100) / 100,
       kph,
       ttk,
       hitMax: Math.round(hitPctMax * 100),
@@ -455,7 +623,12 @@
       umHit,
       danoPorAbate: Math.round(somaDanoPorAbate),
       xpPokemonH,
+      xpPokemonBrutoH,
+      bonusXpPkPct,
+      multXpPk,
       xpTreinadorH,
+      xpTreinadorBrutoH,
+      bonusXpTrPct,
       ouroBrutoH,
       ouroLiquidoH,
       custoPocoesH,
@@ -472,6 +645,8 @@
       hpJogador: hpCombate,
       danoRelativoHp: Math.round(danoRelativoHp * 100) / 100,
       pctGastoPocao: Math.round(pctGastoPocao * 100) / 100,
+      usouStatsReais: Boolean(pkStats.usouStatsReais),
+      statsUsados: pkStats,
       especies: hunt.especies
     };
   }
@@ -484,38 +659,100 @@
       .filter((h) => !h.inviavel);
   }
 
-  // Filtra e ranqueia o Top 3 para XP e Top 3 para Ouro
+  // Filtra e ranqueia o Top 3 para XP e Top 3 para Ouro respeitando:
+  // 1. Nível máximo compatível com o Pokémon avaliado (nivelHunt <= pk.nivel)
+  // 2. Tipo do Dia (exclui perigo sazonal de mobs do Tipo do Dia)
+  // 3. Tipo do Pokémon avaliado (fraquezas e vantagens reais)
+  // 4. Fator de dano ideal SEMPRE 4x (prioridade Tier 1 absoluta)
   function obterRecomendacoesTop(huntsSimuladas = []) {
-    const liberadas = huntsSimuladas.filter((h) => h.liberada && !h.inviavel);
-    const base = liberadas.length ? liberadas : huntsSimuladas.filter((h) => !h.inviavel);
+    const liberadas = huntsSimuladas.filter((h) => h.liberada && !h.inviavel && !h.bloqueadaPorNivelPk);
+    const base = liberadas.length ? liberadas : huntsSimuladas.filter((h) => !h.inviavel && !h.bloqueadaPorNivelPk);
 
-    // Top XP: Sem perigo sazonal, sem 1-hit kill, E COM GASTO MÍNIMO DE POÇÕES (farm limpo e sustentável)
-    // 1º Nível: Rotas verdadeiramente limpas (dano <= 5 HP ou <= 4% da vida, gasto de poção <= 6% do ouro)
-    const limpasXp = base.filter((h) =>
-      !h.perigoSazonal &&
-      !h.umHit &&
-      h.custoPocoesH <= Math.max(2500, h.ouroBrutoH * 0.06) &&
-      (h.danoPorAbate <= ((h.hpJogador || 1000) * 0.04) || h.danoPorAbate <= 5) &&
-      h.ouroLiquidoH > 0 &&
-      h.hitPctMax < 0.35
+    // 1. Exclui estritamente perigo sazonal (monstro do Tipo do Dia) e 1-hit kill
+    // Monstro do Tipo do Dia tem 2x dano e 1/4 dano sofrido - drena ouro com poções e atrasa farm.
+    const semPerigo = base.filter((h) => !h.perigoSazonal && !h.umHit);
+    const fonte = semPerigo.length ? semPerigo : base.filter((h) => !h.umHit);
+
+    // Ordenadores
+    const ordenarXp = (lista) => lista.slice().sort((a, b) =>
+      (b.scoreXp ?? b.xpPokemonH) - (a.scoreXp ?? a.xpPokemonH) ||
+      (b.xpPokemonH ?? 0) - (a.xpPokemonH ?? 0) ||
+      (b.ouroLiquidoH ?? 0) - (a.ouroLiquidoH ?? 0)
     );
-    const candidatasXp = limpasXp.length >= 3
-      ? limpasXp
-      : base.filter((h) => !h.perigoSazonal && !h.umHit && h.ouroLiquidoH > 0 && h.hitPctMax < 0.55);
-    const segurasXp = candidatasXp.length >= 3 ? candidatasXp : base.filter((h) => !h.perigoSazonal && !h.umHit && h.ouroLiquidoH >= 0);
-    const topXp = (segurasXp.length ? segurasXp : base.filter((h) => !h.perigoSazonal))
-      .sort((a, b) => (b.scoreXp ?? b.xpPokemonH) - (a.scoreXp ?? a.xpPokemonH) || b.xpPokemonH - a.xpPokemonH || b.ouroLiquidoH - a.ouroLiquidoH)
-      .slice(0, 3);
 
-    // Top Ouro: Foco absoluto em LUCRO LÍQUIDO REAL (> 0), sem queimar poções, sem monstros do Tipo do Dia.
-    // Hunts com 4x ou 1-hit kill tomam 0 dano e não gastam poções, potencializando lucro líquido.
-    const rentaveisOuro = base.filter((h) => !h.perigoSazonal && !h.umHit && h.ouroLiquidoH > 0 && h.hitPctMax <= 0.65);
-    const candidatasOuro = rentaveisOuro.length >= 3 ? rentaveisOuro : base.filter((h) => !h.perigoSazonal && h.ouroLiquidoH > 0);
-    const topOuro = (candidatasOuro.length ? candidatasOuro : base.filter((h) => h.ouroLiquidoH > 0))
-      .sort((a, b) => (b.tem4x ? b.ouroLiquidoH * 1.1 : b.ouroLiquidoH) - (a.tem4x ? a.ouroLiquidoH * 1.1 : a.ouroLiquidoH) || b.ouroLiquidoH - a.ouroLiquidoH || b.xpPokemonH - a.xpPokemonH)
-      .slice(0, 3);
+    const ordenarOuro = (lista) => lista.slice().sort((a, b) => {
+      const bonusA = a.tem4x ? 1.35 : (a.pctSuperEfetivo >= 0.5 ? 1.15 : 1.0);
+      const bonusB = b.tem4x ? 1.35 : (b.pctSuperEfetivo >= 0.5 ? 1.15 : 1.0);
+      return ((b.ouroLiquidoH || 0) * bonusB) - ((a.ouroLiquidoH || 0) * bonusA) ||
+        (b.ouroLiquidoH || 0) - (a.ouroLiquidoH || 0) ||
+        (b.scoreXp ?? b.xpPokemonH) - (a.scoreXp ?? a.xpPokemonH);
+    });
+
+    // 2. Classificação em Tiers por Fator de Dano (4× SEMPRE ideal):
+    // Tier 1: Fraqueza Dupla 4× (fator de dano ideal, 5.5× amplificado)
+    // Tier 2: Super Efetivo 2×
+    // Tier 3: Neutro / Outras rotas
+    const tier4x = fonte.filter((h) => h.tem4x && (h.pct4x >= 0.20 || h.efetividadeMax >= 4));
+    const tier2x = fonte.filter((h) => !tier4x.includes(h) && (h.pctSuperEfetivo >= 0.35 || h.efetividadeMax >= 2));
+    const tierOutros = fonte.filter((h) => !tier4x.includes(h) && !tier2x.includes(h));
+
+    // Filtro de relevância para XP: não sugerir hunts com XP insignificante (< 5% do máximo) se houver opções no tier
+    const maxXp = Math.max(...fonte.map((h) => h.xpPokemonH || 0), 1);
+    const filtroRelevanteXp = (h) => (h.xpPokemonH || 0) >= Math.max(100, maxXp * 0.05);
+
+    const rel4x = tier4x.filter(filtroRelevanteXp);
+    const candidatas4x = rel4x.length ? rel4x : tier4x;
+
+    const rel2x = tier2x.filter(filtroRelevanteXp);
+    const candidatas2x = rel2x.length ? rel2x : tier2x;
+
+    const ord4xXp = ordenarXp(candidatas4x);
+    const ord2xXp = ordenarXp(candidatas2x);
+    const ordOutrosXp = ordenarXp(tierOutros);
+
+    // Top XP: Prioridade absoluta para Tier 1 (4x) > Tier 2 (2x) > Tier 3 (Neutro)
+    const topXp = [...ord4xXp, ...ord2xXp, ...ordOutrosXp].slice(0, 3);
+
+    // Para Ouro: Apenas rotas rentáveis (ouro líquido > 0), priorizando 4x e 2x
+    const rentaveis = fonte.filter((h) => (h.ouroLiquidoH || 0) > 0);
+    const rTier4x = rentaveis.filter((h) => h.tem4x && (h.pct4x >= 0.20 || h.efetividadeMax >= 4));
+    const rTier2x = rentaveis.filter((h) => !rTier4x.includes(h) && (h.pctSuperEfetivo >= 0.35 || h.efetividadeMax >= 2));
+    const rTierOutros = rentaveis.filter((h) => !rTier4x.includes(h) && !rTier2x.includes(h));
+
+    const maxOuro = Math.max(...rentaveis.map((h) => h.ouroLiquidoH || 0), 1);
+    const filtroRelevanteOuro = (h) => (h.ouroLiquidoH || 0) >= Math.max(100, maxOuro * 0.10);
+
+    const rel4xOuro = rTier4x.filter(filtroRelevanteOuro);
+    const cand4xOuro = rel4xOuro.length ? rel4xOuro : rTier4x;
+
+    const rel2xOuro = rTier2x.filter(filtroRelevanteOuro);
+    const cand2xOuro = rel2xOuro.length ? rel2xOuro : rTier2x;
+
+    const ord4xOuro = ordenarOuro(cand4xOuro);
+    const ord2xOuro = ordenarOuro(cand2xOuro);
+    const ordOutrosOuro = ordenarOuro(rTierOutros);
+
+    const topOuro = [...ord4xOuro, ...ord2xOuro, ...ordOutrosOuro].slice(0, 3);
 
     return { topXp, topOuro };
+  }
+
+  function xpTotalAteNivel(n) {
+    const nv = Math.max(1, Number(n) || 1);
+    return Math.round(0.8 * (nv ** 3) + 20 * (nv ** 2));
+  }
+
+  function estimarXpEntreNiveis(nvInicio, nvFim) {
+    return Math.max(1, xpTotalAteNivel(nvFim) - xpTotalAteNivel(nvInicio));
+  }
+
+  function formatarTempoEtapa(horas) {
+    if (!horas || !Number.isFinite(horas) || horas <= 0) return '—';
+    const minutosTotais = Math.round(horas * 60);
+    if (minutosTotais < 60) return `~${minutosTotais} min`;
+    const h = Math.floor(minutosTotais / 60);
+    const m = minutosTotais % 60;
+    return m > 0 ? `~${h}h ${m}m` : `~${h}h`;
   }
 
   // Gera uma trilha de progressão de nível do nível atual até a meta
@@ -554,20 +791,27 @@
       const nvInicio = checkpoints[idx];
       const nvFim = checkpoints[idx + 1];
 
-      // Simula o Pokémon no nível deste degrau, liberando hunts compatíveis com a etapa projetada
+      // Simula o Pokémon no nível deste degrau, liberando apenas hunts com nivelHunt <= nvInicio
+      // (para nunca sugerir caça em nível superior ao Pokémon, o que geraria penalidade no jogo).
       const ctxEtapa = {
         ...ctx,
-        nivelTreinador: Math.max(Number(ctx.nivelTreinador) || 0, nvFim),
+        nivelTreinador: Number(ctx.nivelTreinador) || 0,
         simularTrilha: true
       };
-      const simuladas = simularTodasHunts(pk, todasHunts, ctxEtapa, { nivelSimulado: nvInicio, simularTrilha: true });
+      const simuladas = simularTodasHunts(pk, todasHunts, ctxEtapa, { nivelSimulado: nvInicio, nivelMaximoPermitido: nvInicio });
       const { topXp } = obterRecomendacoesTop(simuladas);
 
       if (topXp.length) {
         const melhor = topXp[0];
-        // Evita criar etapas redundantes se a melhor hunt for idêntica à anterior
+        const xpEtapa = estimarXpEntreNiveis(nvInicio, nvFim);
+        const horasEtapa = (melhor.xpPokemonH > 0 && xpEtapa > 0) ? (xpEtapa / melhor.xpPokemonH) : 0;
+        const tempoEstimado = formatarTempoEtapa(horasEtapa);
+
         if (melhor.slug === ultimaHuntSlug && etapas.length > 0) {
           etapas[etapas.length - 1].nivelFim = nvFim;
+          etapas[etapas.length - 1].xpEtapa += xpEtapa;
+          const hTotal = etapas[etapas.length - 1].xpPokemonH > 0 ? (etapas[etapas.length - 1].xpEtapa / etapas[etapas.length - 1].xpPokemonH) : 0;
+          etapas[etapas.length - 1].tempoEstimado = formatarTempoEtapa(hTotal);
         } else {
           ultimaHuntSlug = melhor.slug;
           etapas.push({
@@ -578,13 +822,19 @@
             huntNome: melhor.nome,
             huntNivel: melhor.nivel,
             regiao: melhor.regiao,
+            alvoNome: melhor.alvoNome || melhor.nome,
+            alvoDex: melhor.alvoDex,
             ttk: melhor.ttk,
+            xpPokemonBrutoH: melhor.xpPokemonBrutoH,
             xpPokemonH: melhor.xpPokemonH,
+            bonusXpPct: melhor.bonusXpPkPct,
             ouroLiquidoH: melhor.ouroLiquidoH,
             hitPctMax: melhor.hitPctMax,
             tem4x: melhor.tem4x,
             pct4x: melhor.pct4x,
             vantagemRotulo: melhor.vantagemRotulo,
+            xpEtapa,
+            tempoEstimado,
             atual: melhor.slug === (ctx.huntAtualSlug || '')
           });
         }
@@ -606,7 +856,9 @@
     xpDoNivel,
     ouroPorKillDoNivel,
     ouroDoAbate,
+    extrairStatsReais,
     calcularStatsNivel,
+    calcularDano,
     simularLutaMonstro,
     simularHunt,
     simularTodasHunts,
@@ -614,6 +866,8 @@
     gerarTrilhaDeUp,
     multDanoSazonal,
     amplificarHunt,
-    efetividadeTipos
+    efetividadeTipos,
+    estimarXpEntreNiveis,
+    formatarTempoEtapa
   };
 });

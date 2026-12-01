@@ -4,9 +4,10 @@
 (function (raiz) {
   'use strict';
 
-  // Bolas da captura e poções da loja do jogo (preço fixo em Coins por unidade).
+  // Bolas da captura, poções e revives da loja do jogo (preço fixo em Coins por unidade).
   const NOMES_BOLA = { 1: 'Poké Ball', 2: 'Great Ball', 3: 'Super Ball', 4: 'Ultra Ball', 5: 'Beast Ball' };
   const POCOES_LOJA = [[200, 'Small Potion', 50], [201, 'Great Potion', 150], [202, 'Ultra Potion', 400], [203, 'Hyper Potion', 800], [204, 'Ultimate Potion', 1500], [70070, 'Golden Potion', 2500]];
+  const REVIVES_LOJA = [[205, 'Revive', 1500], [206, 'Max Revive', 3000]];
   const MOEDAS_MEDIA = ['orb', 'gold', 'ambas'];
   const ID_REGRA = /^[\w-]{1,64}$/;
   const CONTAS = 4; // contas da central (as 4 abas de jogo)
@@ -143,7 +144,7 @@
       if (!p.reposicao || typeof p.reposicao !== 'object' || Array.isArray(p.reposicao)) return erro('Reposição inválida.');
       const rep = {};
       for (const tipo of Object.keys(p.reposicao)) {
-        if (tipo !== 'bola' && tipo !== 'pocao') return erro(`Reposição desconhecida: ${tipo}.`);
+        if (tipo !== 'bola' && tipo !== 'pocao' && tipo !== 'revive') return erro(`Reposição desconhecida: ${tipo}.`);
         const sub = p.reposicao[tipo];
         if (!sub || typeof sub !== 'object' || Array.isArray(sub)) return erro('Reposição inválida.');
         const fora = Object.keys(sub).find((k) => !CAMPOS_REPOSICAO.includes(k));
@@ -154,8 +155,8 @@
           s.ativo = sub.ativo;
         }
         if (sub.id !== undefined) {
-          const ids = tipo === 'bola' ? idsBolaLoja(lojaBolas) : POCOES_LOJA.map(([id]) => id);
-          if (!ids.includes(sub.id)) return erro(tipo === 'bola' ? 'Essa bola não está na loja.' : 'Poção inválida.');
+          const ids = tipo === 'bola' ? idsBolaLoja(lojaBolas) : (tipo === 'pocao' ? POCOES_LOJA.map(([id]) => id) : REVIVES_LOJA.map(([id]) => id));
+          if (!ids.includes(sub.id)) return erro(tipo === 'bola' ? 'Essa bola não está na loja.' : (tipo === 'pocao' ? 'Poção inválida.' : 'Revive inválido.'));
           s.id = sub.id;
         }
         if (sub.abaixoDe !== undefined) {
@@ -263,7 +264,7 @@
   }
 
   const api = {
-    NOMES_BOLA, POCOES_LOJA, MOEDAS_MEDIA, ID_REGRA, LIMITE, CONTAS, QUALIDADES_LIVES, ESCALAS_INTERFACE,
+    NOMES_BOLA, POCOES_LOJA, REVIVES_LOJA, MOEDAS_MEDIA, ID_REGRA, LIMITE, CONTAS, QUALIDADES_LIVES, ESCALAS_INTERFACE,
     erroTetos, regraDeItem, regraDePokemonComTetos, validarRegraDoCelular, validarOpcoesSniper, validarParcialCaptura,
     validarRadarDoCelular, validarLivesDoCelular, validarLiveAbrir, validarConfigDoCelular
   };

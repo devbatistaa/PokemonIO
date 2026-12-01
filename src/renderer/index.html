@@ -37,16 +37,16 @@
       </div>
     </div>
     <nav class="abas">
-      <button data-vista="dashboard">Dashboard</button>
-      <button data-vista="contas" class="ativa">Jogo</button>
-      <button data-vista="minigame">Mini Game <span id="selo-minigame" class="selo">off</span></button>
-      <button data-vista="calculadora">Calculadora</button>
-      <button data-vista="sniper">Sniper <span id="selo-sniper" class="selo">off</span></button>
-      <button data-vista="flip">💰 Flip / Revenda <span id="selo-flip" class="selo on" hidden>0</span></button>
-      <button data-vista="captura">Captura <span id="selo-captura" class="selo on" hidden>0</span></button>
-      <button data-vista="hunts">Hunts</button>
-      <button data-vista="mercado">Mercado <span id="selo-mercado" class="selo on" hidden>0</span></button>
-      <button data-vista="config">Config</button>
+      <button data-vista="dashboard">📊 Dashboard</button>
+      <button data-vista="contas" class="ativa">🎮 Jogo</button>
+      <button data-vista="minigame">🧩 Mini Game <span id="selo-minigame" class="selo">off</span></button>
+      <button data-vista="calculadora">🧮 Calculadora</button>
+      <button data-vista="sniper">🎯 Sniper <span id="selo-sniper" class="selo">off</span></button>
+      <button data-vista="captura">🔴 Captura <span id="selo-captura" class="selo on" hidden>0</span></button>
+      <button data-vista="topcatch">🏆 Top Catch</button>
+      <button data-vista="hunts">🗺️ Hunts</button>
+      <button data-vista="mercado">🛒 Mercado <span id="selo-mercado" class="selo on" hidden>0</span></button>
+      <button data-vista="config">⚙️ Config</button>
     </nav>
     <button id="mutar-jogos" class="mutar-jogos" title="Liga ou desliga o som dos 4 jogos">🔊 Som dos jogos</button>
     <div id="resumo-contas" class="resumo"></div>
@@ -332,6 +332,8 @@
 
               <select id="calc-filtro-ordenacao" class="calc-select">
                 <option value="notaFinalDesc">Maior Nota Final (Recomendado)</option>
+                <option value="poderAtualDesc">⚡ Maior Poder Atual (Nível & Dano)</option>
+                <option value="danoAtualDesc">⚔️ Maior Dano Atual (Hunts)</option>
                 <option value="notaAtualDesc">Maior Nota Atual</option>
                 <option value="ganhoDesc">Maior Ganho ao Evoluir</option>
                 <option value="qualidadeDesc">Maior Qualidade</option>
@@ -575,90 +577,6 @@
         </footer>
       </div>
     </section>
-    </section>
-
-    <section id="vista-flip" class="vista">
-      <div class="flip-painel">
-        <!-- Topo com controle de margem dinâmica -->
-        <div class="flip-topo-barra">
-          <div class="flip-topo-titulos">
-            <h2>💰 Flip & Revenda de Pokémon</h2>
-            <p class="nota">Gestão de estoque comprado, cálculo dinâmico de revenda com taxa oficial de 15% e comparação contra os 5 titulares.</p>
-          </div>
-          <div class="flip-controles-margem">
-            <div class="flip-margem-campo-wrap">
-              <label for="flip-margem-input">Margem de Lucro Desejada:</label>
-              <div class="flip-margem-input-grupo">
-                <input type="number" id="flip-margem-input" min="1" max="100" value="15" step="1">
-                <span class="flip-margem-sufixo">% Líquido</span>
-              </div>
-            </div>
-            <div class="flip-botoes-rapidos">
-              <button type="button" class="flip-btn-rapido" data-margem="8">8%</button>
-              <button type="button" class="flip-btn-rapido" data-margem="10">10%</button>
-              <button type="button" class="flip-btn-rapido" data-margem="12">12%</button>
-              <button type="button" class="flip-btn-rapido ativo" data-margem="15">15%</button>
-              <button type="button" class="flip-btn-rapido" data-margem="20">20%</button>
-              <button type="button" class="flip-btn-rapido" data-margem="25">25%</button>
-            </div>
-            <div class="flip-taxa-badge" title="Taxa oficial de 15% descontada pelo mercado do jogo na venda">
-              🏛️ Taxa Mercado: <b>15%</b>
-            </div>
-          </div>
-        </div>
-
-        <!-- Métricas Financeiras -->
-        <div class="flip-metricas-grid">
-          <div class="flip-metrica-card">
-            <span class="flip-metrica-rotulo">📦 Pokémons para Flip</span>
-            <b id="flip-metrica-qtd" class="flip-metrica-valor">0</b>
-          </div>
-          <div class="flip-metrica-card">
-            <span class="flip-metrica-rotulo">🪙 Investimento em Compras</span>
-            <b id="flip-metrica-investimento" class="flip-metrica-valor">0 Coins</b>
-          </div>
-          <div class="flip-metrica-card">
-            <span class="flip-metrica-rotulo">🏷️ Retorno Bruto de Anúncios</span>
-            <b id="flip-metrica-bruto" class="flip-metrica-valor">0 Coins</b>
-          </div>
-          <div class="flip-metrica-card destaque">
-            <span class="flip-metrica-rotulo">📈 Lucro Líquido no Bolso</span>
-            <b id="flip-metrica-lucro" class="flip-metrica-valor">+0 Coins</b>
-          </div>
-        </div>
-
-        <!-- Barra de Filtros -->
-        <div class="flip-filtros-barra">
-          <div class="flip-filtros-esq">
-            <label>Conta:
-              <select id="flip-filtro-conta">
-                <option value="todas">Todas as Contas</option>
-                <option value="0">Conta 1</option>
-                <option value="1">Conta 2</option>
-                <option value="2">Conta 3</option>
-                <option value="3">Conta 4</option>
-              </select>
-            </label>
-            <label>Status:
-              <select id="flip-filtro-status">
-                <option value="todos">Todos os Pokémons</option>
-                <option value="sniper" selected>🛒 Comprados no Sniper</option>
-                <option value="vender">💰 Prontos para Vender (Flip)</option>
-                <option value="manter">🛡️ Guardar (Upgrade do Time)</option>
-              </select>
-            </label>
-          </div>
-          <div class="flip-filtros-dir">
-            <button id="flip-btn-recarregar" class="btn-secundario">🔄 Atualizar Estoque</button>
-          </div>
-        </div>
-
-        <!-- Grid de Cards de Pokémons -->
-        <div id="flip-grid-pokemons" class="flip-grid-pokemons">
-          <!-- Gerado dinamicamente -->
-        </div>
-      </div>
-    </section>
 
     <section id="vista-captura" class="vista">
       <div class="captura">
@@ -668,6 +586,72 @@
             app minimizado, em qualquer aba.</p>
         </div>
         <div id="captura-grade" class="captura-grade"></div>
+      </div>
+    </section>
+
+    <!-- ABA DEDICADA: TOP CATCH CENTRAL (LAYOUT ESPAÇOSO BASEADO NO SNIPER) -->
+    <section id="vista-topcatch" class="vista">
+      <div class="topcatch-layout-nexo" id="topcatch-layout-root">
+        <!-- BARRA SUPERIOR DE COMANDO TOP CATCH -->
+        <header class="topcatch-header-bar">
+          <div class="topcatch-header-esquerda">
+            <h2>🏆 Top Catch Central <span class="badge-nexo">NEXO</span></h2>
+            <div class="topcatch-resumo-semana" id="topcatch-resumo-semana">
+              <span class="tc-semana-tag">Temporada Semanal</span>
+              <span id="topcatch-tempo-restante" class="tc-tempo-restante">Calculando ciclo...</span>
+            </div>
+          </div>
+          <div class="topcatch-header-direita">
+            <button type="button" id="btn-recarregar-topcatch" class="btn-topcatch-recarregar" title="Atualizar listas de espécies e hunts das contas">🔄 Atualizar Rotas</button>
+            <button type="button" id="btn-ir-captura-topcatch" class="btn-topcatch-config" title="Ajustar regras do Top Catch na tela de Captura">⚙️ Configurações</button>
+          </div>
+        </header>
+
+        <!-- SELETOR DE CONTAS EM DOCK (IGUAL AO SNIPER) -->
+        <div class="topcatch-dock-contas" id="topcatch-dock-contas">
+          <!-- Gerado dinamicamente: 4 cartões com nome, online, status do farm, placar e hunt atual -->
+        </div>
+
+        <!-- ÁREA PRINCIPAL: DUAS COLUNAS ESPAÇOSAS (STATUS À ESQUERDA + ROTAS/MAPAS À DIREITA) -->
+        <div class="topcatch-area-trabalho">
+          <!-- LADO ESQUERDO: STATUS DA CONTA SELECIONADA E HUNT ATUAL -->
+          <aside class="painel topcatch-coluna-status" id="topcatch-coluna-status">
+            <div id="topcatch-status-conta-conteudo">
+              <!-- Preenchido dinamicamente por desenharStatusTopCatchConta() -->
+            </div>
+          </aside>
+
+          <!-- LADO DIREITO: CATÁLOGO DE ROTAS E FALTANTES POR MAPA -->
+          <main class="painel topcatch-coluna-mapas" id="topcatch-coluna-mapas">
+            <!-- Barra de Filtros e Busca de Mapas -->
+            <div class="topcatch-filtros-bar">
+              <div class="topcatch-filtros-status" id="topcatch-filtros-status">
+                <button type="button" class="btn-tc-filtro-st ativa" data-status="todos">Todos os Mapas</button>
+                <button type="button" class="btn-tc-filtro-st" data-status="faltam">🎯 Só com Faltantes</button>
+                <button type="button" class="btn-tc-filtro-st" data-status="concluidos">✅ 100% Concluídos</button>
+              </div>
+              <div class="topcatch-busca-wrap">
+                <input type="text" id="topcatch-busca-input" placeholder="🔍 Filtrar mapa ou pokémon faltante..." autocomplete="off">
+              </div>
+            </div>
+
+            <!-- Abas de Regiões estilo Chips Gamer -->
+            <div class="topcatch-regioes-bar" id="topcatch-regioes-bar">
+              <!-- Injetado dinamicamente: Todas, Kanto, Outland, Johto, Hoenn, etc. -->
+            </div>
+
+            <!-- Faixa informativa de contagem e dica -->
+            <div class="topcatch-mapas-info-linha">
+              <span id="topcatch-contador-rotas" class="topcatch-contador-rotas">Carregando rotas disponíveis...</span>
+              <span class="topcatch-dica-viagem">💡 Use o botão <b>🚀 Viajar</b> para posicionar o treinador diretamente na hunt</span>
+            </div>
+
+            <!-- Grid de Cards de Mapas Espaçoso e Limpo -->
+            <div id="topcatch-grade-mapas" class="topcatch-grade-mapas">
+              <!-- Cards de Mapas preenchidos dinamicamente -->
+            </div>
+          </main>
+        </div>
       </div>
     </section>
 
@@ -682,6 +666,9 @@
             <button id="hunts-atualizar">Atualizar</button>
           </div>
         </div>
+
+        <!-- Barra de Atributos Reais do Pokémon Selecionado -->
+        <div id="hunts-pokemon-stats-bar" class="hunts-pokemon-stats-bar"></div>
 
         <!-- Card de Destaque do Tipo do Dia -->
         <div id="hunts-card-sazonal" class="card-sazonal"></div>
@@ -764,78 +751,269 @@
     </section>
 
     <section id="vista-mercado" class="vista">
-      <div class="painel painel-mercado">
-        <div class="cabecalho-log">
-          <h2>Preços do RMT</h2>
-          <div class="acoes-mercado">
-            <select id="mercado-conta"></select>
-            <button id="mercado-atualizar">Atualizar preços</button>
-          </div>
-        </div>
-        <p class="nota">O menor anúncio de cada item, em Coins e em Gemas, lido pela conta escolhida. As duas colunas da
-          direita já descontam a comissão de 15% de quem vende. <b>Coins por Gema</b>: quanto custa, em Coins, cada Gema
-          líquida que entra comprando o item em Coins e revendendo em Gemas (menor = melhor). <b>Coins por Gema
-            vendida</b>: o caminho contrário, comprar em Gemas e revender em Coins (maior = melhor). É o menor preço da
-          vitrine: confira a quantidade e o histórico de vendas no jogo antes de operar.</p>
-        <div class="barra-radar">
-          <label><input type="checkbox" id="radar-ativo"> <b>Radar de ofertas</b></label>
-          <label>Desconto mínimo <input id="radar-desconto" type="number" min="1" max="95"> %</label>
-          <label>Moeda <select id="radar-moeda">
-              <option value="orb">Gemas</option>
-              <option value="gold">Coins</option>
-              <option value="ambas">As duas</option>
-            </select></label>
-          <label>Mín. vendas/semana <input id="radar-vendas" type="number" min="0"></label>
-          <label><input type="checkbox" id="radar-auto"> Atualizar sozinha a cada <input id="radar-minutos"
-              type="number" min="1" max="60"> min</label>
-          <small id="radar-status" class="nota"></small>
-        </div>
-        <div class="cabecalho-log">
-          <h2>Ofertas para aprovar <small id="contagem-sugestoes" class="placar"></small></h2>
-          <button id="limpar-sugestoes" class="discreto">Limpar</button>
-        </div>
-        <div id="sugestoes" class="sugestoes">
-          <p class="vazio">Nenhuma oferta agora. Ligue o Radar de ofertas (ou uma regra "abaixo da média" com
-            aprovação).</p>
-        </div>
-        <div class="mercado-filtros">
-          <div id="mercado-cats" class="mercado-cats" role="group" aria-label="Categorias"></div>
-          <label class="linha curta"><input type="checkbox" id="mercado-ambas"> Só itens à venda nas duas moedas</label>
-        </div>
-        <div id="mercado-tabela" class="mercado-tabela">
-          <p class="vazio">Clique em "Atualizar preços" com uma conta conectada.</p>
-        </div>
-        <div class="mercado-secao">
-          <div class="cabecalho-log">
-            <h2>Mercado nas últimas 24 h <small id="hg-status" class="placar"></small></h2>
-          </div>
-          <p class="nota">Vendas do mercado do jogo, lidas pela conta escolhida em "Atualizar preços". Só pede enquanto
-            esta aba estiver aberta (ao abrir e a cada 1 min). Vendedor e comprador não aparecem.</p>
-          <div class="colunas-mercado">
-            <div>
-              <h3>Vendas recentes</h3>
-              <div id="hg-recentes" class="hg-lista"></div>
-            </div>
-            <div>
-              <h3>Mais vendidos em 24 h</h3>
-              <div id="hg-top" class="hg-lista"></div>
+      <div class="mercado-layout-nexo" id="mercado-layout-root">
+        <!-- BARRA SUPERIOR DE COMANDO MERCADO NEXO (PADRÃO SNIPER) -->
+        <header class="mercado-header-bar">
+          <div class="mercado-header-esquerda">
+            <h2>🛒 Mercado Central <span class="badge-nexo">NEXO</span></h2>
+            <div class="mercado-subabas-nav" id="mercado-subabas-nav">
+              <button type="button" class="mercado-subaba-btn ativa" data-subaba="relatorio">📊 Dashboard & Resumo</button>
+              <button type="button" class="mercado-subaba-btn" data-subaba="precos">🏷️ Cotações RMT</button>
+              <button type="button" class="mercado-subaba-btn" data-subaba="radar">🎯 Radar de Ofertas</button>
+              <button type="button" class="mercado-subaba-btn" data-subaba="global">🌐 Mercado 24h</button>
             </div>
           </div>
-        </div>
-        <div class="mercado-secao">
-          <div class="cabecalho-log">
-            <h2>Histórico de compras <small id="hist-contagem" class="placar"></small></h2>
+          <div class="mercado-header-direita">
+            <div class="mercado-conta-wrap">
+              <label for="mercado-conta">Conta Leitora:</label>
+              <select id="mercado-conta"></select>
+            </div>
+            <button id="mercado-atualizar" class="btn-nova-regra destaque">🔄 Atualizar Mercado</button>
           </div>
-          <div class="filtros-historico">
-            <div id="hist-contas" class="filtro-conta" role="group" aria-label="Conta"></div>
-            <div id="hist-periodo" class="filtro-conta" role="group" aria-label="Período"></div>
-          </div>
-          <p id="hist-totais" class="totais-historico"></p>
-          <div id="hist-lista" class="hist-lista"></div>
-          <div class="hist-rodape"><button id="hist-mais" class="discreto" hidden>Carregar mais</button></div>
-          <p class="nota">Sorteio perdido não gasta saldo. "Sem resposta" quer dizer que o jogo não confirmou a compra:
-            confira no jogo se ela saiu.</p>
+        </header>
+
+        <!-- ÁREA PRINCIPAL: SIDEBAR ESQUERDA COM FILTROS E MÉTRICAS + CONTEÚDO À DIREITA -->
+        <div class="mercado-area-trabalho">
+          <!-- SIDEBAR ESQUERDA: RESUMO E FILTROS -->
+          <aside class="painel mercado-coluna-sidebar" id="mercado-sidebar-wrapper">
+            <!-- Resumo Rápido do Dia -->
+            <div class="mercado-sidebar-card">
+              <div class="mercado-card-topo">
+                <span class="icone-regras">📊</span>
+                <h4>Resumo de Hoje</h4>
+              </div>
+              <div class="mercado-metricas-mini">
+                <div class="mercado-metrica-item">
+                  <small>🛒 Compras:</small>
+                  <b id="mercado-resumo-compras">0</b>
+                </div>
+                <div class="mercado-metrica-item">
+                  <small>💰 Vendas:</small>
+                  <b id="mercado-resumo-vendas">0</b>
+                </div>
+                <div class="mercado-metrica-item">
+                  <small>🎲 Sorteios:</small>
+                  <b id="mercado-resumo-sorteios">0 (0🏆 / 0❌)</b>
+                </div>
+                <div class="mercado-metrica-item destaque">
+                  <small>🪙 Total Gasto:</small>
+                  <b id="mercado-resumo-gasto">0 Coins · 0 Gemas</b>
+                </div>
+              </div>
+            </div>
+
+            <!-- Filtros Rápidos da Lateral -->
+            <div class="mercado-sidebar-card" id="mercado-filtros-card">
+              <div class="mercado-card-topo">
+                <span class="icone-regras">🔍</span>
+                <h4>Filtros Laterais</h4>
+              </div>
+              <div class="campo-grupo">
+                <label for="relatorio-filtro-periodo">Período:</label>
+                <select id="relatorio-filtro-periodo">
+                  <option value="hoje">📅 Apenas Hoje</option>
+                  <option value="ontem">📅 Ontem</option>
+                  <option value="7d">📅 Últimos 7 Dias</option>
+                  <option value="30d">📅 Últimos 30 Dias</option>
+                  <option value="todos">📅 Todo o Histórico</option>
+                </select>
+              </div>
+              <div class="campo-grupo">
+                <label for="relatorio-filtro-tipo">Tipo de Operação:</label>
+                <select id="relatorio-filtro-tipo">
+                  <option value="todos">🌟 Todas (Compras & Vendas)</option>
+                  <option value="compras">🛒 Apenas Compras</option>
+                  <option value="vendas">💰 Apenas Vendas</option>
+                  <option value="sorteios">🎲 Todos os Sorteios</option>
+                  <option value="sorteios_ganhos">🏆 Sorteios Vencidos</option>
+                  <option value="sorteios_perdidos">❌ Sorteios Perdidos</option>
+                </select>
+              </div>
+              <div class="campo-grupo">
+                <label for="relatorio-filtro-conta">Conta:</label>
+                <select id="relatorio-filtro-conta">
+                  <option value="todas">Todas as Contas</option>
+                  <option value="0">Conta 1</option>
+                  <option value="1">Conta 2</option>
+                  <option value="2">Conta 3</option>
+                  <option value="3">Conta 4</option>
+                </select>
+              </div>
+              <div class="campo-grupo">
+                <label for="relatorio-busca">Buscar Item/Pokémon:</label>
+                <input type="text" id="relatorio-busca" placeholder="🔍 Digite o nome..." autocomplete="off">
+              </div>
+            </div>
+          </aside>
+
+          <!-- CONTEÚDO PRINCIPAL (DIREITA) -->
+          <main class="painel mercado-coluna-principal" id="mercado-principal-wrapper">
+            <!-- SUB-ABA 1: DASHBOARD & RESUMO DE OPERAÇÕES -->
+            <div id="subsecao-mercado-relatorio" class="mercado-subsecao-conteudo">
+              <!-- TOPO DO DASHBOARD COM CHIPS DE DECISÃO -->
+              <div class="mercado-dash-header-wrap">
+                <div class="mercado-dash-titulos">
+                  <h2>📊 Dashboard de Mercado & Decisões <small id="relatorio-contagem" class="placar"></small></h2>
+                  <p class="nota">Visão analítica de compras, vendas, lucro líquido e taxa de conversão em sorteios.</p>
+                </div>
+                <div class="mercado-dash-chips-operacao" id="mercado-dash-chips-tipo">
+                  <button type="button" class="dash-chip-btn ativa" data-tipo="todos">🌟 Ambos (Compras & Vendas)</button>
+                  <button type="button" class="dash-chip-btn chip-compra" data-tipo="compras">🛒 Só Compras</button>
+                  <button type="button" class="dash-chip-btn chip-venda" data-tipo="vendas">💰 Só Vendas</button>
+                  <button type="button" class="dash-chip-btn chip-sorteio" data-tipo="sorteios">🎲 Sorteios</button>
+                </div>
+              </div>
+
+              <!-- 4 GRANDES CARDS DE KPIS FINANCEIROS -->
+              <div class="mercado-dash-kpis-grid" id="mercado-dash-kpis">
+                <div class="dash-kpi-card card-kpi-compras">
+                  <div class="kpi-topo">
+                    <span class="kpi-icone">🛒</span>
+                    <span class="kpi-titulo">Total Compras</span>
+                  </div>
+                  <div class="kpi-valor-destaque" id="dash-kpi-compras-qtd">0 compras</div>
+                  <div class="kpi-subtexto" id="dash-kpi-compras-gasto">Gasto: 0 Coins · 0 Gemas</div>
+                </div>
+
+                <div class="dash-kpi-card card-kpi-vendas">
+                  <div class="kpi-topo">
+                    <span class="kpi-icone">💰</span>
+                    <span class="kpi-titulo">Total Vendas</span>
+                  </div>
+                  <div class="kpi-valor-destaque" id="dash-kpi-vendas-qtd">0 vendas</div>
+                  <div class="kpi-subtexto" id="dash-kpi-vendas-receita">Receita: 0 Coins · 0 Gemas</div>
+                </div>
+
+                <div class="dash-kpi-card card-kpi-balanco" id="dash-kpi-card-balanco">
+                  <div class="kpi-topo">
+                    <span class="kpi-icone">⚖️</span>
+                    <span class="kpi-titulo">Balanço Líquido</span>
+                    <span class="badge-balanco neutro" id="dash-kpi-balanco-badge">Equilibrado</span>
+                  </div>
+                  <div class="kpi-valor-destaque" id="dash-kpi-balanco-gold">0 Coins</div>
+                  <div class="kpi-subtexto" id="dash-kpi-balanco-orb">0 Gemas</div>
+                </div>
+
+                <div class="dash-kpi-card card-kpi-sorteios">
+                  <div class="kpi-topo">
+                    <span class="kpi-icone">🎲</span>
+                    <span class="kpi-titulo">Sorteios / Sniper</span>
+                  </div>
+                  <div class="kpi-valor-destaque" id="dash-kpi-sorteios-taxa">0% vitórias</div>
+                  <div class="kpi-subtexto" id="dash-kpi-sorteios-detalhe">0🏆 / 0❌ · 0 ativos</div>
+                </div>
+              </div>
+
+              <!-- BARRA DE FILTROS RÁPIDOS DO DASHBOARD -->
+              <div class="mercado-dash-barra-filtros">
+                <div class="filtro-item-inline">
+                  <label for="dash-filtro-periodo">📅 Período:</label>
+                  <select id="dash-filtro-periodo" class="dash-select">
+                    <option value="hoje">Hoje</option>
+                    <option value="ontem">Ontem</option>
+                    <option value="7d">Últimos 7 Dias</option>
+                    <option value="30d">Últimos 30 Dias</option>
+                    <option value="todos">Todo o Histórico</option>
+                  </select>
+                </div>
+
+                <div class="filtro-item-inline">
+                  <label for="dash-filtro-conta">👤 Conta:</label>
+                  <select id="dash-filtro-conta" class="dash-select">
+                    <option value="todas">Todas as Contas</option>
+                    <option value="0">Conta 1</option>
+                    <option value="1">Conta 2</option>
+                    <option value="2">Conta 3</option>
+                    <option value="3">Conta 4</option>
+                  </select>
+                </div>
+
+                <div class="filtro-item-inline flex-busca">
+                  <input type="text" id="dash-relatorio-busca" class="dash-input-busca" placeholder="🔍 Filtrar por item, pokémon ou motivo..." autocomplete="off">
+                </div>
+              </div>
+
+              <!-- FEED / TABELA DETALHADA DE OPERAÇÕES -->
+              <div id="mercado-relatorio-dias" class="mercado-relatorio-dias-container">
+                <p class="vazio">Carregando dados do dashboard...</p>
+              </div>
+            </div>
+
+            <!-- SUB-ABA 2: PREÇOS E COTAÇÕES RMT -->
+            <div id="subsecao-mercado-precos" class="mercado-subsecao-conteudo" hidden>
+              <div class="cabecalho-ofertas-titulo">
+                <h2>🏷️ Preços do RMT & Cotações</h2>
+              </div>
+              <p class="nota">O menor anúncio de cada item em Coins e Gemas. As colunas da direita já descontam a comissão de 15% para arbitragem.</p>
+              <div class="mercado-filtros">
+                <div id="mercado-cats" class="mercado-cats" role="group" aria-label="Categorias"></div>
+                <label class="linha curta"><input type="checkbox" id="mercado-ambas"> Só itens à venda nas duas moedas</label>
+              </div>
+              <div id="mercado-tabela" class="mercado-tabela">
+                <p class="vazio">Clique em "Atualizar Mercado" com uma conta conectada.</p>
+              </div>
+            </div>
+
+            <!-- SUB-ABA 3: RADAR DE OFERTAS -->
+            <div id="subsecao-mercado-radar" class="mercado-subsecao-conteudo" hidden>
+              <div class="cabecalho-ofertas-titulo">
+                <h2>🎯 Radar de Ofertas Abaixo da Média</h2>
+              </div>
+              <div class="barra-radar">
+                <label><input type="checkbox" id="radar-ativo"> <b>Radar ativo</b></label>
+                <label>Desconto mín <input id="radar-desconto" type="number" min="1" max="95"> %</label>
+                <label>Moeda <select id="radar-moeda">
+                    <option value="orb">Gemas</option>
+                    <option value="gold">Coins</option>
+                    <option value="ambas">As duas</option>
+                  </select></label>
+                <label>Mín. vendas/sem <input id="radar-vendas" type="number" min="0"></label>
+                <label><input type="checkbox" id="radar-auto"> Atualizar a cada <input id="radar-minutos" type="number" min="1" max="60"> min</label>
+                <small id="radar-status" class="nota"></small>
+              </div>
+              <div class="cabecalho-log" style="margin-top: 15px;">
+                <h3>Ofertas para aprovar <small id="contagem-sugestoes" class="placar"></small></h3>
+                <button id="limpar-sugestoes" class="discreto">Limpar</button>
+              </div>
+              <div id="sugestoes" class="sugestoes">
+                <p class="vazio">Nenhuma oferta manual aguardando aprovação no radar.</p>
+              </div>
+            </div>
+
+            <!-- SUB-ABA 4: MERCADO GLOBAL 24H -->
+            <div id="subsecao-mercado-global" class="mercado-subsecao-conteudo" hidden>
+              <div class="cabecalho-ofertas-titulo">
+                <h2>🌐 Mercado Global nas últimas 24h <small id="hg-status" class="placar"></small></h2>
+              </div>
+              <p class="nota">Vendas globais do jogo lidas em tempo real. Identifique o que está sendo mais comprado.</p>
+              <div class="colunas-mercado">
+                <div>
+                  <h3>Vendas Recentes</h3>
+                  <div id="hg-recentes" class="hg-lista"></div>
+                </div>
+                <div>
+                  <h3>Mais Vendidos (24 h)</h3>
+                  <div id="hg-top" class="hg-lista"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Elementos legados mantidos ocultos para compatibilidade -->
+            <div style="display: none;">
+              <div id="hist-contas"></div>
+              <div id="hist-periodo"></div>
+              <div id="hist-totais"></div>
+              <div id="hist-lista"></div>
+              <button id="hist-mais"></button>
+              <span id="hist-contagem"></span>
+            </div>
+          </main>
         </div>
+
+        <!-- DOCK FIXO DE CONTAS NO RODAPÉ (PADRÃO SNIPER) -->
+        <footer class="mercado-dock-contas sniper-dock-contas" id="mercado-dock-contas">
+          <!-- Injetado dinamicamente com os 4 cards das 4 contas -->
+        </footer>
       </div>
     </section>
 
@@ -1004,6 +1182,20 @@
       </div>
 
       <form id="form-regra" class="form-regra form-regra-redesenhado">
+        <!-- 0. NOME / APELIDO DA REGRA (OPCIONAL) -->
+        <div class="bloco-secao-modal bloco-nome-regra">
+          <div class="cabecalho-secao-modal">
+            <span class="icone-secao-modal">🏷️</span>
+            <div>
+              <strong class="titulo-secao-modal">Nome / Apelido da Regra (Opcional)</strong>
+              <small class="desc-secao-modal">Dê um nome para identificar fácil na lista lateral (ex: Fragmentos, Auto-Flip 70%, Pikachu Atk 32)</small>
+            </div>
+          </div>
+          <div class="linha-input-nome-regra">
+            <input type="text" id="sn-regra-nome" name="nomeRegra" placeholder="Ex: Fragmentos, Auto-Flip 70%, Comprar P4..." class="input-nome-regra" maxlength="60" autocomplete="off">
+          </div>
+        </div>
+
         <!-- 1. SELEÇÃO DE CONTAS ALVO -->
         <div class="bloco-secao-modal bloco-contas-alvo">
           <div class="cabecalho-secao-modal">
@@ -1030,7 +1222,7 @@
             <span class="icone-secao-modal">🎯</span>
             <div>
               <strong class="titulo-secao-modal">Tipo de Busca</strong>
-              <small class="desc-secao-modal">Selecione se deseja buscar Pokémons no mercado ou Itens do RMT</small>
+              <small class="desc-secao-modal">Selecione se deseja buscar Pokémons no mercado, Itens do RMT ou Auto-Flip</small>
             </div>
           </div>
 
@@ -1049,10 +1241,18 @@
                 <small>Boss Tokens, Fragmentos, Pedras evolutivas ou Itens abaixo da média</small>
               </div>
             </button>
+            <button type="button" class="btn-tipo-card" data-tipo="flip">
+              <span class="btn-tipo-ico">💰</span>
+              <div class="btn-tipo-info">
+                <strong>Auto-Flip (Pechinchas)</strong>
+                <small>Comprar Pokémon com super desconto e revender no mercado</small>
+              </div>
+            </button>
           </div>
           <select name="tipo" class="sn-select-tipo" hidden>
             <option value="pokemon">🐾 Regra de Pokémon</option>
             <option value="item">🎒 Regra de Item</option>
+            <option value="flip">💰 Auto-Flip (Pechincha)</option>
           </select>
 
           <!-- Bloco do Alvo (Pokémon ou Item) -->
@@ -1213,6 +1413,44 @@
                     <input name="minVendas" type="number" min="0" value="5">
                   </div>
                 </div>
+              </div>
+            </div>
+
+            <!-- Card Auto-Flip: Parâmetros de Desconto e Vagas da Loja -->
+            <div class="bloco-card-config card-flip-config so-flip">
+              <div class="cabecalho-card-config">
+                <span class="badge-card-icon">💰</span>
+                <strong>Parâmetros do Auto-Flip</strong>
+              </div>
+              <div class="corpo-card-config">
+                <div class="grid-dois-campos">
+                  <div class="campo-grupo">
+                    <label for="sn-flip-desconto">Desconto Mínimo (%):</label>
+                    <input name="descontoFlip" id="sn-flip-desconto" type="number" min="10" max="95" value="70" step="5" placeholder="ex: 70">
+                    <span class="dica-campo">Compra se o preço estiver 70%+ abaixo do valor real</span>
+                  </div>
+                  <div class="campo-grupo">
+                    <label for="sn-flip-vagas">Limite de Vagas na Loja:</label>
+                    <input name="limiteVagasLoja" id="sn-flip-vagas" type="number" min="1" max="10" value="3" placeholder="ex: 3">
+                    <span class="dica-campo">Máximo de anúncios ativos no mercado</span>
+                  </div>
+                </div>
+
+                <label class="preset-competitivo-card" style="margin-top: 10px;">
+                  <input type="checkbox" name="pedirAprovacaoSeLotado" id="sn-flip-lotado-aprovar" checked>
+                  <div class="preset-competitivo-texto">
+                    <strong>🚨 Se as vagas lotarem (3/3), pedir aprovação</strong>
+                    <small>Não perde ofertas de 80%~90%: pergunta se você quer comprar para guardar no Depot</small>
+                  </div>
+                </label>
+
+                <label class="preset-competitivo-card" style="margin-top: 8px;">
+                  <input type="checkbox" name="autoAnunciar" id="sn-flip-auto-anunciar" checked>
+                  <div class="preset-competitivo-texto">
+                    <strong>🚀 Auto-anunciar no Mercado</strong>
+                    <small>Coloca o Pokémon à venda pelo preço sugerido assim que for comprado (apenas do Depot)</small>
+                  </div>
+                </label>
               </div>
             </div>
           </div>
@@ -1419,6 +1657,17 @@
   <script src="pokemon-calc.js"></script>
   <script src="pokemon-hunt-calc.js"></script>
   <script src="sons.js"></script>
+  <script src="core.js"></script>
+  <script src="dock.js"></script>
+  <script src="dashboard.js"></script>
+  <script src="jogo.js"></script>
+  <script src="sniper.js"></script>
+  <script src="mercado.js"></script>
+  <script src="calculadora.js"></script>
+  <script src="captura.js"></script>
+  <script src="top-catch.js"></script>
+  <script src="minigame.js"></script>
+  <script src="config.js"></script>
   <script src="app.js"></script>
 </body>
 

@@ -107,6 +107,16 @@ function motor() {
   window.WebSocket = class extends WSOriginal {
     constructor(...args) { super(...args); anexar(this); }
   };
+  function rastrearMercadoEnvio(p) {
+    if (!p) return;
+    try {
+      const t = String(p.t || '');
+      if (t.includes('market') || t.includes('mercado') || t.includes('anuncio') || t.includes('loja') || p.preco != null || p.price != null) {
+        postar('pacoteMercadoEnviado', { pacote: p, em: Date.now() });
+      }
+    } catch { }
+  }
+
   WSOriginal.prototype.send = function (...args) {
     anexar(this);
     try {
@@ -114,6 +124,7 @@ function motor() {
         let parsed = null;
         try { parsed = JSON.parse(args[0]); } catch { parsed = { raw: String(args[0]) }; }
         rastrearMinigame(parsed, 'enviado');
+        rastrearMercadoEnvio(parsed);
       }
     } catch { }
     return sendOriginal.apply(this, args);
@@ -197,7 +208,7 @@ function motor() {
       return;
     }
 
-    if (t === 'market') return aoMercado(p);
+    if (t === 'market' || t.startsWith('market.') || t.startsWith('market')) return aoMercado(p);
 
     // Avisos do jogo (notificações de sorteio, entrada ou recusa)
     if (t === 'aviso' || t === 'alerta' || t === 'notificacao' || t === 'toast') {
@@ -231,7 +242,11 @@ function motor() {
           const texto = d ? `Comprado: ${d.qtd}× ${d.nome} por ${preco(d.preco)} ${rotuloMoeda(d.moeda)}${d.qtd > 1 ? ' cada' : ''}` : (e.descricao || 'Compra confirmada');
           log('comprado', texto, d ? { id: d.id } : {});
           if (d) fecharSorteio(d.id, 'ganhou', e.descricao || '', { total: Number(e.total) > 0 ? Number(e.total) : undefined });
-          if (d && d.regraId && Date.now() - d.em < 25000) postar('comprado', { regraId: d.regraId, qtd: d.qtd });
+          if (d && d.regraId && Date.now() - d.em < 25000) {
+            postar('comprado', { regraId: d.regraId, qtd: d.qtd });
+            const rUsada = regrasEmJogo().find((x) => x.id === d.regraId);
+            if (rUsada && rUsada.tipo === 'flip') setTimeout(() => enviar({ t: 'market.meus' }), 1200);
+          }
         }
       }
     }
@@ -325,7 +340,10 @@ function motor() {
     if (est.automation && typeof est.automation === 'object') automacao = est.automation;
     const bolas = est.balls ? quantidades(est.balls) : null;
     const itens = est.items ? quantidades(est.items) : null;
-    if (itens) for (const id of Object.keys(POCOES_LOJA)) if (itens[id] != null) itensInventario[id] = itens[id];
+    if (itens) {
+      for (const id of Object.keys(POCOES_LOJA)) if (itens[id] != null) itensInventario[id] = itens[id];
+      for (const id of Object.keys(REVIVES_LOJA)) if (itens[id] != null) itensInventario[id] = itens[id];
+    }
     if (bolas) Object.assign(bolasInventario, bolas);
     if (est.loja && 'vip' in est.loja) perfil.vip = Boolean(est.loja.vip);
 
@@ -636,6 +654,7 @@ function motor() {
             pokeId: e.pokeId,
             pontos: Number(e.pontos) || 1,
             nome: c.nome || c.name || '',
+            experience: Number(c.experience) || 0,
             tipos: c.tipos || [c.type1, c.type2].filter(Boolean),
             baseHp: Number(c.baseHp) || 80,
             baseAtk: Number(c.baseAtk) || 80,
@@ -665,6 +684,21 @@ function motor() {
       .filter((x) => x && x.id != null)
       .map((x) => {
         const esp = catalogo.get(x.speciesId) || {};
+        const s = x.stats || x.status || x.currentStats || x.atributos || {};
+        const hp = primeiroNumero(s.hp, x.hp, s.health);
+        const atk = primeiroNumero(s.atk, s.attack, x.atk, x.attack);
+        const def = primeiroNumero(s.def, s.defense, x.def, x.defense);
+        const spAtk = primeiroNumero(s.spAtk, s.spatk, s.specialAttack, x.spAtk, x.spatk);
+        const spDef = primeiroNumero(s.spDef, s.spdef, s.specialDefense, x.spDef, x.spdef);
+        const speed = primeiroNumero(s.speed, s.spd, s.velocidade, x.speed, x.spd);
+        const statsCompletos = (atk != null && def != null && speed != null) ? {
+          hp: Number(hp || 80),
+          atk: Number(atk),
+          def: Number(def),
+          spAtk: Number(spAtk ?? atk),
+          spDef: Number(spDef ?? def),
+          speed: Number(speed)
+        } : (x.stats || null);
         return {
           id: x.id,
           nome: x.apelido || x.nome || esp.nome || '',
@@ -677,7 +711,8 @@ function motor() {
           potencia: Number(x.potencia) || 1,
           ivs: x.ivs || null,
           iv: primeiroNumero(x.iv, x.ivTotal) ?? (x.ivs ? Object.values(x.ivs).reduce((s, v) => s + (Number(v) || 0), 0) : null),
-          stats: x.stats || null,
+          stats: statsCompletos,
+          hpCombate: primeiroNumero(x.hpCombate, x.maxHp, x.hpMax, x.vidaMax, x.hpMaximo) ?? null,
           maxHp: primeiroNumero(x.maxHp, x.hpMax, x.vidaMax, x.hpMaximo) ?? null,
           attacks: Array.isArray(esp.attacks) ? esp.attacks : [],
           bases: {
@@ -867,9 +902,29 @@ function motor() {
   }, 30_000);
 
   function aoMercado(p) {
-    const aba = p.aba || '';
+    const aba = p.aba || (p.t && p.t.startsWith('market.') ? p.t.replace('market.', '') : '');
+    if (p.erro || p.error) {
+      const motivo = p.msg || p.mensagem || p.erro || p.error || 'recusado pelo servidor';
+      if (S.ultimoDisparo && Date.now() - S.ultimoDisparo.em < 25000) {
+        const idAlvo = Number(p.id || p.anuncioId || p.offerId || S.ultimoDisparo.id);
+        log('recusado', `${S.ultimoDisparo.nome}: ${motivo}`, { id: idAlvo });
+        const ehSorteio = /sorte|sortei|perdeu|lottery|ja finalizado|finalizado|encerrado|vendido/i.test(motivo);
+        fecharSorteio(idAlvo, ehSorteio ? 'perdeu' : 'recusado', motivo);
+      }
+      return;
+    }
+    if (p.msg || p.mensagem || p.aviso) tratarAvisoMercado(p.msg || p.mensagem || p.aviso, p);
     if (aba === 'historicoGlobal') return aoHistoricoGlobal(p);
-    if (aba.startsWith('historico') || aba === 'meus' || aba === 'cancelado') return;
+    if (aba === 'meus' || p.t === 'market.meus') {
+      const rawAnuncios = (Array.isArray(p.linhas) ? p.linhas : (Array.isArray(p.anuncios) ? p.anuncios : (Array.isArray(p.itens) ? p.itens : (Array.isArray(p.elementos) ? p.elementos : (Array.isArray(p.lista) ? p.lista : (Array.isArray(p.meus) ? p.meus : []))))));
+      const listaAnuncios = rawAnuncios.map((x) => lerAnuncio(x));
+      const anunciosAbertos = listaAnuncios.filter((x) => x && x.id && x.aberto !== false && x.estado !== 'vendido' && x.estado !== 'cancelado');
+      const ativas = anunciosAbertos.length;
+      S.anunciosAtivosCount = ativas;
+      postar('vagasLoja', { ativas, limite: 3, anuncios: listaAnuncios });
+      return;
+    }
+    if (aba.startsWith('historico') || aba === 'cancelado') return;
 
     if (aba === 'itens' && p.resumo) {
       // As médias chegam por categoria: junta, para não perder as das outras.
@@ -974,9 +1029,37 @@ function motor() {
   // Nome do item → id. Procura nos itens que a conta recebeu do jogo, nos que apareceram em anúncios do
   // mercado e no catálogo público (/assets/items.json). Antes só a lista da conta valia: um item do RMT que não
   // está nela (ex.: "AoE TM Disk Piece", id 40530) deixava a regra sem id, e o sniper nunca pedia os anúncios.
+  const ITENS_PADRAO_RMT = [
+    { id: 91001, name: 'Fragmento de Boss Token' },
+    { id: 91002, name: 'Boss Token Fragment' },
+    { id: 91003, name: 'Bronze Boss Token' },
+    { id: 91004, name: 'Silver Boss Token' },
+    { id: 91005, name: 'Gold Boss Token' },
+    { id: 91006, name: 'Platinum Boss Token' },
+    { id: 91007, name: 'Diamond Boss Token' },
+    { id: 70011, name: 'Key Fragment' },
+    { id: 70012, name: 'Shiny Stone Fragment' },
+    { id: 70013, name: 'Bicycle Fragment' },
+    { id: 70014, name: 'Mega Stone Fragment' },
+    { id: 70015, name: 'Mega Shiny Stone Fragment' },
+    { id: 70017, name: 'Shiny Egg Fragment' },
+    { id: 5309, name: 'Solid Earth Piece' },
+    { id: 40530, name: 'AoE TM Disk Piece' },
+    { id: 40575, name: 'AoE TM Disk' },
+    { id: 59194, name: 'TM Disk Piece' }
+  ];
   const itensPublicos = new Map(); // nome normalizado -> id
+  for (const it of ITENS_PADRAO_RMT) {
+    itensPublicos.set(norm(it.name), it.id);
+    if (!S.itens[it.id]) S.itens[it.id] = it.name;
+  }
   fetch('/assets/items.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).then((j) => {
-    for (const it of (j && (j.items || j)) || []) if (it && it.id && it.name) itensPublicos.set(norm(it.name), Number(it.id));
+    for (const it of (j && (j.items || j)) || []) {
+      if (it && it.id && it.name) {
+        itensPublicos.set(norm(it.name), Number(it.id));
+        if (!S.itens[it.id]) S.itens[it.id] = it.name;
+      }
+    }
   }).catch(() => { });
   function idPorNome(nome) {
     const alvo = norm(nome);
@@ -1009,7 +1092,8 @@ function motor() {
     const speciesId = Number(ficha.speciesId ?? a.speciesId ?? a.especieId ?? 0);
     // Diamantes saíram do mercado do jogo; se algum anúncio de diamante aparecer, ele não vira pokémon nem item.
     const ehDiamante = a.tipo === 'diamante' || Boolean(ficha.diamante);
-    const ehItem = !ehDiamante && (itemId > 0 || a.tipo === 'item' || Boolean(a.itemNome) || Boolean(a.categoria) || Boolean(a.category) || (!speciesId && !a.pokemonNome && !ficha.nome));
+    const ehPokemonExplicito = speciesId > 0 || a.tipo === 'pokemon' || Boolean(a.pokemonNome);
+    const ehItem = !ehDiamante && !ehPokemonExplicito && (itemId > 0 || a.tipo === 'item' || Boolean(a.itemNome) || Boolean(a.categoria) || Boolean(a.category) || !ficha.nome);
     // Anúncio de item com nome: o app aprende o nome daquele id (serve para regras escritas pelo nome).
     if (ehItem && itemId && !S.itens[itemId] && (ficha.nome || a.itemNome)) S.itens[itemId] = ficha.nome || a.itemNome;
     const nome = ehDiamante ? 'Diamantes' : ehItem
@@ -1020,6 +1104,10 @@ function motor() {
     const ivTotal = primeiroNumero(ficha.ivTotal, a.ivTotal, ivs && typeof ivs === 'object'
       ? Object.values(ivs).reduce((t, v) => t + (Number(v) || 0), 0) : undefined);
     if (!ehItem) amostrar('anuncioPokemon', a);
+    const moedaBruta = norm(a.moeda || 'gold');
+    const moeda = moedaBruta === 'coins' ? 'gold' : (moedaBruta === 'gemas' || moedaBruta === 'orbs' ? 'orb' : moedaBruta);
+    let compravelEm = Number(a.compravelEm || 0);
+    if (compravelEm > 1e9 && compravelEm < 1e11) compravelEm *= 1000;
     return {
       speciesId,
       nivel: primeiroNumero(ficha.level, a.level, ficha.nivel, a.nivel),
@@ -1035,8 +1123,8 @@ function motor() {
       nome,
       preco: Number(a.preco) || 0,
       qtd: Number(a.qtd) || 1,
-      moeda: norm(a.moeda || 'gold'),
-      compravelEm: Number(a.compravelEm || 0),
+      moeda,
+      compravelEm,
       shiny: Boolean(a.shiny || ficha.shiny || a.isShiny || ficha.isShiny),
       potencia: Number(a.potencia || ficha.potencia || 1),
       nota: notaBruta == null ? null : Number(notaBruta),
@@ -1209,9 +1297,83 @@ function motor() {
     return { aprovado: true, funcao, notaFinal: an.nota, resumoFormatado: resumo };
   }
 
+  function estimarValorMercadoLocal(an) {
+    const c = window.__pcCalc || window.PokemonCalc;
+    if (c && typeof c.estimarValorMercado === 'function') {
+      try {
+        const res = c.estimarValorMercado(an);
+        if (res && res.minCoins > 0) return res;
+      } catch { }
+    }
+    const nota = Number(an.nota || 2.5);
+    const qualidade = Number(an.qualidade ?? 1.0);
+    const potencia = Number(an.potencia ?? 1);
+    const shiny = Boolean(an.shiny);
+    const ivs = an.ivs || {};
+
+    let baseMinCoins = 6_000_000;
+    let baseMaxCoins = 14_000_000;
+    if (nota >= 3.7) { baseMinCoins = 90_000_000; baseMaxCoins = 160_000_000; }
+    else if (nota >= 3.5) { baseMinCoins = 58_000_000; baseMaxCoins = 85_000_000; }
+    else if (nota >= 3.3) { baseMinCoins = 42_000_000; baseMaxCoins = 50_000_000; }
+    else if (nota >= 3.1) { baseMinCoins = 22_000_000; baseMaxCoins = 36_000_000; }
+    else if (nota >= 2.8) { baseMinCoins = 12_000_000; baseMaxCoins = 22_000_000; }
+
+    let mult = 1.0;
+    if (qualidade >= 1.45) mult += 0.35;
+    else if (qualidade >= 1.35) mult += 0.20;
+    else if (qualidade >= 1.20) mult += 0.10;
+
+    if (potencia >= 5) mult += 0.50;
+    else if (potencia === 4) mult += 0.30;
+    else if (potencia === 3) mult += 0.15;
+    else if (potencia === 2) mult += 0.05;
+
+    const ivsAltos = Object.values(ivs).filter((v) => Number(v) >= 28).length;
+    if (ivsAltos >= 4) mult += 0.30;
+    else if (ivsAltos >= 2) mult += 0.15;
+    else if (ivsAltos >= 1) mult += 0.05;
+
+    if (shiny) mult *= 2.8;
+
+    const minCoins = Math.round((baseMinCoins * mult) / 1_000_000) * 1_000_000;
+    const maxCoins = Math.round((baseMaxCoins * mult) / 1_000_000) * 1_000_000;
+    const minGemas = Math.max(1, Math.round(minCoins / 2_400_000));
+    const maxGemas = Math.max(minGemas, Math.round(maxCoins / 2_400_000));
+    return { minCoins, maxCoins, minGemas, maxGemas };
+  }
+
   function casa(regra, an) {
     // Diamantes saíram do Mercado da Comunidade: regras antigas do tipo 'diamante' não casam com nada.
     if (regra.tipo === 'diamante') return false;
+    if (regra.tipo === 'flip') {
+      if (an.ehItem || an.ehDiamante || !an.speciesId || an.speciesId <= 0) return false;
+      if (regra.semOutland !== false && ehOutland(an)) return false;
+      if (regra.alvo && regra.alvo !== 'Auto-Flip Pechinchas' && norm(regra.alvo) !== norm(an.nome)) return false;
+      const est = estimarValorMercadoLocal(an);
+      if (!est) return false;
+      const descMin = Math.min(95, Math.max(10, Number(regra.descontoFlip) || 70));
+      const refCoins = Number(est.minCoins) || 0;
+      const refGemas = Number(est.minGemas) || 0;
+      if (an.moeda === 'gold') {
+        if (refCoins <= 0) return false;
+        const precoMax = Math.floor(refCoins * (1 - descMin / 100));
+        if (an.preco > precoMax) return false;
+        if (Number(regra.maxGold) > 0 && an.preco > Number(regra.maxGold)) return false;
+        const descReal = Math.round(((refCoins - an.preco) / refCoins) * 100);
+        an.__flipInfo = { ref: refCoins, descMin, descReal, est };
+        return true;
+      } else if (an.moeda === 'orb') {
+        if (refGemas <= 0) return false;
+        const precoMax = Math.floor(refGemas * (1 - descMin / 100));
+        if (an.preco > precoMax) return false;
+        if (Number(regra.maxGemas) > 0 && an.preco > Number(regra.maxGemas)) return false;
+        const descReal = Math.round(((refGemas - an.preco) / refGemas) * 100);
+        an.__flipInfo = { ref: refGemas, descMin, descReal, est };
+        return true;
+      }
+      return false;
+    }
     if (regra.tipo === 'item') {
       if (!an.ehItem) return false;
       if (!regraDoItem(regra, an.itemId, an.nome)) return false;
@@ -1222,7 +1384,14 @@ function motor() {
     } else {
       // Regra de Pokémon: itens, diamantes ou anúncios sem espécie válida NUNCA passam
       if (an.ehItem || an.ehDiamante || !an.speciesId || an.speciesId <= 0) return false;
-      if (regra.especieId && an.speciesId ? an.speciesId !== Number(regra.especieId) : (regra.alvo && norm(regra.alvo) !== norm(an.nome))) return false;
+      if (regra.especieId && an.speciesId) {
+        const espAlvo = Number(regra.especieId);
+        if (an.speciesId !== espAlvo && (ehOutland(an) || ehMega(an) || dexBase(an.speciesId) !== espAlvo)) return false;
+      } else if (regra.alvo) {
+        const nomesAlvo = String(regra.alvo).split(',').map((s) => norm(s)).filter(Boolean);
+        const nNome = norm(an.nome);
+        if (nomesAlvo.length && !nomesAlvo.some((na) => nNome === na || nNome.includes(na))) return false;
+      }
       if (regra.semOutland !== false && ehOutland(an)) return false;
       if (regra.soShiny && !an.shiny) return false;
       if (regra.soP4 && an.potencia < 4) return false;
@@ -1305,8 +1474,25 @@ function motor() {
       if (!regrasCandidatas.length) continue;
       const regra = regrasCandidatas[0];
 
+      let regraParaUsar = regra;
+      if (regra.tipo === 'flip') {
+        const vagasOcupadas = S.anunciosAtivosCount || 0;
+        const limiteVagas = Number(regra.limiteVagasLoja) || 3;
+        if (vagasOcupadas >= limiteVagas) {
+          if (regra.pedirAprovacaoSeLotado !== false) {
+            regraParaUsar = {
+              ...regra,
+              aprovar: true,
+              __motivoLotado: `Loja cheia (${vagasOcupadas}/${limiteVagas} vagas). Pechincha de ${an.__flipInfo?.descReal || 70}% off aguardando sua aprovação para guardar no Depot!`
+            };
+          } else {
+            continue;
+          }
+        }
+      }
+
       let qtd = an.ehItem || an.ehDiamante ? an.qtd : 1;
-      if (Number(regra.maxQtd) > 0) qtd = Math.min(qtd, Number(regra.maxQtd) - (regra.compradas || 0));
+      if (Number(regraParaUsar.maxQtd) > 0) qtd = Math.min(qtd, Number(regraParaUsar.maxQtd) - (regraParaUsar.compradas || 0));
       const saldo = saldoDe(an.moeda);
       if (saldo >= 0 && an.preco > 0) qtd = Math.min(qtd, Math.floor(Math.max(0, saldo - reservado(an.moeda)) / an.preco));
       if (qtd <= 0) {
@@ -1317,8 +1503,8 @@ function motor() {
         }
         continue;
       }
-      if (regra.aprovar) sugerir(an, regra, qtd);
-      else reivindicar(an, regra, qtd);
+      if (regraParaUsar.aprovar) sugerir(an, regraParaUsar, qtd);
+      else reivindicar(an, regraParaUsar, qtd);
     }
   }
 
@@ -1351,7 +1537,9 @@ function motor() {
       agoraServidor: agoraServidor(),
       regraId: regra.id,
       tipoRegra: regra.tipo || (an.speciesId ? 'pokemon' : 'item'),
-      resumoFormatado: an.__analise?.resumoFormatado || null,
+      flipInfo: an.__flipInfo || null,
+      motivoLotado: regra.__motivoLotado || null,
+      resumoFormatado: an.__analise?.resumoFormatado || (an.__flipInfo ? `💰 Pechincha: ${an.nome} (${an.__flipInfo.descReal}% off)` : null),
       funcao: an.__analise?.funcao || null,
       notaFinal: an.__analise?.notaFinal || null,
       analise: an.__analise || null
@@ -1374,6 +1562,9 @@ function motor() {
       } else {
         detalheMedia = ` [preço na média: ${preco(Math.round(md.media))}]`;
       }
+    }
+    if (regra.__motivoLotado) {
+      log('aviso', `🚨 [Loja Lotada] ${an.nome}: ${regra.__motivoLotado}`, { id: an.id });
     }
     if (regra.id !== 'radar') {
       log('info', `Sugestão: ${qtd}× ${nomeExibicao} por ${detalhePreco}${detalheMedia} — aguardando sua aprovação.`, {
@@ -1415,18 +1606,25 @@ function motor() {
       const d = S.ultimoDisparo;
       const id = Number(dados.id || (d && d.id));
       if (id) fecharSorteio(id, 'ganhou', dados.descricao || texto || 'Compra confirmada');
-      if (d && d.regraId && Date.now() - d.em < 25000) postar('comprado', { regraId: d.regraId, qtd: d.qtd });
+      if (d && d.regraId && Date.now() - d.em < 25000) {
+        postar('comprado', { regraId: d.regraId, qtd: d.qtd });
+        const rUsada = regrasEmJogo().find((x) => x.id === d.regraId);
+        if (rUsada && rUsada.tipo === 'flip') setTimeout(() => enviar({ t: 'market.meus' }), 1200);
+      }
     }
   }
 
   function verificarSorteiosAbertos(listaAtual) {
     if (!sorteios.size) return;
-    const agora = agoraServidor();
+    const agoraSrv = agoraServidor();
+    const agoraLoc = Date.now();
     const idsPresentes = new Set((listaAtual || []).map((x) => Number(x.id || 0)).filter(Boolean));
     for (const [id, r] of sorteios) {
       if (r.resultado !== 'aguardando') continue;
-      const prazoAbertura = (r.compravelEm || r.em) + JANELA_SORTEIO_MS + 2500;
-      if (agora > prazoAbertura) {
+      const temLib = Number(r.compravelEm) > 0;
+      const prazoAbertura = (temLib ? Number(r.compravelEm) : r.em) + JANELA_SORTEIO_MS + 2500;
+      const refAgora = temLib ? agoraSrv : agoraLoc;
+      if (refAgora > prazoAbertura) {
         if (!idsPresentes.has(id)) {
           fecharSorteio(id, 'perdeu', 'Sorteio concluído (vendido para outro jogador)');
         }
@@ -1438,8 +1636,8 @@ function motor() {
     const r = { ...reg, em: Date.now(), resultado: 'aguardando', motivo: '' };
     sorteios.set(reg.id, r);
     postar('sorteio', r);
-    // Sem confirmação nem recusa em 14 s: encerra com motivo claro para não travar a tela
-    r.timer = setTimeout(() => fecharSorteio(reg.id, 'sem resposta', 'Sem resposta do servidor após 14s'), 14_000);
+    // Sem confirmação nem recusa em 25 s: encerra com motivo claro para não travar a tela
+    r.timer = setTimeout(() => fecharSorteio(reg.id, 'sem resposta', 'Sem resposta do servidor após 25s'), 25_000);
   }
   function fecharSorteio(id, resultado, motivo, extra) {
     const r = sorteios.get(id);
@@ -1502,7 +1700,9 @@ function motor() {
         : `${preco(an.preco)} ${rotuloMoeda(an.moeda)}`;
       log('disparo', `${tagAuto}${qtd}× ${nomeLog} por ${detalheDisp} — ${quando}`, { id: an.id });
       abrirSorteio({
-        id: an.id, nome: an.nome, preco: an.preco, moeda: an.moeda, qtd, origem, alvo, regraId: regra.id,
+        id: an.id, nome: an.nome, speciesId: an.speciesId || 0, shiny: Boolean(an.shiny),
+        preco: an.preco, moeda: an.moeda, qtd, origem, alvo, regraId: regra.id,
+        compravelEm: an.compravelEm || 0,
         tipo: atraso != null && atraso <= JANELA_SORTEIO_MS ? 'sorteio' : 'direta'
       });
     };
@@ -1524,36 +1724,57 @@ function motor() {
   // ---------------------------------------------------------- Varredura
   function varrer() {
     if (!S.ativo || !S.ws || S.ws.readyState !== 1) return;
+    enviar({ t: 'market.meus' });
     if (regrasAtivas('item').length) enviar({ t: 'market.itens' });
-    regrasAtivas('pokemon').forEach((r, i) => {
-      setTimeout(() => {
-        if (!S.ativo) return;
-        const faixa = (v) => (temValor(v) ? String(v) : '');
-        enviar({
+    const regrasPokeEFlip = [...regrasAtivas('pokemon'), ...regrasAtivas('flip')];
+    const pedidosUnicos = [];
+    const chavesVistas = new Set();
+    const faixa = (v) => (temValor(v) ? String(v) : '');
+    for (const r of regrasPokeEFlip) {
+      const ehFlip = r.tipo === 'flip';
+      const alvoLivre = r.alvo && r.alvo !== 'Auto-Flip Pechinchas' ? r.alvo : '';
+      const espId = Number(r.especieId) || 0;
+      const buscaBase = espId ? '' : (ehFlip ? alvoLivre : (r.alvo || ''));
+      // Se o usuário digitou múltiplos nomes separados por vírgula sem especieId, não manda a vírgula literal como busca ao servidor
+      const busca = buscaBase.includes(',') ? '' : buscaBase;
+      const paginas = espId > 0 ? [0] : [0, 1];
+      for (const pagina of paginas) {
+        const payload = {
           t: 'market.listar',
           tipo: 'pokemon',
           ordem: 'recentes',
           moeda: '',
-          busca: r.especieId ? '' : (r.alvo || ''),
+          busca,
           criterios: [],
           elementos: [],
           categoria: '',
-          soShiny: Boolean(r.soShiny),
-          soP5: Boolean(r.soP5),
-          soMega: Boolean(r.soMega),
-          soLendario: Boolean(r.soLendario),
-          soTmElemental: Boolean(r.soTmElemental),
-          soTmAoe: Boolean(r.soTmAoe),
+          soShiny: Boolean(!ehFlip && r.soShiny),
+          soP5: Boolean(!ehFlip && r.soP5),
+          soMega: Boolean(!ehFlip && r.soMega),
+          soLendario: Boolean(!ehFlip && r.soLendario),
+          soTmElemental: Boolean(!ehFlip && r.soTmElemental),
+          soTmAoe: Boolean(!ehFlip && r.soTmAoe),
           semOutland: r.semOutland !== false,
-          nivelMin: faixa(r.nivelMin), nivelMax: faixa(r.nivelMax),
-          potenciaMin: faixa(r.potenciaMin), potenciaMax: faixa(r.potenciaMax),
-          ivMin: faixa(r.ivMin), ivMax: faixa(r.ivMax),
-          qualidadeMin: faixa(r.qualidadeMin), qualidadeMax: faixa(r.qualidadeMax),
-          notaMin: faixa(r.notaMin), notaMax: faixa(r.notaMax),
-          pagina: 0,
-          especieId: Number(r.especieId) || 0
-        });
-      }, 400 * (i + 1));
+          nivelMin: ehFlip ? '' : faixa(r.nivelMin), nivelMax: ehFlip ? '' : faixa(r.nivelMax),
+          potenciaMin: ehFlip ? '' : faixa(r.potenciaMin), potenciaMax: ehFlip ? '' : faixa(r.potenciaMax),
+          ivMin: ehFlip ? '' : faixa(r.ivMin), ivMax: ehFlip ? '' : faixa(r.ivMax),
+          qualidadeMin: ehFlip ? '' : faixa(r.qualidadeMin), qualidadeMax: ehFlip ? '' : faixa(r.qualidadeMax),
+          notaMin: ehFlip ? '' : faixa(r.notaMin), notaMax: ehFlip ? '' : faixa(r.notaMax),
+          pagina,
+          especieId: espId
+        };
+        const chave = JSON.stringify(payload);
+        if (!chavesVistas.has(chave)) {
+          chavesVistas.add(chave);
+          pedidosUnicos.push(payload);
+        }
+      }
+    }
+    pedidosUnicos.forEach((payload, i) => {
+      setTimeout(() => {
+        if (!S.ativo) return;
+        enviar(payload);
+      }, 350 * (i + 1));
     });
     // Esquece anúncios antigos para não crescer sem limite.
     const corte = Date.now() - 10 * 60_000;
@@ -1611,15 +1832,19 @@ function motor() {
   // se tiver Coins para o lote inteiro, espera o estoque subir antes de pedir de novo e respeita o limite
   // de compras por sessão (0 = sempre que precisar).
   const POCOES_LOJA = { 200: { nome: 'Small Potion', preco: 50 }, 201: { nome: 'Great Potion', preco: 150 }, 202: { nome: 'Ultra Potion', preco: 400 }, 203: { nome: 'Hyper Potion', preco: 800 }, 204: { nome: 'Ultimate Potion', preco: 1500 }, 70070: { nome: 'Golden Potion', preco: 2500 } };
+  const REVIVES_LOJA = { 205: { nome: 'Revive', preco: 1500 }, 206: { nome: 'Max Revive', preco: 3000 } };
   let lojaBolas = [];
   const itensInventario = {};
   const REP = {
     bola: { ativo: false, id: 1, abaixoDe: 50, qtd: 1000, limite: 0, compras: 0, pedidoEm: 0, estoqueAntes: null, aviso: null, ultima: null },
-    pocao: { ativo: false, id: 200, abaixoDe: 50, qtd: 1000, limite: 0, compras: 0, pedidoEm: 0, estoqueAntes: null, aviso: null, ultima: null }
+    pocao: { ativo: false, id: 200, abaixoDe: 50, qtd: 1000, limite: 0, compras: 0, pedidoEm: 0, estoqueAntes: null, aviso: null, ultima: null },
+    revive: { ativo: false, id: 205, abaixoDe: 20, qtd: 50, limite: 0, compras: 0, pedidoEm: 0, estoqueAntes: null, aviso: null, ultima: null }
   };
   function produto(tipo, id) {
     if (tipo === 'bola') { const b = lojaBolas.find((x) => x.id === Number(id)); return b ? { nome: b.nome, preco: b.preco } : null; }
-    return POCOES_LOJA[id] || null;
+    if (tipo === 'pocao') return POCOES_LOJA[id] || null;
+    if (tipo === 'revive') return REVIVES_LOJA[id] || null;
+    return null;
   }
   // O estoque vem do ESTADO COMPLETO da conta (o mesmo que o jogo usa: `eu.items[id] ?? 0`): item que não
   // aparece no inventário vale 0. Antes, poção zerada nunca era lida e a reposição nunca disparava.
@@ -1634,7 +1859,7 @@ function motor() {
   }
   function conferirReposicao() {
     if (!S.ws || S.ws.readyState !== 1) return;
-    for (const tipo of ['bola', 'pocao']) {
+    for (const tipo of ['bola', 'pocao', 'revive']) {
       const r = REP[tipo];
       if (!r.ativo) continue;
       const tem = estoqueDe(tipo, r.id);
@@ -1949,8 +2174,9 @@ function motor() {
         respostas: CAP.respostas, perdidos: CAP.perdidos,
         ultimaCaptura: CAP.ultimaCaptura, vip: Boolean(perfil.vip), bolas: { ...bolasInventario },
         pocoes: Object.fromEntries(Object.keys(POCOES_LOJA).map((id) => [id, estoqueDe('pocao', id)]).filter(([, q]) => q != null)),
+        revives: Object.fromEntries(Object.keys(REVIVES_LOJA).map((id) => [id, estoqueDe('revive', id)]).filter(([, q]) => q != null)),
         lojaBolas,
-        reposicao: Object.fromEntries(['bola', 'pocao'].map((k) => [k, { compras: REP[k].compras, aviso: REP[k].aviso, ultima: REP[k].ultima, pendente: Boolean(REP[k].pedidoEm) }]))
+        reposicao: Object.fromEntries(['bola', 'pocao', 'revive'].map((k) => [k, { compras: REP[k].compras, aviso: REP[k].aviso, ultima: REP[k].ultima, pendente: Boolean(REP[k].pedidoEm) }]))
       },
       desvioMs: S.desvio,
       gold: S.gold,
@@ -1967,16 +2193,20 @@ function motor() {
     if (ev.source !== window || !ev.data || !ev.data.__pcCentral) return;
     const c = ev.data.cmd || {};
     if (c.tipo === 'captura') {
-      for (const k of ['bola', 'pocao']) {
+      for (const k of ['bola', 'pocao', 'revive']) {
         const cfg = (c.reposicao && c.reposicao[k]) || {};
         const r = REP[k];
+        if (!r) continue;
         const antes = r.ativo;
         r.ativo = Boolean(cfg.ativo);
         r.id = Number(cfg.id) || r.id;
-        r.abaixoDe = Math.max(1, Number(cfg.abaixoDe) || 50);
-        r.qtd = Math.max(1, Math.min(100000, Number(cfg.qtd) || 1000));
+        r.abaixoDe = Math.max(1, Number(cfg.abaixoDe) || (k === 'revive' ? 20 : 50));
+        r.qtd = Math.max(1, Math.min(100000, Number(cfg.qtd) || (k === 'revive' ? 50 : 1000)));
         r.limite = Math.max(0, Number(cfg.limite) || 0);
-        if (r.ativo !== antes) log('info', `Reposição de ${k === 'bola' ? 'bola' : 'poção'} ${r.ativo ? 'ligada' : 'desligada'}.`);
+        if (r.ativo !== antes) {
+          const nomeTipo = k === 'bola' ? 'bola' : (k === 'pocao' ? 'poção' : 'revive');
+          log('info', `Reposição de ${nomeTipo} ${r.ativo ? 'ligada' : 'desligada'}.`);
+        }
       }
       const estava = CAP.ativo;
       CAP.ativo = Boolean(c.ativo);
@@ -1993,17 +2223,36 @@ function motor() {
       const estavaAtivo = S.ativo;
       S.ativo = Boolean(c.ativo);
       S.regras = Array.isArray(c.regras) ? c.regras : [];
-      // 0 é um valor válido (dispara no instante da liberação); só valor ausente/inválido volta ao padrão.
-      S.margemMs = Number.isFinite(Number(c.margemMs)) && c.margemMs !== '' && c.margemMs != null ? Math.min(2500, Math.max(0, Number(c.margemMs))) : 800;
-      S.varreduraSeg = Number(c.varreduraSeg) || 20;
+      // Suporta margemMs ou delayAposLiberarMs; 0 é válido (disparo imediato na liberação).
+      const valMargem = c.margemMs != null ? c.margemMs : c.delayAposLiberarMs;
+      S.margemMs = Number.isFinite(Number(valMargem)) && valMargem !== '' ? Math.min(2500, Math.max(0, Number(valMargem))) : 800;
+      S.varreduraSeg = Number(c.varreduraSeg) || Number(c.varreduraSegundos) || 20;
+      S.mesmoSorteio = c.mesmoSorteio !== false;
       if (!S.ativo) {
         for (const o of S.ofertas.values()) if (o.timer) clearTimeout(o.timer);
         S.ofertas.clear();
         S.pendentes.clear();
+        sugestoes.clear();
+      } else {
+        // Ao atualizar regras com o sniper ligado, libera ofertas que antes falharam ou viraram sugestão para reavaliar.
+        for (const [id, o] of S.ofertas) {
+          if (o && !['agendado', 'disparado', 'aguardando'].includes(o.estado)) S.ofertas.delete(id);
+        }
+        sugestoes.clear();
+        if (!tiposDasEspecies) carregarTipos().catch(() => {});
       }
       if (S.ativo !== estavaAtivo) log('info', S.ativo ? 'Sniper ligado nesta conta.' : 'Sniper desligado nesta conta.');
       reiniciarVarredura();
       status();
+    } else if (c.tipo === 'catalogoItens') {
+      if (Array.isArray(c.itens)) {
+        for (const it of c.itens) {
+          if (it && it.id && it.name) {
+            itensPublicos.set(norm(it.name), Number(it.id));
+            if (!S.itens[it.id]) S.itens[it.id] = it.name;
+          }
+        }
+      }
     } else if (c.tipo === 'reivindicacao') {
       const p = S.pendentes.get(c.id);
       S.pendentes.delete(c.id);
@@ -2058,6 +2307,19 @@ function motor() {
       enviar({ t: 'mg.hoje' });
     } else if (c.tipo === 'minigameSair') {
       enviar({ t: 'mg.sair' });
+    } else if (c.tipo === 'sincronizarMercado') {
+      enviar({ t: 'market.meus' });
+    } else if (c.tipo === 'pedirControle') {
+      controleEnviado = null;
+      controleEm = 0;
+      enviarControle();
+    } else if (c.tipo === 'anunciarPokemon') {
+      const { id, preco, moeda } = c;
+      if (id && preco > 0) {
+        const ok = enviar({ t: 'market.criar', id, pokemonId: id, preco: Math.round(preco), moeda: moeda || 'gold' });
+        log('info', `[Flip Mercado] Anunciando Pokémon #${id} por ${preco} ${moeda || 'gold'} (${ok ? 'enviado' : 'falha ao enviar'})`, { id });
+        setTimeout(() => enviar({ t: 'market.meus' }), 1200);
+      }
     }
   });
 }

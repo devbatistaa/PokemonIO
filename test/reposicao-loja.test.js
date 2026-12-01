@@ -108,3 +108,55 @@ describe('Reposição na loja: poção', () => {
     assert.deepEqual(compras(m), []);
   });
 });
+
+// Revive: id 205 (1.500 Coins), Max Revive: id 206 (3.000 Coins)
+const REVIVE = 205;
+const PRECO_REVIVE = 1500;
+
+async function comReposicaoDeRevive({ id = REVIVE, abaixoDe = 20, qtd = 50, limite = 0, estoque = 5, gold = 100_000 } = {}) {
+  const m = await criarMotor();
+  m.comando({
+    tipo: 'captura', ativo: false, modo: 'capturar', ballId: 1,
+    reposicao: { revive: { ativo: true, id, abaixoDe, qtd, limite } }
+  });
+  m.pacote({ t: 'estado', gold, items: { [id]: estoque } });
+  return m;
+}
+
+const reposicaoRevive = (m) => m.ultimoStatus().captura.reposicao.revive;
+
+describe('Reposição na loja: revive', () => {
+  test('compra o lote de Revive na loja quando estoque está abaixo do limite e há Coins', async () => {
+    const m = await comReposicaoDeRevive();
+    m.avancar(3000);
+    assert.deepEqual(compras(m), [{ t: 'shop.buy', kind: 'item', id: REVIVE, qty: 50 }]);
+  });
+
+  test('não compra quando o estoque está no limite ou acima dele', async () => {
+    const m = await comReposicaoDeRevive({ estoque: 25 });
+    m.avancar(9000);
+    assert.deepEqual(compras(m), []);
+  });
+
+  test('sem Coins suficientes para o lote de Revives avisa no status', async () => {
+    const m = await comReposicaoDeRevive({ gold: 50 * PRECO_REVIVE - 1 });
+    m.avancar(3000);
+    assert.deepEqual(compras(m), []);
+    assert.match(reposicaoRevive(m).aviso, /Sem Coins para 50× Revive/);
+  });
+
+  test('confirma compra quando estoque sobe e registra no histórico', async () => {
+    const m = await comReposicaoDeRevive();
+    m.avancar(3000);
+    m.pacote({ t: 'estado', items: { [REVIVE]: 55 } });
+    m.avancar(3000);
+    const r = reposicaoRevive(m);
+    assert.equal(r.compras, 1);
+    assert.equal(r.pendente, false);
+    assert.deepEqual(r.ultima && { qtd: r.ultima.qtd }, { qtd: 50 });
+    const registro = m.postagensDo('compra').at(-1);
+    assert.equal(registro.total, 50 * PRECO_REVIVE);
+    assert.equal(registro.moeda, 'gold');
+  });
+});
+

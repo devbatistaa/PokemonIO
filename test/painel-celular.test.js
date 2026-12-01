@@ -316,7 +316,9 @@ describe('Sniper e captura pelo celular: validação no servidor', () => {
       { modo: 'x' },
       { reposicao: { bola: { id: 5 } } },
       { reposicao: { pocao: { id: 999 } } },
+      { reposicao: { revive: { id: 999 } } },
       { reposicao: { pocao: { qtd: 0 } } },
+      { reposicao: { revive: { qtd: 0 } } },
       { reposicao: { pocao: { limite: -1 } } },
       { reposicao: { lixo: { ativo: true } } }
     ];
@@ -327,9 +329,9 @@ describe('Sniper e captura pelo celular: validação no servidor', () => {
     assert.equal(recebidas.length, 0);
     await reiniciar();
     painel.guardarSnapshot(snapshotComLoja([{ id: 2, nome: 'Great Ball', preco: 300 }]));
-    const ok = await pedir({ porta, token, corpo: { conta: 0, acao: 'capturaConfig', parcial: { modo: 'sempre', reposicao: { bola: { ativo: true, id: 2, abaixoDe: 50, qtd: 1000, limite: 0 } } } } });
+    const ok = await pedir({ porta, token, corpo: { conta: 0, acao: 'capturaConfig', parcial: { modo: 'sempre', reposicao: { bola: { ativo: true, id: 2, abaixoDe: 50, qtd: 1000, limite: 0 }, revive: { ativo: true, id: 205, abaixoDe: 20, qtd: 50, limite: 0 } } } } });
     assert.equal(ok.status, 200);
-    assert.deepEqual(recebidas[0].params.parcial, { modo: 'sempre', reposicao: { bola: { ativo: true, id: 2, abaixoDe: 50, qtd: 1000, limite: 0 } } });
+    assert.deepEqual(recebidas[0].params.parcial, { modo: 'sempre', reposicao: { bola: { ativo: true, id: 2, abaixoDe: 50, qtd: 1000, limite: 0 }, revive: { ativo: true, id: 205, abaixoDe: 20, qtd: 50, limite: 0 } } });
   });
 
   test('sem a loja da conta ainda, a bola da reposição vem de 1 a 5', async () => {

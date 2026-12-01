@@ -1,6 +1,7 @@
 @echo off
 rem Abre o PokeIdle Central sem precisar do PowerShell.
 cd /d "%~dp0"
+set "ELECTRON_RUN_AS_NODE="
 rem Primeira vez, ou dependencia nova depois de atualizar o codigo (ex.: QR code do painel no celular).
 if not exist "node_modules\qrcode-generator\package.json" set FALTA=1
 if not exist "node_modules\electron\package.json" set FALTA=1

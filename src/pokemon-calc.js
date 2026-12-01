@@ -433,6 +433,32 @@
           bases: m.bases,
           nivel: 100
         });
+
+        const vocacaoMega = classificarVocacao(m.bases);
+        const funcaoMega = classificarFuncao(m.bases);
+
+        // Detecta mudança de papel ofensivo (Físico vs Especial) entre forma normal e Mega
+        const normalEhFisico = (basesFinais.atk || 0) >= (basesFinais.spAtk || 0);
+        const megaEhFisico = (m.bases.atk || 0) >= (m.bases.spAtk || 0);
+        const mudouTipoAtaque = normalEhFisico !== megaEhFisico;
+
+        const statAtaqueNormal = normalEhFisico ? (stats100?.atk || 0) : (stats100?.spAtk || 0);
+        const statAtaqueMega = megaEhFisico ? (statsMega100?.atk || 0) : (statsMega100?.spAtk || 0);
+        const ivAtaqueUsado = megaEhFisico ? (Number(ivs?.atk) || 16) : (Number(ivs?.spAtk) || 16);
+        const ivAtaqueAnterior = normalEhFisico ? (Number(ivs?.atk) || 16) : (Number(ivs?.spAtk) || 16);
+
+        let alertaPegadinha = null;
+        let valeAPenaMega = true;
+
+        if (mudouTipoAtaque) {
+          if (statAtaqueMega <= statAtaqueNormal || ivAtaqueUsado < 16) {
+            valeAPenaMega = false;
+            const tipoNovo = megaEhFisico ? 'Físico (Ataque)' : 'Especial (Sp. Atk)';
+            const tipoAntigo = normalEhFisico ? 'Físico (Ataque)' : 'Especial (Sp. Atk)';
+            alertaPegadinha = `⚠️ PEGADINHA DA MEGA: ${m.nome} muda todos os ataques para ${tipoNovo}, mas este exemplar tem IV ${ivAtaqueUsado} em ${megaEhFisico ? 'ATK' : 'SP.ATK'} (vs IV ${ivAtaqueAnterior} no ${tipoAntigo})! O ataque principal pós-Mega fica mais fraco (${statAtaqueMega} vs ${statAtaqueNormal}). Não vale a pena Mega Evoluir este exemplar!`;
+          }
+        }
+
         return {
           id: m.id,
           dex: m.dex,
@@ -441,7 +467,15 @@
           tipos: m.tipos,
           bases: m.bases,
           notaMega,
-          stats100: statsMega100
+          stats100: statsMega100,
+          vocacaoMega,
+          funcaoMega,
+          mudouTipoAtaque,
+          statAtaqueNormal,
+          statAtaqueMega,
+          ivAtaqueUsado,
+          valeAPenaMega,
+          alertaPegadinha
         };
       });
 
@@ -480,11 +514,35 @@
     const ehFormaFinal = formasFinais.length === 1 && formasFinais[0].speciesId === speciesId;
     const valeAPena = melhorFormaFinal.notaFinal >= NOTA_MINIMA_VALE_A_PENA;
 
+    const nivel = Math.max(1, Number(pk.nivel || pk.level || 1));
+    const statsAtuais = calcularStatsNivel({
+      ivs,
+      iv: ivTotal,
+      qualidade,
+      potencia,
+      shiny,
+      bases: basesAtuais || REF_BASE,
+      nivel
+    });
+    const danoAtual = Math.max(statsAtuais.atk, statsAtuais.spAtk);
+    const speedAtual = statsAtuais.speed;
+    const hpAtual = statsAtuais.hp;
+    const defAtual = Math.round((statsAtuais.def + statsAtuais.spDef) / 2);
+    const poderCombateAtual = Math.round(danoAtual * 1.5 + speedAtual * 1.0 + hpAtual * 0.4 + defAtual * 0.4);
+    const poderFarmAtual = Math.round((danoAtual * 2.0 + speedAtual * 1.5) * (shiny ? 1.5 : 1.0) * (melhorFormaFinal.vocacao?.tag === 'farm' ? 1.2 : 1.0));
+
     return {
       id: pk.id,
       speciesId,
       nome: pk.nome || esp?.nome || 'Pokémon',
-      nivel: pk.nivel || pk.level || 1,
+      nivel,
+      statsAtuais,
+      danoAtual,
+      speedAtual,
+      hpAtual,
+      defAtual,
+      poderCombateAtual,
+      poderFarmAtual,
       qualidade,
       potencia,
       shiny,
@@ -560,78 +618,238 @@
     };
   }
 
-  function sugerirEquipe(listaPokemons) {
+  function sugerirEquipe(listaPokemons, opcoes = {}) {
     if (!Array.isArray(listaPokemons) || !listaPokemons.length) {
-      return { slots: [], farmLead: null, notaMedia: 0, tier: 'Nenhum', motivoFarm: 'Nenhum Pokémon disponível para formar equipe.' };
+      return {
+        slots: [],
+        farmLead: null,
+        farmLeadAtual: null,
+        farmLeadPotencial: null,
+        comparativoFarm: null,
+        notaMedia: 0,
+        tier: 'Nenhum',
+        motivoFarm: 'Nenhum Pokémon disponível para formar equipe.',
+        motivoFarmAtual: '',
+        motivoFarmPotencial: '',
+        modo: 'atual'
+      };
     }
 
     const avaliados = listaPokemons.map((p) => (p.melhorFormaFinal ? p : avaliarPokemon(p)));
+    const modo = opcoes && opcoes.modo === 'potencial' ? 'potencial' : 'atual';
 
-    // Pontuação para definir o Lead de Farm
-    const pontuarFarm = (p) => {
+    // 1. Pontuação para Lead de Farm Atual (Poder e dano real imediato no nível atual do monstro)
+    const pontuarFarmAtual = (p) => {
+      let score = Number(p.poderFarmAtual) || 0;
+      if (p.vocacao?.tag === 'farm') score *= 1.25;
+      if (p.funcao?.id === 'dano_spatk' || p.funcao?.id === 'dano_atk') score *= 1.15;
+      // Pequeno bônus de qualidade e potência
+      score *= (Number(p.qualidade) || 1.0) ** 0.5;
+      return score;
+    };
+
+    // 2. Pontuação para Lead de Farm Projetado (Potencial máximo no Lv 100+ se upado no mesmo patamar)
+    const pontuarFarmPotencial = (p) => {
       const ivs = p.ivs || {};
-      const maxAtk = Math.max(Number(ivs.atk) || 0, Number(ivs.spAtk) || 0);
-      const speed = Number(ivs.speed) || 0;
-      let score = (p.notaFinal || 1) * 2.0;
-      score += (speed / 32) * 1.5;
-      score += (maxAtk / 32) * 2.0;
-      if (p.vocacao?.tag === 'farm') score += 2.0;
+      const bases = p.melhorFormaFinal?.bases || p.bases || {};
+      const isSpAtk = (Number(bases.spAtk) || 0) >= (Number(bases.atk) || 0);
+      const atkIvChave = isSpAtk ? (Number(ivs.spAtk) || 0) : (Number(ivs.atk) || 0);
+      const speedIv = Number(ivs.speed) || 0;
+      const maxAtkBase = Math.max(Number(bases.atk) || 0, Number(bases.spAtk) || 0);
+      const speedBase = Number(bases.speed) || 0;
+
+      // A nota final é a medida mestre de qualidade competitiva do monstro (IVs somados + qualidade)
+      let score = (p.notaFinal || 1) * 3.5;
+      score += (atkIvChave / 32) * 2.5;
+      score += (speedIv / 32) * 2.0;
+      score += (maxAtkBase / 100) * 1.5;
+      score += (speedBase / 100) * 1.5;
+
+      // Penalidade se o monstro tem IV chave de ataque ruim (< 16): não compensa investir recursos nele
+      if (atkIvChave < 16) score -= 3.0;
+
+      // Durabilidade básica (HP e Defesa) para não ser papel molhado que morre em 1 hit nas hunts
+      const hpBase = Number(bases.hp) || 50;
+      const defBase = (Number(bases.def) || 50) + (Number(bases.spDef) || 50);
+      score += ((hpBase + defBase / 2) / 100) * 0.8;
+
+      if (p.vocacao?.tag === 'farm') score += 1.5;
       if (p.funcao?.id === 'dano_spatk' || p.funcao?.id === 'dano_atk') score += 1.0;
       if (p.shiny) score += 0.5;
       return score;
     };
 
-    const ordenadosFarm = [...avaliados].sort((x, y) => pontuarFarm(y) - pontuarFarm(x));
-    const farmLead = ordenadosFarm[0];
+    const ordenadosFarmAtual = [...avaliados].sort((x, y) => pontuarFarmAtual(y) - pontuarFarmAtual(x));
+    const ordenadosFarmPotencial = [...avaliados].sort((x, y) => pontuarFarmPotencial(y) - pontuarFarmPotencial(x));
+
+    const farmLeadAtual = ordenadosFarmAtual[0];
+    const farmLeadPotencial = ordenadosFarmPotencial[0];
+
+    const idDe = (p) => p.uid || `${p.speciesId}:${p.slot}:${p.nivel || 1}:${p.notaFinal}`;
+
+    let motivoFarmAtual = '';
+    let motivoFarmPotencial = '';
+    let motivoFarm = '';
+    let comparativoFarm = null;
+
+    if (idDe(farmLeadAtual) === idDe(farmLeadPotencial)) {
+      motivoFarmAtual = `🌾 ${farmLeadAtual.nome} (Nv. ${farmLeadAtual.nivel}) é o Lead Absoluto de Farm! Possui o maior dano real nas hunts atuais (${farmLeadAtual.danoAtual}) e a maior velocidade (${farmLeadAtual.speedAtual}).`;
+      motivoFarmPotencial = `⭐ ${farmLeadPotencial.nome} já possui o melhor teto genético projetado da sua coleção (Nota ${farmLeadPotencial.notaFinal.toFixed(2)}).`;
+      motivoFarm = `🌾 ${farmLeadAtual.nome} (Nv. ${farmLeadAtual.nivel}) foi eleito o Lead de Farm por apresentar maior velocidade (SPE ${farmLeadAtual.ivs?.speed || 16}/32) e dano real/projetado (Nota ${farmLeadAtual.notaFinal.toFixed(2)}), garantindo menor tempo para derrotar monstros (TTK mínimo).`;
+      comparativoFarm = {
+        mesmoLead: true,
+        leadAtual: { nome: farmLeadAtual.nome, nivel: farmLeadAtual.nivel, dano: farmLeadAtual.danoAtual, speed: farmLeadAtual.speedAtual, poder: farmLeadAtual.poderFarmAtual },
+        leadPotencial: { nome: farmLeadPotencial.nome, nivelAtual: farmLeadPotencial.nivel, nota: farmLeadPotencial.notaFinal },
+        texto: `🌾 ${farmLeadAtual.nome} (Nv. ${farmLeadAtual.nivel}) é o campeão absoluto: melhor no nível atual e com o maior potencial de farm!`
+      };
+    } else {
+      const nivelAlvo = Math.max(farmLeadAtual.nivel, farmLeadPotencial.nivel, 100);
+      const statsProjetados = calcularStatsNivel({
+        ivs: farmLeadPotencial.ivs,
+        iv: farmLeadPotencial.ivTotal,
+        qualidade: farmLeadPotencial.qualidade,
+        potencia: farmLeadPotencial.potencia,
+        shiny: farmLeadPotencial.shiny,
+        bases: farmLeadPotencial.melhorFormaFinal.bases,
+        nivel: nivelAlvo
+      });
+      const danoProjetado = Math.max(statsProjetados.atk, statsProjetados.spAtk);
+      const speedProjetada = statsProjetados.speed;
+      const danoAtualLead = farmLeadAtual.danoAtual || 1;
+      const diffDanoPct = Math.round(((danoProjetado - danoAtualLead) / Math.max(1, danoAtualLead)) * 100);
+
+      motivoFarmAtual = `🌾 Para o Farm Atual: ${farmLeadAtual.nome} (Nv. ${farmLeadAtual.nivel}) é o melhor no momento! Possui maior dano real (${farmLeadAtual.danoAtual}) e velocidade (${farmLeadAtual.speedAtual}) nas hunts hoje devido ao nível elevado.`;
+      motivoFarmPotencial = `🚀 Se Upar para o Mesmo Nível: ${farmLeadPotencial.nome} (Nv. ${farmLeadPotencial.nivel}) tem maior potencial! Se você upar ${farmLeadPotencial.nome} até o Nv. ${nivelAlvo} (mesmo nível de ${farmLeadAtual.nome}), ele causará ${diffDanoPct >= 0 ? '+' : ''}${diffDanoPct}% a mais de dano (${danoProjetado} vs ${danoAtualLead}) com Velocidade ${speedProjetada} vs ${farmLeadAtual.speedAtual}, graças aos stats base e IVs superiores (Nota ${farmLeadPotencial.notaFinal.toFixed(2)} vs ${farmLeadAtual.notaFinal.toFixed(2)}).`;
+      motivoFarm = `${motivoFarmAtual} | ${motivoFarmPotencial}`;
+      comparativoFarm = {
+        mesmoLead: false,
+        leadAtual: { nome: farmLeadAtual.nome, nivel: farmLeadAtual.nivel, dano: farmLeadAtual.danoAtual, speed: farmLeadAtual.speedAtual, poder: farmLeadAtual.poderFarmAtual },
+        leadPotencial: {
+          nome: farmLeadPotencial.nome,
+          nivelAtual: farmLeadPotencial.nivel,
+          nivelComparado: nivelAlvo,
+          danoProjetado,
+          speedProjetada,
+          diffDanoPct,
+          nota: farmLeadPotencial.notaFinal
+        },
+        texto: `Para o farm atual o melhor é ${farmLeadAtual.nome} (Nv. ${farmLeadAtual.nivel}), mas se você upar ${farmLeadPotencial.nome} até o Nv. ${nivelAlvo}, ele causará ${diffDanoPct >= 0 ? '+' : ''}${diffDanoPct}% a mais de dano!`
+      };
+    }
+
+    const farmLead = modo === 'potencial' ? farmLeadPotencial : farmLeadAtual;
 
     const escolhidos = new Set();
     const slots = [];
-
-    const idDe = (p) => p.uid || `${p.speciesId}:${p.slot}:${p.nivel || 1}:${p.notaFinal}`;
 
     // Slot 1: Farm / Lead Principal
     escolhidos.add(idDe(farmLead));
     slots.push({
       papelId: 'farm_lead',
       papelNome: '🌾 Farm / Lead Principal',
-      descricao: 'Atacante veloz com alto dano para rush de hunts, farm de XP e lucro de Ouro.',
-      pokemon: farmLead
+      descricao: modo === 'atual'
+        ? `Líder de ataque no nível atual (Dano: ${farmLead.danoAtual}, Vel: ${farmLead.speedAtual}) para rush de hunts e TTK mínimo.`
+        : 'Atacante veloz com alto dano projetado para rush de hunts, farm de XP e lucro de Ouro.',
+      pokemon: farmLead,
+      upgradeDisponivel: farmLead !== farmLeadPotencial ? {
+        nome: farmLeadPotencial.nome,
+        nivelAtual: farmLeadPotencial.nivel,
+        nota: farmLeadPotencial.notaFinal,
+        mensagem: `Se você treinar ${farmLeadPotencial.nome} (Nv. ${farmLeadPotencial.nivel}) até o Nv. ${farmLead.nivel}, ele causará mais dano e assumirá este slot!`
+      } : null
     });
 
-    const escolherMelhor = (papelId, papelNome, descricao, filtroFn) => {
+    const escolherMelhor = (papelId, papelNome, descricao, filtroFn, pontuacaoFn) => {
       const candidatos = avaliados.filter((p) => !escolhidos.has(idDe(p)));
       if (!candidatos.length) return;
 
-      let match = candidatos.filter(filtroFn).sort((a, b) => (b.notaFinal || 0) - (a.notaFinal || 0))[0];
-      if (!match) {
-        candidatos.sort((a, b) => (b.notaFinal || 0) - (a.notaFinal || 0));
-        match = candidatos[0];
-      }
+      const pontuar = (p) => {
+        if (modo === 'potencial') return (p.notaFinal || 0);
+        return pontuacaoFn ? pontuacaoFn(p) : ((p.poderCombateAtual || 0) * 0.7 + (p.notaFinal || 0) * 30);
+      };
+
+      let compativeis = candidatos.filter(filtroFn);
+      if (!compativeis.length) compativeis = candidatos;
+
+      compativeis.sort((a, b) => pontuar(b) - pontuar(a));
+      const match = compativeis[0];
 
       if (match) {
         escolhidos.add(idDe(match));
-        slots.push({ papelId, papelNome, descricao, pokemon: match });
+
+        // Procura se há um candidato da mesma função com maior potencial genético para upgrade futuro
+        const melhorPotencialMesmaFuncao = candidatos
+          .filter(filtroFn)
+          .sort((a, b) => (b.notaFinal || 0) - (a.notaFinal || 0))[0];
+
+        let upgradeDisponivel = null;
+        if (melhorPotencialMesmaFuncao && idDe(melhorPotencialMesmaFuncao) !== idDe(match) && melhorPotencialMesmaFuncao.notaFinal > match.notaFinal + 0.15) {
+          upgradeDisponivel = {
+            nome: melhorPotencialMesmaFuncao.nome,
+            nivelAtual: melhorPotencialMesmaFuncao.nivel,
+            nota: melhorPotencialMesmaFuncao.notaFinal,
+            mensagem: `Se você treinar ${melhorPotencialMesmaFuncao.nome} (Nv. ${melhorPotencialMesmaFuncao.nivel}), ele alcançará Nota ${melhorPotencialMesmaFuncao.notaFinal.toFixed(2)} e superará este slot!`
+          };
+        }
+
+        slots.push({ papelId, papelNome, descricao, pokemon: match, upgradeDisponivel });
       }
     };
 
     // Slot 2: Tank Principal
-    escolherMelhor('tank_principal', '🛡️ Tank Principal', 'Muralha defensiva com alto HP e Defesa para segurar chefes e hunts perigosas.', (p) => p.funcao?.id === 'tank');
+    escolherMelhor(
+      'tank_principal',
+      '🛡️ Tank Principal',
+      'Muralha defensiva com alto HP e Defesa para segurar chefes e hunts perigosas.',
+      (p) => p.funcao?.id === 'tank',
+      (p) => (p.hpAtual * 1.5 + p.defAtual * 2.0) + (p.notaFinal * 50)
+    );
 
     // Slot 3: Tank Secundário / Suporte
-    escolherMelhor('tank_secundario', '🛡️ Tank Secundário / Suporte', 'Segunda linha defensiva ou suporte para garantir estabilidade da equipe.', (p) => p.funcao?.id === 'tank');
+    escolherMelhor(
+      'tank_secundario',
+      '🛡️ Tank Secundário / Suporte',
+      'Segunda linha defensiva ou suporte para garantir estabilidade da equipe.',
+      (p) => p.funcao?.id === 'tank',
+      (p) => (p.hpAtual * 1.2 + p.defAtual * 1.8) + (p.notaFinal * 50)
+    );
 
     // Slot 4: Dano Especial (Sp. Atk)
-    escolherMelhor('dano_spatk', '🔮 Dano Especial (Sp. Atk)', 'Explosão de dano mágico/especial para derreter oponentes com fraqueza elemental.', (p) => p.funcao?.id === 'dano_spatk');
+    escolherMelhor(
+      'dano_spatk',
+      '🔮 Dano Especial (Sp. Atk)',
+      'Explosão de dano mágico/especial para derreter oponentes com fraqueza elemental.',
+      (p) => p.funcao?.id === 'dano_spatk',
+      (p) => (p.statsAtuais.spAtk * 2.0 + p.statsAtuais.speed * 1.2) + (p.notaFinal * 50)
+    );
 
     // Slot 5: Dano Físico (Ataque)
-    escolherMelhor('dano_atk', '⚔️ Dano Físico (Ataque)', 'Ataque físico devastador para derrubar alvos com baixa defesa física.', (p) => p.funcao?.id === 'dano_atk');
+    escolherMelhor(
+      'dano_atk',
+      '⚔️ Dano Físico (Ataque)',
+      'Ataque físico devastador para derrubar alvos com baixa defesa física.',
+      (p) => p.funcao?.id === 'dano_atk',
+      (p) => (p.statsAtuais.atk * 2.0 + p.statsAtuais.speed * 1.2) + (p.notaFinal * 50)
+    );
 
     // Slot 6: Versátil / Coringa / Mega
-    escolherMelhor('versatil', '⚡ Versátil / Coringa / Mega', 'Fechamento de time flexível ou usuário de Mega Evolução de alta nota.', (p) => p.temMega || p.funcao?.id === 'dano_misto' || p.notaFinal >= 3.5);
+    escolherMelhor(
+      'versatil',
+      '⚡ Versátil / Coringa / Mega',
+      'Fechamento de time flexível ou usuário de Mega Evolução de alta nota.',
+      (p) => p.temMega || p.funcao?.id === 'dano_misto' || p.notaFinal >= 3.5,
+      (p) => (p.poderCombateAtual * 1.5) + (p.notaFinal * 50)
+    );
 
     // Se ainda restarem slots vazios até 6 (caso a coleção tenha menos funções distintas)
     while (slots.length < 6 && slots.length < avaliados.length) {
-      escolherMelhor(`extra_${slots.length + 1}`, `⭐ Reforço #${slots.length + 1}`, 'Destaque competitivo para compor a equipe.', () => true);
+      escolherMelhor(
+        `extra_${slots.length + 1}`,
+        `⭐ Reforço #${slots.length + 1}`,
+        'Destaque competitivo para compor a equipe.',
+        () => true,
+        (p) => (p.poderCombateAtual * 1.0) + (p.notaFinal * 50)
+      );
     }
 
     const notas = slots.map((s) => s.pokemon.notaFinal || 0);
@@ -642,14 +860,18 @@
     else if (notaMedia >= 3.5) tier = 'Tier S (Equipe Muito Forte)';
     else if (notaMedia >= 3.3) tier = 'Tier A (Equipe Sólida)';
 
-    const motivoFarm = `🌾 ${farmLead.nome} foi eleito o Lead de Farm por apresentar maior velocidade (SPE ${farmLead.ivs?.speed || 16}/32) e dano projetado (Nota ${farmLead.notaFinal.toFixed(2)}), garantindo menor tempo para derrotar monstros (TTK mínimo).`;
-
     return {
       slots,
       farmLead,
+      farmLeadAtual,
+      farmLeadPotencial,
+      comparativoFarm,
       notaMedia,
       tier,
-      motivoFarm
+      motivoFarm,
+      motivoFarmAtual,
+      motivoFarmPotencial,
+      modo
     };
   }
 
@@ -659,7 +881,9 @@
     if (!pk) return null;
     const p = pk.melhorFormaFinal ? pk : (avaliarPokemon(pk) || pk);
 
-    const nota = Number(p.notaFinal || p.melhorFormaFinal?.notaFinal || p.notaAtual || p.nota || 2.5);
+    const notaInformada = Math.max(Number(pk.notaFinal) || 0, Number(pk.nota) || 0, Number(pk.notaAtual) || 0);
+    const notaCalculada = Number(p.notaFinal || p.melhorFormaFinal?.notaFinal || p.notaAtual || p.nota || 0);
+    const nota = Math.max(notaInformada, notaCalculada) || 2.5;
     const qualidade = Number(p.qualidade ?? p.quality ?? 1.0);
     const potencia = Number(p.potencia ?? 1);
     const shiny = Boolean(p.shiny || p.isShiny);
@@ -755,22 +979,49 @@
 
   const TAXA_MERCADO_PADRAO = 15; // 15% de taxa cobrada pelo mercado do jogo
 
-  function calcularPrecoVendaFlip({ precoCompra, margemPct = 15, taxaMercadoPct = TAXA_MERCADO_PADRAO, moeda = 'gold' }) {
-    const pc = Number(precoCompra) || 0;
+  function calcularPrecoVendaFlip({
+    precoCompra,
+    margemPct = 15,
+    taxaMercadoPct = TAXA_MERCADO_PADRAO,
+    moeda = 'gold',
+    pokemon = null
+  }) {
+    let pc = Number(precoCompra) || 0;
     const m = Math.max(1, Number(margemPct) || 15);
     const t = Math.max(0, Math.min(50, Number(taxaMercadoPct) || TAXA_MERCADO_PADRAO));
+    const ehGemas = moeda === 'orb';
 
-    // Lucro líquido que o jogador quer limpo no bolso
+    // 1. Preço de venda calculado estritamente pela margem sobre o custo de compra na respectiva moeda
+    const divisor = Math.max(0.01, 1 - (t / 100));
     const lucroLiquidoDesejado = pc * (m / 100);
     const valorLiquidoDesejado = pc + lucroLiquidoDesejado;
+    const precoBrutoMargem = pc > 0 ? (valorLiquidoDesejado / divisor) : 0;
 
-    // Preço bruto no anúncio que, após descontada a taxa t%, entrega exatamente o valor líquido:
-    // precoVenda * (1 - t/100) = valorLiquidoDesejado => precoVenda = valorLiquidoDesejado / (1 - t/100)
-    const divisor = Math.max(0.01, 1 - (t / 100));
-    const precoBruto = valorLiquidoDesejado / divisor;
+    // 2. Piso e Teto Reais de Mercado (Valuation pela Espécie, Nota Competitiva, Qualidade, Potência, IVs e Shiny)
+    let pisoMercado = 0;
+    let tetoMercado = 0;
+    let estMercado = null;
 
-    let precoVendaSugerido = Math.round(precoBruto);
-    if (moeda === 'gold' && precoVendaSugerido >= 1_000_000) {
+    if (pokemon) {
+      const pcParaEst = ehGemas ? (pc * COTACAO_COINS_POR_GEMA) : pc;
+      estMercado = estimarValorMercado(pokemon, pcParaEst);
+      if (estMercado) {
+        pisoMercado = ehGemas ? (estMercado.minGemas || 0) : (estMercado.minCoins || 0);
+        tetoMercado = ehGemas ? (estMercado.maxGemas || 0) : (estMercado.maxCoins || 0);
+      }
+    }
+
+    // REGRA DE OURO DO FLIP (Paridade Estrita de Moedas):
+    // Se comprou em Gemas, vende em Gemas com piso em Gemas!
+    // Se comprou em Coins, vende em Coins com piso em Coins!
+    // NUNCA anunciar abaixo do Piso Real de Mercado!
+    let precoVendaSugerido = Math.max(ehGemas ? Math.ceil(precoBrutoMargem) : Math.round(precoBrutoMargem), pisoMercado);
+
+    if (precoVendaSugerido <= 0 && pisoMercado > 0) {
+      precoVendaSugerido = pisoMercado;
+    }
+
+    if (!ehGemas && precoVendaSugerido >= 1_000_000) {
       precoVendaSugerido = Math.round(precoVendaSugerido / 100_000) * 100_000;
     }
 
@@ -780,7 +1031,7 @@
     const margemRealPct = pc > 0 ? Number(((lucroLiquidoReal / pc) * 100).toFixed(1)) : m;
 
     const fmtMoeda = (val) => {
-      if (moeda === 'orb') return `${Math.round(val)} Gemas`;
+      if (ehGemas) return `${Math.round(val)} Gemas`;
       if (val >= 1_000_000) {
         const mi = val / 1_000_000;
         return Number.isInteger(mi) ? `${mi}M Coins` : `${mi.toFixed(1)}M Coins`;
@@ -792,6 +1043,9 @@
       precoCompra: pc,
       margemPct: m,
       taxaMercadoPct: t,
+      pisoMercado,
+      tetoMercado,
+      estimativaMercado: estMercado,
       lucroLiquidoDesejado,
       precoVendaSugerido,
       taxaPaga,
@@ -800,12 +1054,34 @@
       margemRealPct,
       textoPrecoVenda: fmtMoeda(precoVendaSugerido),
       textoLucroLiquido: fmtMoeda(lucroLiquidoReal),
-      moeda
+      moeda: ehGemas ? 'orb' : 'gold'
     };
   }
 
-  function analisarDestinoPokemon({ pokemon, equipe = [], margemPct = 15, taxaMercadoPct = TAXA_MERCADO_PADRAO, precoCompra = 0, corteTime = 5 }) {
+  function analisarDestinoPokemon({ pokemon, equipe = [], margemPct = 15, taxaMercadoPct = TAXA_MERCADO_PADRAO, precoCompra = 0, corteTime = 5, moeda = null }) {
     if (!pokemon) return null;
+
+    const p = pokemon.melhorFormaFinal ? pokemon : (avaliarPokemon(pokemon) || pokemon);
+
+    // BLINDAGEM ESTRITA: Pokémons na Equipe ou na Coleção são 100% INTOCÁVEIS
+    const ehEquipe = pokemon.slot != null || pokemon.naEquipe === true || pokemon.inTeam === true || pokemon.equipe === true;
+    const ehColecao = Boolean(pokemon.colecao || pokemon.inCollection || pokemon.locked || pokemon.favorito || pokemon.isCollection || pokemon.emColecao);
+
+    if (ehEquipe || ehColecao) {
+      const local = ehEquipe ? `Equipe Titular (Slot #${Number(pokemon.slot ?? 0) + 1})` : 'Coleção Protegida';
+      return {
+        pokemon: p,
+        acao: 'MANTER',
+        ehUpgrade: true,
+        posicaoNoTime: ehEquipe ? (Number(pokemon.slot ?? 0) + 1) : 1,
+        corteTime: corteTime || 5,
+        motivo: `🛡️ INTOCÁVEL (${local}). Pokémons na equipe ou coleção nunca são colocados à venda! Mova manualmente para o Depot se desejar vender.`,
+        membroSubstituido: null,
+        flip: null,
+        intocavel: true
+      };
+    }
+
     const extrairNota = (obj) => {
       if (!obj) return 0;
       if (obj.notaFinal != null) return Number(obj.notaFinal);
@@ -814,7 +1090,6 @@
       return Number(av?.notaFinal || av?.notaAtual || 0);
     };
 
-    const p = pokemon.melhorFormaFinal ? pokemon : (avaliarPokemon(pokemon) || pokemon);
     const notaP = extrairNota(pokemon);
 
     const equipeAvaliados = (Array.isArray(equipe) ? equipe : [])
@@ -871,7 +1146,8 @@
       precoCompra,
       margemPct,
       taxaMercadoPct,
-      moeda: pokemon.moeda || 'gold'
+      moeda: moeda || pokemon.moeda || 'gold',
+      pokemon: p
     });
 
     return {

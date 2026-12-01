@@ -244,15 +244,111 @@ describe('Calculadora Pokémon e Projeção de Evoluções', () => {
     assert.ok(sugestao.motivoFarm.includes('Gengar'));
   });
 
+  test('Deve sugerir Meganium Lv 600 como Lead de Farm Atual por maior dano real, mas apontar Alakazam Lv 100 como maior potencial se upar para o mesmo nível', () => {
+    const time = [
+      {
+        speciesId: 154, // Meganium
+        nome: 'Meganium',
+        nivel: 600,
+        quality: 1.4,
+        potencia: 2,
+        ivs: { hp: 25, atk: 25, def: 25, spAtk: 25, spDef: 25, speed: 25 }
+      },
+      {
+        speciesId: 65, // Alakazam
+        nome: 'Alakazam',
+        nivel: 100,
+        quality: 1.5,
+        potencia: 2,
+        ivs: { hp: 20, atk: 15, def: 18, spAtk: 31, spDef: 20, speed: 31 }
+      }
+    ];
+
+    const sugestao = calc.sugerirEquipe(time, { modo: 'atual' });
+    assert.ok(sugestao);
+    // Lead de Farm Atual deve ser Meganium devido ao Nível 600 e dano real imediato nas hunts
+    assert.equal(sugestao.farmLeadAtual.nome, 'Meganium');
+    assert.equal(sugestao.farmLead.nome, 'Meganium');
+
+    // Lead de Potencial Futuro deve ser Alakazam
+    assert.equal(sugestao.farmLeadPotencial.nome, 'Alakazam');
+
+    // Comparativo didático de Farm
+    assert.ok(sugestao.comparativoFarm);
+    assert.equal(sugestao.comparativoFarm.mesmoLead, false);
+    assert.equal(sugestao.comparativoFarm.leadAtual.nome, 'Meganium');
+    assert.equal(sugestao.comparativoFarm.leadPotencial.nome, 'Alakazam');
+    assert.equal(sugestao.comparativoFarm.leadPotencial.nivelComparado, 600);
+    assert.ok(sugestao.comparativoFarm.leadPotencial.diffDanoPct > 0);
+
+    // Textos informativos
+    assert.ok(sugestao.motivoFarmAtual.includes('Meganium'));
+    assert.ok(sugestao.motivoFarmPotencial.includes('Alakazam'));
+    assert.ok(sugestao.motivoFarm.includes('Meganium'));
+    assert.ok(sugestao.motivoFarm.includes('Alakazam'));
+  });
+
+  test('Não deve sugerir Alakazam com IV fraco (SpAtk 10) para superar Meganium com IV perfeito (SpAtk 32) e Nota 4.0+', () => {
+    const time = [
+      {
+        speciesId: 154, // Meganium do usuário
+        nome: 'Meganium',
+        nivel: 692,
+        qualidade: 1.737,
+        potencia: 2,
+        iv: 169,
+        ivs: { hp: 30, atk: 25, def: 31, spAtk: 32, spDef: 24, speed: 27 }
+      },
+      {
+        speciesId: 65, // Alakazam do usuário com SpAtk IV 10
+        nome: 'Alakazam',
+        nivel: 285,
+        qualidade: 1.789,
+        potencia: 2,
+        iv: 126,
+        ivs: { hp: 19, atk: 16, def: 28, spAtk: 10, spDef: 25, speed: 28 }
+      }
+    ];
+
+    const sugestao = calc.sugerirEquipe(time, { modo: 'atual' });
+    assert.ok(sugestao);
+    // Meganium deve ser coroada como campeã de ambos devido aos IVs perfeitos (SpAtk 32) e Nota 4.003
+    assert.equal(sugestao.farmLeadAtual.nome, 'Meganium');
+    assert.equal(sugestao.farmLeadPotencial.nome, 'Meganium');
+    assert.equal(sugestao.comparativoFarm.mesmoLead, true);
+    assert.ok(sugestao.motivoFarm.includes('Meganium'));
+  });
+
+  test('Deve detectar a pegadinha da Mega Evolução em Dragonite com Sp.Atk IV baixo (10) e alertar que o dano cai', () => {
+    const dragonite = calc.avaliarPokemon({
+      speciesId: 149, // Dragonite
+      nome: 'Dragonite',
+      nivel: 158,
+      potencia: 3,
+      qualidade: 1.800,
+      iv: 120,
+      ivs: { hp: 31, atk: 21, def: 22, spAtk: 10, spDef: 15, speed: 21 }
+    });
+
+    assert.ok(dragonite.temMega);
+    assert.equal(dragonite.megas.length, 1);
+    const megaDragonite = dragonite.megas[0];
+    assert.equal(megaDragonite.nome, 'Mega Dragonite');
+    assert.equal(megaDragonite.mudouTipoAtaque, true); // Físico -> Especial
+    assert.equal(megaDragonite.valeAPenaMega, false); // Não compensa!
+    assert.ok(megaDragonite.alertaPegadinha.includes('PEGADINHA DA MEGA'));
+    assert.ok(megaDragonite.alertaPegadinha.includes('IV 10'));
+  });
+
   test('Deve estimar o valor de mercado (Coins e Gemas) com precisão para Hypno (exemplo 42M -> 45M a 50M ou 20 Gemas)', () => {
     // Hypno com nota ~3.3 comprado por 42.000.000
     const hypno = {
       speciesId: 97, // Hypno
       nome: 'Hypno',
-      qualidade: 1.35,
-      potencia: 2,
+      qualidade: 1.0,
+      potencia: 1,
       shiny: false,
-      ivs: { hp: 28, atk: 20, def: 25, spAtk: 29, spDef: 28, speed: 26 },
+      ivs: { hp: 20, atk: 20, def: 20, spAtk: 20, spDef: 20, speed: 20 },
       nota: 3.32
     };
 

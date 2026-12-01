@@ -160,4 +160,56 @@ describe('Sniper: disparo no horário da liberação', () => {
     assert.deepEqual(comprasDo(m), [], 'item não deve ser comprado por regra de pokémon');
     assert.equal(m.postagensDo('reivindicar').length, 0);
   });
+
+  test('anúncio de pokémon com campo categoria/category (28M vs teto 200M) não é confundido com item', async () => {
+    const regra200M = regraPokemon({ maxGold: 200_000_000, alvo: '', especieId: 0 });
+    const m = await sniperLigado({ regras: [regra200M], saldo: 500_000_000 });
+    m.pacote({
+      t: 'market',
+      aba: 'anuncios',
+      anuncios: [{
+        id: 9010,
+        categoria: 'pokemon',
+        ficha: { speciesId: 6, nome: 'Charizard', level: 100 },
+        preco: 28_000_000,
+        moeda: 'gold',
+        qtd: 1,
+        compravelEm: 0,
+        estado: 'aberto'
+      }]
+    });
+    m.comando({ tipo: 'reivindicacao', id: 9010, ok: true });
+    assert.deepEqual(comprasDo(m).map((c) => c.id), [9010]);
+  });
+
+  test('atualizar regras com o sniper ligado reavalia ofertas anteriores (ex: após subir teto ou saldo)', async () => {
+    const m = await sniperLigado({ regras: [regraPokemon({ maxGold: 5000 })], saldo: 500 });
+    const oferta28M = { ...anuncioPokemon(0), id: 9011, preco: 28_000_000 };
+    m.pacote({ t: 'market', aba: 'anuncios', anuncios: [oferta28M] });
+    // Falhou por saldo ou teto; agora aumenta saldo e atualiza regra
+    m.pacote({ t: 'estado', servidorAgora: m.agora(), gold: 300_000_000 });
+    m.comando({ tipo: 'sniper', ativo: true, regras: [regraPokemon({ maxGold: 200_000_000 })], margemMs: MARGEM });
+    m.pacote({ t: 'market', aba: 'anuncios', anuncios: [oferta28M] });
+    m.comando({ tipo: 'reivindicacao', id: 9011, ok: true });
+    assert.deepEqual(comprasDo(m).map((c) => c.id), [9011]);
+  });
+
+  test('varredura consulta market.listar para regras de pokemon e flip (páginas 0 e 1 quando genérica)', async () => {
+    const m = await criarMotor();
+    m.comando({
+      tipo: 'sniper',
+      ativo: true,
+      regras: [
+        regraPokemon({ maxGold: 200_000_000, especieId: 0 }),
+        { id: 'f1', ativa: true, tipo: 'flip', maxGold: 200_000_000, descontoFlip: 70, semOutland: false }
+      ],
+      margemMs: MARGEM,
+      varreduraSeg: 20
+    });
+    m.avancar(2000);
+    const listagens = m.enviadosDo('market.listar');
+    assert.ok(listagens.some((p) => p.pagina === 0 && p.semOutland === true), 'deve consultar página 0');
+    assert.ok(listagens.some((p) => p.pagina === 1), 'deve consultar página 1 para busca genérica');
+    assert.ok(listagens.some((p) => p.semOutland === false), 'regra flip com semOutland: false deve enviar semOutland: false');
+  });
 });
