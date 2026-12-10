@@ -73,6 +73,34 @@
     return stats;
   }
 
+  function fatiasNascimentoPorStat(pk) {
+    if (!pk) return [];
+    const speciesId = Number(pk.speciesId || pk.id || 0);
+    const esp = speciesId ? ESPECIES[speciesId] : null;
+    const b = pk.bases ? basesDe(pk.bases) : (esp ? {
+      hp: esp.baseHp, atk: esp.baseAtk, def: esp.baseDef,
+      spAtk: esp.baseSpAtk, spDef: esp.baseSpDef, speed: esp.baseSpeed
+    } : null);
+    if (!b) return [];
+    const q = Math.min(1.8, Math.max(0.8, Number(pk.quality ?? pk.qualidade) || 1));
+    const p = Math.min(5, Math.max(1, Math.round(Number(pk.potencia) || 1)));
+    const shiny = Boolean(pk.shiny || pk.isShiny);
+    const ivs = pk.ivs || (pk.iv != null ? ivsDeSoma(pk.iv) : ivsDeSoma(96));
+    const mult = multDeNascenca(p, shiny);
+    const partes = [];
+    let soma = 0;
+    for (const k of STAT_KEYS) {
+      const v = Number(ivs[k] ?? 16);
+      const valor = Math.round((b[k] + 2 * v) * (q ** EXPO_QUALIDADE[k]) * mult);
+      partes.push({ key: k, valor, iv: v, base: b[k] });
+      soma += valor;
+    }
+    const div = soma > 0 ? soma : 1;
+    return partes
+      .map((x) => ({ ...x, pct: x.valor / div }))
+      .sort((a, b2) => b2.pct - a.pct || b2.valor - a.valor);
+  }
+
   function limitesForca({ bases } = {}) {
     const minIvs = Object.fromEntries(STAT_KEYS.map((k) => [k, 1]));
     const maxIvs = Object.fromEntries(STAT_KEYS.map((k) => [k, 32]));
@@ -279,10 +307,10 @@
       const hp = Number(ivs.hp) || 0;
       const def = Number(ivs.def) || 0;
       const spDef = Number(ivs.spDef) || 0;
-      ivPrincipal = Math.max(hp, def, spDef);
-      nomeIvPrincipal = 'HP/Defesa';
+      ivPrincipal = Math.min(hp, def, spDef);
+      nomeIvPrincipal = 'HP/DEF/SP.DEF';
       if (minIvChave > 0) {
-        ivsOk = (hp >= minIvChave) || (def >= minIvChave) || (spDef >= minIvChave);
+        ivsOk = (hp >= minIvChave) && (def >= minIvChave) && (spDef >= minIvChave);
       }
     } else if (funcao.id === 'dano_spatk') {
       ivPrincipal = Number(ivs.spAtk) || 0;
@@ -1162,6 +1190,189 @@
     };
   }
 
+  function parsearFichaTexto(texto) {
+    const raw = String(texto || '').trim();
+    if (!raw) return null;
+    const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const nRaw = norm(raw);
+
+    // Espécie: procura a espécie de nome mais longo presente no texto (ex: Mega Charizard X antes de Charizard)
+    let speciesId = null;
+    let melhorLen = 0;
+    for (const esp of Object.values(ESPECIES)) {
+      if (!esp || !esp.nome) continue;
+      const nEsp = norm(esp.nome);
+      if (nEsp.length > melhorLen) {
+        const rx = new RegExp(`(?:^|[^a-z0-9])${nEsp.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|[^a-z0-9])`);
+        if (rx.test(nRaw)) {
+          melhorLen = nEsp.length;
+          speciesId = esp.id;
+        }
+      }
+    }
+
+    const mNv = raw.match(/(?:Nv\.?|N[ií]vel|Lv\.?)\s*(\d+)/i);
+    const nivel = mNv ? Math.max(1, Number(mNv[1])) : 100;
+
+    const mPot = raw.match(/\bP([1-5])\b/i);
+    const potencia = mPot ? Number(mPot[1]) : 1;
+
+    const mQual = raw.match(/qualidade\s*[:\-]?\s*([0-9]+[.,][0-9]+)/i);
+    const quality = mQual ? Math.max(0.8, Math.min(1.8, parseFloat(mQual[1].replace(',', '.')))) : 1.0;
+
+    const shiny = /✨|\bshiny\b/i.test(raw);
+    const tmAoe = /\baoe\b|tm\s*aoe/i.test(raw);
+    const tmElemental = /z[\s\-]?move/i.test(raw);
+
+    const extrairIv = (rxLista) => {
+      for (const rx of rxLista) {
+        const m = raw.match(rx);
+        if (m) return Math.max(1, Math.min(32, Number(m[1])));
+      }
+      return null;
+    };
+
+    const ivs = {
+      hp: extrairIv([/\bHP\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i, /\bIV\s*HP\s*[:\-]?\s*(\d{1,2})/i]),
+      atk: extrairIv([/\bATK\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i, /\bAtaque\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i]),
+      def: extrairIv([/\bDEF\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i, /\bDefesa\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i]),
+      spAtk: extrairIv([/\bSP\.?\s*ATK\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i]),
+      spDef: extrairIv([/\bSP\.?\s*DEF\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i]),
+      speed: extrairIv([/\bSPD\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i, /\bVelocidade\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i])
+    };
+
+    // Formato compacto: 31/31/20/11/23/21
+    const mBarra = raw.match(/\b(\d{1,2})\/(\d{1,2})\/(\d{1,2})\/(\d{1,2})\/(\d{1,2})\/(\d{1,2})\b/);
+    if (mBarra) {
+      const ks = ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed'];
+      ks.forEach((k, idx) => {
+        if (ivs[k] == null) ivs[k] = Math.max(1, Math.min(32, Number(mBarra[idx + 1])));
+      });
+    }
+
+    for (const k of STAT_KEYS) if (ivs[k] == null) ivs[k] = 16;
+
+    return { speciesId, nivel, potencia, quality, shiny, tmAoe, tmElemental, ivs };
+  }
+
+  function avaliarCompraOferta({
+    speciesId = 4,
+    nivel = 100,
+    quality = 1.0,
+    potencia = 1,
+    shiny = false,
+    ivs = null,
+    tmAoe = false,
+    tmElemental = false,
+    precoOferecido = 0,
+    moeda = 'gold'
+  } = {}) {
+    const esp = ESPECIES[Number(speciesId)] || ESPECIES[4];
+    const ivsNorm = ivs || { hp: 16, atk: 16, def: 16, spAtk: 16, spDef: 16, speed: 16 };
+    const avaliacao = avaliarPokemon({
+      speciesId: esp.id,
+      nome: esp.nome,
+      nivel: Number(nivel) || 100,
+      quality: Number(quality) || 1.0,
+      potencia: Number(potencia) || 1,
+      shiny: Boolean(shiny),
+      ivs: ivsNorm
+    });
+    if (!avaliacao) return null;
+
+    const est = estimarValorMercado(avaliacao);
+    let minCoins = est ? est.minCoins : 6_000_000;
+    let maxCoins = est ? est.maxCoins : 14_000_000;
+    if (tmElemental) { minCoins += 25_000_000; maxCoins += 50_000_000; }
+    if (tmAoe) { minCoins += 35_000_000; maxCoins += 70_000_000; }
+
+    const minGemas = Math.max(1, Math.round(minCoins / COTACAO_COINS_POR_GEMA));
+    const maxGemas = Math.max(minGemas, Math.round(maxCoins / COTACAO_COINS_POR_GEMA));
+
+    const val = Math.max(0, Number(precoOferecido) || 0);
+    const precoCoins = moeda === 'orb' ? Math.round(val * COTACAO_COINS_POR_GEMA) : Math.round(val);
+    const precoGemas = moeda === 'orb' ? val : Math.round((val / COTACAO_COINS_POR_GEMA) * 10) / 10;
+
+    let veredito = 'JUSTO';
+    let titulo = '🟡 Informe o valor oferecido para avaliar';
+    let classe = 'neutro';
+    let diffPct = 0;
+
+    if (precoCoins > 0) {
+      const meio = (minCoins + maxCoins) / 2;
+      diffPct = Math.round(((precoCoins - meio) / Math.max(1, meio)) * 100);
+      if (precoCoins <= minCoins * 0.9) {
+        veredito = 'COMPENSA';
+        titulo = `🟢 COMPENSA MUITO! (${Math.abs(diffPct)}% abaixo da média)`;
+        classe = 'bom';
+      } else if (precoCoins <= maxCoins) {
+        veredito = 'JUSTO';
+        titulo = '🟢 COMPENSA / PREÇO JUSTO (Dentro da faixa de mercado)';
+        classe = 'bom';
+      } else if (precoCoins <= maxCoins * 1.25) {
+        veredito = 'NEGOCIAR';
+        titulo = `🟡 NO LIMITE / NEGOCIAR (+${diffPct}% acima da média)`;
+        classe = 'alerta';
+      } else {
+        veredito = 'CARO';
+        titulo = `🔴 NÃO COMPENSA — ESTÁ CARO (+${diffPct}% acima da média)`;
+        classe = 'caro';
+      }
+    }
+
+    const pontosPositivos = [];
+    const pontosAtencao = [];
+    const notaF = avaliacao.melhorFormaFinal?.notaFinal || avaliacao.notaAtual || 0;
+
+    if (potencia >= 4) pontosPositivos.push(`Potência P${potencia} (${potencia === 5 ? '+100%' : '+25%'} em todos os stats)`);
+    else if (potencia === 1) pontosAtencao.push('Potência P1 (sem bônus de potência)');
+
+    if (quality >= 1.45) pontosPositivos.push(`Qualidade ${Number(quality).toFixed(3).replace('.', ',')} (faixa Rara/Épica/Lendária)`);
+    else if (quality < 1.0) pontosAtencao.push(`Qualidade ${Number(quality).toFixed(3).replace('.', ',')} (abaixo de 1,00 — fraca)`);
+
+    if (shiny) pontosPositivos.push('Shiny (×3 em todos os stats)');
+    else pontosAtencao.push('Não é Shiny (um Shiny P1 já tem ×3 nos stats)');
+
+    if (tmElemental || tmAoe) {
+      const tms = [tmElemental ? 'Z-Move' : '', tmAoe ? 'TM AoE' : ''].filter(Boolean).join(' + ');
+      pontosPositivos.push(`Já possui ${tms} aplicado(s)`);
+    } else {
+      pontosAtencao.push('Sem Z-Move e sem TM AoE aplicados');
+    }
+
+    if (notaF >= 3.5) pontosPositivos.push(`Nota ${notaF.toFixed(3).replace('.', ',')} (passa do piso 3,5 do Mercado)`);
+    else pontosAtencao.push(`Nota ${notaF.toFixed(3).replace('.', ',')} (abaixo do piso 3,5 — difícil de revender sem Shiny/P5)`);
+
+    if (avaliacao.funcao?.id === 'tank') {
+      if (ivsNorm.hp >= 28 && ivsNorm.def >= 28 && ivsNorm.spDef >= 28) {
+        pontosPositivos.push(`Tank completo: HP (${ivsNorm.hp}), DEF (${ivsNorm.def}) e SP.DEF (${ivsNorm.spDef}) todos ≥ 28`);
+      } else {
+        pontosAtencao.push(`Para Tank, o ideal é HP, DEF e SP.DEF ≥ 28 (este tem HP ${ivsNorm.hp} / DEF ${ivsNorm.def} / SP.DEF ${ivsNorm.spDef})`);
+      }
+    }
+    if (avaliacao.funcao?.id === 'dano_atk' && ivsNorm.atk < 20) pontosAtencao.push(`ATK IV ${ivsNorm.atk} baixo para atacante físico`);
+    if (avaliacao.funcao?.id === 'dano_spatk' && ivsNorm.spAtk < 20) pontosAtencao.push(`SP.ATK IV ${ivsNorm.spAtk} baixo para atacante especial`);
+    if (avaliacao.funcao?.id === 'dano_misto' && Math.min(ivsNorm.atk, ivsNorm.spAtk) < 15) {
+      pontosAtencao.push(`IV ofensivo desigual (ATK ${ivsNorm.atk} / SP.ATK ${ivsNorm.spAtk})`);
+    }
+
+    return {
+      avaliacao,
+      minCoins,
+      maxCoins,
+      minGemas,
+      maxGemas,
+      precoCoins,
+      precoGemas,
+      veredito,
+      titulo,
+      classe,
+      diffPct,
+      pontosPositivos,
+      pontosAtencao
+    };
+  }
+
   return {
     STAT_KEYS,
     NOTA_MINIMA_VALE_A_PENA,
@@ -1174,6 +1385,7 @@
     ivsDeSoma,
     somaStatsNascimento,
     calcularStatsNivel,
+    fatiasNascimentoPorStat,
     scoreForca,
     limitesScoreEspecie,
     calcularNota,
@@ -1187,6 +1399,8 @@
     sugerirEquipe,
     estimarValorMercado,
     calcularPrecoVendaFlip,
-    analisarDestinoPokemon
+    analisarDestinoPokemon,
+    parsearFichaTexto,
+    avaliarCompraOferta
   };
 });

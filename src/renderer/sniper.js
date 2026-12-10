@@ -427,9 +427,89 @@ const sugestoesPendentes = [];
 const filtrosFuncaoSniper = new Set(['todas']);
 let termoBuscaSniper = '';
 
+function nomeContaSniper(idx) {
+  return config?.contas?.[idx]?.nome || `Conta ${idx + 1}`;
+}
+
+function contasDaSugestao(s) {
+  const lista = Array.isArray(s?.contas) && s.contas.length ? s.contas : [s?.conta ?? 0];
+  return [...new Set(lista.map(Number).filter((n) => !Number.isNaN(n)))].sort((a, b) => a - b);
+}
+
+function criarBarraContasSugestao(s, aoTrocar) {
+  const contasLista = contasDaSugestao(s);
+  if (!contasLista.includes(s.conta)) s.conta = contasLista[0];
+
+  const multi = contasLista.length > 1;
+  if (!multi) s.ambos = false;
+
+  const pills = contasLista.map((idx) => {
+    const cor = CORES_CONTAS[idx % CORES_CONTAS.length];
+    const ativa = !s.ambos && idx === s.conta;
+    return el('button', {
+      type: 'button',
+      class: `sug-conta-pill${ativa ? ' ativa' : ''}`,
+      style: ativa
+        ? `background: ${cor}; border-color: ${cor}; color: #fff;`
+        : `border-color: ${cor}; color: ${cor};`,
+      title: multi ? `Selecionar ${nomeContaSniper(idx)} para comprar` : nomeContaSniper(idx),
+      onclick: (e) => {
+        e.stopPropagation();
+        if (!s.ambos && s.conta === idx) return;
+        s.ambos = false;
+        s.conta = idx;
+        if (typeof aoTrocar === 'function') aoTrocar(idx);
+        else desenharSugestoes();
+      }
+    }, `${ativa && multi ? '✓ ' : ''}${nomeContaSniper(idx)}`);
+  });
+
+  if (multi) {
+    const ambosAtivo = Boolean(s.ambos);
+    pills.push(el('button', {
+      type: 'button',
+      class: `sug-conta-pill sug-conta-pill-ambos${ambosAtivo ? ' ativa' : ''}`,
+      style: ambosAtivo
+        ? 'background: #8B3DFF; border-color: #8B3DFF; color: #fff;'
+        : 'border-color: #8B3DFF; color: #c084fc;',
+      title: 'Enviar ordem de compra/sorteio para todas as contas deste card',
+      onclick: (e) => {
+        e.stopPropagation();
+        if (s.ambos) return;
+        s.ambos = true;
+        if (typeof aoTrocar === 'function') aoTrocar('ambos');
+        else desenharSugestoes();
+      }
+    }, `${ambosAtivo ? '✓ ' : ''}Ambos`));
+  }
+
+  return el('div', {
+    class: `sug-contas-bar${multi ? ' multi' : ''}`,
+    onclick: (e) => e.stopPropagation()
+  },
+    el('span', { class: 'sug-contas-rotulo' }, multi ? 'Comprar com:' : 'Conta:'),
+    el('div', { class: 'sug-contas-pills' }, ...pills)
+  );
+}
+
 function receberSugestao(i, s) {
-  if (sugestoesPendentes.some((x) => x.conta === i && x.id === s.id)) return;
-  sugestoesPendentes.unshift({ ...s, conta: i, recebidaEm: Date.now(), offset: Date.now() - (s.agoraServidor || Date.now()) });
+  const existente = sugestoesPendentes.find((x) => x.id === s.id);
+  if (existente) {
+    if (!Array.isArray(existente.contas)) existente.contas = [existente.conta];
+    if (existente.contas.includes(i)) return;
+    existente.contas.push(i);
+    existente.contas.sort((a, b) => a - b);
+    celularSujo.mercado = true;
+    desenharSugestoes();
+    return;
+  }
+  sugestoesPendentes.unshift({
+    ...s,
+    conta: i,
+    contas: [i],
+    recebidaEm: Date.now(),
+    offset: Date.now() - (s.agoraServidor || Date.now())
+  });
   celularSujo.mercado = true;
   desenharSugestoes();
 
@@ -440,7 +520,7 @@ function receberSugestao(i, s) {
 
   window.Sons?.tocarSom('sniper');
 
-  const contaNome = config?.contas?.[i]?.nome || `Conta ${i + 1}`;
+  const contaNome = nomeContaSniper(i);
   const precoStr = `${Number(s.preco).toLocaleString('pt-BR')} ${s.moeda === 'orb' ? 'Gemas' : 'Coins'}`;
   dispararNotificacao({
     titulo: `🎯 Oferta no Sniper (${contaNome})`,
@@ -451,8 +531,28 @@ function receberSugestao(i, s) {
 }
 
 function resolverSugestao(s, aprovar) {
-  const c = contas[s.conta];
-  if (c && c.pronta) c.webview.send('central', { tipo: aprovar ? 'aprovarSugestao' : 'ignorarSugestao', id: s.id });
+  const contasLista = contasDaSugestao(s);
+  if (aprovar) {
+    if (s.ambos && contasLista.length > 1) {
+      for (const idx of contasLista) {
+        const c = contas[idx];
+        if (c && c.pronta) c.webview.send('central', { tipo: 'aprovarSugestao', id: s.id });
+      }
+    } else {
+      const c = contas[s.conta];
+      if (c && c.pronta) c.webview.send('central', { tipo: 'aprovarSugestao', id: s.id });
+      for (const idx of contasLista) {
+        if (idx === s.conta) continue;
+        const outra = contas[idx];
+        if (outra && outra.pronta) outra.webview.send('central', { tipo: 'ignorarSugestao', id: s.id });
+      }
+    }
+  } else {
+    for (const idx of contasLista) {
+      const c = contas[idx];
+      if (c && c.pronta) c.webview.send('central', { tipo: 'ignorarSugestao', id: s.id });
+    }
+  }
   const k = sugestoesPendentes.indexOf(s);
   if (k >= 0) sugestoesPendentes.splice(k, 1);
   celularSujo.mercado = true;
@@ -501,10 +601,16 @@ function abrirDetalhesPokemon(s) {
 
   const subEl = $('#det-poke-subtitulos');
   if (subEl) {
+    const contasLista = contasDaSugestao(s);
     const corConta = CORES_CONTAS[s.conta % CORES_CONTAS.length];
-    const contaNome = config?.contas?.[s.conta]?.nome || `Conta ${s.conta + 1}`;
+    const contaNome = nomeContaSniper(s.conta);
     subEl.replaceChildren(
-      el('span', { class: 'calc-tag-conta', style: `background: ${corConta}; color: #fff;` }, contaNome),
+      contasLista.length > 1
+        ? criarBarraContasSugestao(s, () => {
+            desenharSugestoes();
+            abrirDetalhesPokemon(s);
+          })
+        : el('span', { class: 'calc-tag-conta', style: `background: ${corConta}; color: #fff;` }, contaNome),
       el('span', { class: 'det-tag-nivel' }, `Nv. ${s.nivel || 1}`),
       funcao ? el('span', { class: `calc-badge-funcao funcao-${funcao.id}` }, funcao.rotulo) : null,
       el('span', { class: 'calc-badge-q' }, `Qualidade: ${(Number(s.qualidade) || 1).toFixed(3)}`),
@@ -550,6 +656,39 @@ function abrirDetalhesPokemon(s) {
               ),
               el('div', { class: 'det-iv-track' },
                 el('div', { class: 'det-iv-fill', style: `width: ${pct}%;` })
+              )
+            );
+          })
+        )
+      );
+    }
+
+    // 2.5. Peso de cada stat na nota (soma de nascimento)
+    const ROTULO_STAT_CURTO = { hp: 'HP', atk: 'ATK', def: 'DEF', spAtk: 'SP.ATK', spDef: 'SP.DEF', speed: 'SPD' };
+    const fatias = window.PokemonCalc?.fatiasNascimentoPorStat
+      ? window.PokemonCalc.fatiasNascimentoPorStat({ ...s, ivs: ivs || s.ivs })
+      : [];
+    let pesosEl = null;
+    if (fatias.length > 0) {
+      const top = fatias[0];
+      const maxPct = Math.max(0.01, top.pct);
+      pesosEl = el('div', { class: 'det-secao-bloco det-bloco-pesos' },
+        el('div', { class: 'det-subtitulo-secao' }, '⚖️ Peso de cada stat na nota'),
+        el('div', { class: 'det-pesos-chamada' },
+          `${ROTULO_STAT_CURTO[top.key] || top.key} pesa mais nesta espécie (${Math.round(top.pct * 100)}% da soma de nascimento).`
+        ),
+        el('div', { class: 'det-pesos-grade' },
+          ...fatias.map((f, idx) => {
+            const pctStr = `${Math.round(f.pct * 100)}%`;
+            const largBar = Math.min(100, Math.round((f.pct / maxPct) * 100));
+            return el('div', { class: `det-peso-item${idx === 0 ? ' top' : ''}` },
+              el('div', { class: 'det-peso-topo' },
+                el('span', { class: 'det-peso-stat' }, ROTULO_STAT_CURTO[f.key] || f.key),
+                el('b', { class: 'det-peso-pct' }, pctStr),
+                el('small', { class: 'det-peso-val' }, String(f.valor))
+              ),
+              el('div', { class: 'det-iv-track' },
+                el('div', { class: 'det-peso-fill', style: `width: ${largBar}%;` })
               )
             );
           })
@@ -702,6 +841,7 @@ function abrirDetalhesPokemon(s) {
     corpoEl.replaceChildren(
       projecaoEl,
       ivsEl || '',
+      pesosEl || '',
       golpesEl || '',
       formasMegasEl || '',
       decisaoEl || '',
@@ -735,7 +875,7 @@ function abrirDetalhesPokemon(s) {
           fecharDetalhesPokemon();
           resolverSugestao(s, true);
         }
-      }, falta > 0 ? '🎲 Entrar no Sorteio' : '⚡ Comprar Agora')
+      }, `${falta > 0 ? '🎲 Entrar no Sorteio' : '⚡ Comprar Agora'} (${s.ambos && contasDaSugestao(s).length > 1 ? 'Ambos' : nomeContaSniper(s.conta)})`)
     );
   }
 
@@ -781,8 +921,9 @@ function desenharCardSugestao(s) {
     catalogo.lista.find((x) => x.name.toLowerCase() === String(s.nome).toLowerCase());
   const falta = s.compravelEm ? s.compravelEm - (Date.now() - (s.offset || 0)) : 0;
   const quando = falta > 0 ? `libera em ${Math.ceil(falta / 1000)} s (entra no sorteio)` : 'liberado: compra na hora';
-  const corConta = CORES_CONTAS[s.conta % CORES_CONTAS.length];
-  const contaNome = config?.contas?.[s.conta]?.nome || `Conta ${s.conta + 1}`;
+  const contasLista = contasDaSugestao(s);
+  if (!contasLista.includes(s.conta)) s.conta = contasLista[0];
+  const contaNome = s.ambos && contasLista.length > 1 ? 'Ambos' : nomeContaSniper(s.conta);
 
   const ehPokemon = Boolean(Number(s.speciesId) > 0);
 
@@ -792,6 +933,13 @@ function desenharCardSugestao(s) {
     const finalForma = avaliado?.melhorFormaFinal;
     const notaFinal = avaliado ? avaliado.notaFinal : (Number(s.notaFinal) || notaAtual);
     const funcao = s.funcao || avaliado?.funcao;
+    const ROTULO_STAT_CURTO = { hp: 'HP', atk: 'ATK', def: 'DEF', spAtk: 'SP.ATK', spDef: 'SP.DEF', speed: 'SPD' };
+    const fatiasCard = window.PokemonCalc?.fatiasNascimentoPorStat
+      ? window.PokemonCalc.fatiasNascimentoPorStat({ ...s, ivs: s.ivs || avaliado?.ivs })
+      : [];
+    const resumoPesos = fatiasCard.length
+      ? `⚖️ Peso: ${fatiasCard.slice(0, 3).map((f) => `${ROTULO_STAT_CURTO[f.key] || f.key} ${Math.round(f.pct * 100)}%`).join(' · ')}`
+      : '';
 
     return el('div', {
       class: 'sugestao-revisao card-sugestao-compacto',
@@ -807,13 +955,13 @@ function desenharCardSugestao(s) {
             el('span', { class: 'sug-revisao-nivel' }, `Nv. ${s.nivel || 1}`)
           ),
           el('div', { class: 'sug-revisao-badges' },
-            el('span', { class: 'calc-tag-conta', style: `background: ${corConta}; color: #fff; font-size: 10px;` }, contaNome),
             funcao ? el('span', { class: `calc-badge-funcao funcao-${funcao.id}`, style: 'font-size: 10px; padding: 1px 6px;' }, funcao.rotulo) : null,
             avaliado?.temMega ? el('span', { class: 'det-badge-mega-mini' }, '🔮 Mega') : null,
             (avaliado?.formasFinais?.length || 0) > 1 ? el('span', { class: 'det-badge-formas-mini' }, `🔀 ${avaliado.formasFinais.length} Formas`) : null
           )
         )
       ),
+      criarBarraContasSugestao(s),
       el('div', { class: 'sug-revisao-projecao' },
         el('div', { class: 'sug-revisao-proj-col' }, el('small', {}, 'Nota Atual'), el('b', {}, notaAtual.toFixed(2))),
         el('span', { style: 'color: var(--texto-suave); font-weight: 700;' }, '➔'),
@@ -822,6 +970,7 @@ function desenharCardSugestao(s) {
           el('b', { class: `calc-nota-destaque ${notaFinal >= 3.5 ? '' : 'reprovada'}` }, notaFinal.toFixed(2))
         )
       ),
+      resumoPesos ? el('div', { class: 'sug-peso-resumo', title: 'Peso dos 3 principais stats na nota (soma de nascimento)' }, resumoPesos) : null,
       el('div', { class: 'sug-dica-clique' }, '🔍 Clique no card para ver detalhes completos'),
       el('div', { class: 'sug-revisao-rodape' },
         el('div', { class: 'sug-revisao-preco-box' },
@@ -833,7 +982,7 @@ function desenharCardSugestao(s) {
             type: 'button',
             class: 'sug-revisao-btn-comprar',
             onclick: (e) => { e.stopPropagation(); resolverSugestao(s, true); }
-          }, falta > 0 ? '🎲 Entrar' : '🛒 Comprar'),
+          }, `${falta > 0 ? '🎲 Entrar' : '🛒 Comprar'} (${contaNome})`),
           el('button', {
             type: 'button',
             class: 'sug-revisao-btn-ignorar',
@@ -854,8 +1003,7 @@ function desenharCardSugestao(s) {
       el('div', { class: 'sug-item-ico-wrap' }, it?.icone ? el('img', { src: it.icone, alt: '', class: 'sugestao-item-icone' }) : el('span', {}, '🎒')),
       el('div', { class: 'sug-item-titulos' },
         el('div', { class: 'sug-item-nome-linha' },
-          el('b', { class: 'sug-item-nome' }, `${qtd > 1 ? qtd + '× ' : ''}${s.nome}`),
-          el('span', { class: 'calc-tag-conta', style: `background: ${corConta}; color: #fff;` }, contaNome)
+          el('b', { class: 'sug-item-nome' }, `${qtd > 1 ? qtd + '× ' : ''}${s.nome}`)
         ),
         el('div', { class: 'sug-item-sub' },
           el('span', { class: 'sug-origem-badge' }, s.regraId === 'radar' ? '📡 Radar' : '🎯 Sniper'),
@@ -863,12 +1011,13 @@ function desenharCardSugestao(s) {
         )
       )
     ),
+    criarBarraContasSugestao(s),
     el('div', { class: 'sug-item-rodape' },
       el('div', { class: 'sug-item-preco-box' },
         el('b', { class: 'sug-item-preco-val' }, `${(qtd > 1 ? precoTotal : precoUnitario).toLocaleString('pt-BR')} ${moedaNome}`)
       ),
       el('div', { class: 'sug-item-botoes' },
-        el('button', { class: 'comprar btn-comprar-item-sugestao', onclick: () => resolverSugestao(s, true) }, '🛒 Comprar'),
+        el('button', { class: 'comprar btn-comprar-item-sugestao', onclick: () => resolverSugestao(s, true) }, `${falta > 0 ? '🎲 Entrar' : '🛒 Comprar'} (${contaNome})`),
         el('button', { class: 'discreto btn-ignorar-item-sugestao', onclick: () => resolverSugestao(s, false) }, '✕')
       )
     )
@@ -890,8 +1039,8 @@ function desenharSugestoes() {
     const q = termoBuscaSniper.toLowerCase();
     listaSniper = listaSniper.filter((s) => {
       const nome = String(s.nome || '').toLowerCase();
-      const contaNome = String(config?.contas?.[s.conta]?.nome || '').toLowerCase();
-      return nome.includes(q) || contaNome.includes(q);
+      const bateConta = contasDaSugestao(s).some((idx) => nomeContaSniper(idx).toLowerCase().includes(q));
+      return nome.includes(q) || bateConta;
     });
   }
 
@@ -1104,7 +1253,7 @@ function montarSniper() {
   });
 
   $('#sn-varredura')?.addEventListener('change', (e) => {
-    const val = Math.min(120, Math.max(10, Number(e.target.value) || 20));
+    const val = Math.min(120, Math.max(5, Number(e.target.value) || 20));
     e.target.value = val;
     aplicar({ varreduraSeg: val, varreduraSegundos: val });
   });

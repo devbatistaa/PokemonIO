@@ -10,6 +10,15 @@ function aoMotor(i, tipo, dados) {
     if (!conta.estado || conta.estado.conectado !== dados.conectado) {
       console.info(`[central] ${window.config?.contas?.[i]?.nome || `Conta ${i + 1}`}: ${dados.conectado ? 'conectada ao servidor' : 'sem conexão'}`);
     }
+    if (dados.conectado && window.config?.sniper?.contas?.[i]?.ativo && !dados.ativo) {
+      const agoraSync = Date.now();
+      if (!conta._ultimoSyncSniper || agoraSync - conta._ultimoSyncSniper > 5000) {
+        conta._ultimoSyncSniper = agoraSync;
+        if (typeof window.enviarSniper === 'function') window.enviarSniper();
+      }
+    }
+    const prevBuffs = conta.estado?.tel?.buffs;
+    const prevAtivoNivel = Number(conta.estado?.tel?.ativo?.nivel) || 0;
     conta.estado = { ...dados, recebidoEm: Date.now() };
     if (conta.info) {
       conta.info.textContent = dados.conectado
@@ -19,6 +28,40 @@ function aoMotor(i, tipo, dados) {
     }
     atualizarResumo();
     if (typeof window.pedirDashboard === 'function') window.pedirDashboard();
+
+    const novosBuffs = dados.tel?.buffs;
+    const novoAtivoNivel = Number(dados.tel?.ativo?.nivel) || 0;
+    const mudouBuffXp = Boolean(
+      prevBuffs && novosBuffs && (
+        (Number(novosBuffs.xpPk) || 0) !== (Number(prevBuffs.xpPk) || 0) ||
+        (Number(novosBuffs.xpTr) || 0) !== (Number(prevBuffs.xpTr) || 0)
+      )
+    );
+    const mudouNivelAtivo = novoAtivoNivel > 0 && novoAtivoNivel !== prevAtivoNivel;
+    if ((mudouBuffXp || mudouNivelAtivo) && document.querySelector('#vista-hunts.ativa') && Number(document.querySelector('#hunts-conta')?.value) === i) {
+      if (mudouNivelAtivo) {
+        const dHunts = window.hunts?.dados?.[i];
+        const pkAtivo = dHunts?.pokemons?.find((p) => p.ativo);
+        if (pkAtivo && pkAtivo.nivel !== novoAtivoNivel) {
+          const nivelAnt = Number(pkAtivo.nivel) || 0;
+          if (novoAtivoNivel > nivelAnt && nivelAnt > 0 && pkAtivo.stats) {
+            const fator = novoAtivoNivel / nivelAnt;
+            for (const k of ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed']) {
+              if (Number(pkAtivo.stats[k]) > 0) pkAtivo.stats[k] = Math.round(pkAtivo.stats[k] * fator);
+            }
+            if (Number(pkAtivo.hpCombate) > 0) pkAtivo.hpCombate = Math.round(pkAtivo.hpCombate * fator);
+            if (Number(pkAtivo.maxHp) > 0) pkAtivo.maxHp = Math.round(pkAtivo.maxHp * fator);
+          }
+          pkAtivo.nivel = novoAtivoNivel;
+          const agora = Date.now();
+          if (!conta._ultimoPedirHuntsNivel || agora - conta._ultimoPedirHuntsNivel > 5000) {
+            conta._ultimoPedirHuntsNivel = agora;
+            if (typeof window.pedirHunts === 'function') window.pedirHunts(i);
+          }
+        }
+      }
+      if (typeof window.desenharHunts === 'function') window.desenharHunts();
+    }
   } else if (tipo === 'captura') {
     if (dados.desligou && window.config?.captura?.contas?.[i]) {
       window.config.captura.contas[i] = { ...window.config.captura.contas[i], ativo: false };
@@ -142,6 +185,8 @@ function aoMotor(i, tipo, dados) {
     if (typeof window.aoReceberMg === 'function') window.aoReceberMg(i, dados);
   } else if (tipo === 'minigame') {
     window.central?.salvarDebugMinigame?.({ conta: i, ...dados });
+  } else if (tipo === 'lives') {
+    if (typeof window.receberLives === 'function') window.receberLives(i, dados);
   } else if (tipo === 'pacoteMercadoEnviado') {
     window.central?.salvarDebugMercado?.({ conta: i, ...dados });
     if (typeof window.adicionarLog === 'function') {
@@ -271,6 +316,7 @@ function atualizarResumo() {
     if (typeof window.montarTopCatch === 'function') window.montarTopCatch();
     if (typeof window.montarPainelCelular === 'function') window.montarPainelCelular();
     if (typeof window.montarHunts === 'function') window.montarHunts();
+    if (typeof window.montarLives === 'function') window.montarLives();
     if (typeof window.montarMercado === 'function') window.montarMercado();
     if (typeof window.montarMinigame === 'function') window.montarMinigame();
     if (typeof window.inicializarCalculadoraUI === 'function') window.inicializarCalculadoraUI();

@@ -2,6 +2,16 @@
 // viu (uma vez por versão). Para a próxima atualização: acrescente a versão no topo da lista.
 window.NOVIDADES = [
   {
+    versao: '0.6.8',
+    itens: [
+      ['✨ Caça Shiny durante Buff (Top Catch)', 'Na aba Captura (⚙️ Opções do Top Catch), marque "Pausar Top Catch no Buff Shiny" e digite o nome do Pokémon alvo (ex.: Slakoth). Quando o buff Shiny Lure (marcos de 200/300/400) ativar, a conta pausa o Top Catch, vai para o mapa do alvo e volta automaticamente ao terminar o buff.'],
+      ['🏆 Top Catch: 1º Nível → 2º 4× → 3º 2×', 'As rotas agora seguem ordem de nível primeiro, depois 4× e 2×, sem pular de nível antes de completar todas as espécies do mapa (tempo máx. padrão "Sem limite"), com watchdog anti-travamento e bloco "🕒 Últimas Capturas".'],
+      ['🎯 Sniper Multi-Conta, "Ambos" e Peso dos Stats', 'Anúncios iguais que casam em mais de uma conta ficam agrupados em 1 card com seletor de conta e botão "Ambos". Os cards e detalhes também mostram o peso de cada stat na nota (soma de nascimento).'],
+      ['📺 Lives (Twitch & Kick) + Anti-Tela Azul', 'Seleção de canais e resolução mínima (160p30) na Twitch e Kick, resgate automático de bônus (+15% XP/Captura/Shiny) nas duas plataformas e aceleração de GPU desativada por padrão no Windows para evitar tela azul.'],
+      ['🛍️ Loja no Jogo & Carregamento Limpo', 'Pausa as varreduras do Sniper enquanto você usa a loja/mercado dentro do jogo e limpa cache/Service Worker das contas ao abrir ou clicar em ↻ (mantendo o login).']
+    ]
+  },
+  {
     versao: '0.4.3',
     itens: [
       ['💥 Rotas com Fraqueza Dupla (4×)', 'O recomendador de hunts agora analisa Fraquezas Duplas (4× de dano, 5.5× amplificado no jogo) e prioriza rotas de 1-hit kill com 0 dano recebido.'],

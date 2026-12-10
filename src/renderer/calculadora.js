@@ -579,21 +579,187 @@ function desenharSimulador() {
   }
 }
 
+function parseValorCompra(txt) {
+  const s = String(txt || '').trim().toLowerCase().replace(/\s+/g, '').replace(',', '.');
+  if (!s) return 0;
+  const m = s.match(/^([0-9]+(?:\.[0-9]+)?)([kmb])?$/);
+  if (!m) return Number(s.replace(/[^\d]/g, '')) || 0;
+  const base = parseFloat(m[1]) || 0;
+  const mult = m[2] === 'b' ? 1e9 : m[2] === 'm' ? 1e6 : m[2] === 'k' ? 1e3 : 1;
+  return Math.round(base * mult);
+}
+
+const avaliadorCompra = {
+  speciesId: 154,
+  nivel: 116,
+  quality: 1.485,
+  potencia: 4,
+  shiny: false,
+  tmElemental: false,
+  tmAoe: false,
+  ivs: { hp: 31, atk: 31, def: 20, spAtk: 11, spDef: 23, speed: 21 },
+  preco: '',
+  moeda: 'orb'
+};
+
+function sincronizarInputsAvaliador() {
+  const setVal = (id, v) => { const x = $(id); if (x) x.value = v; };
+  const setChk = (id, v) => { const x = $(id); if (x) x.checked = Boolean(v); };
+  setVal('#calc-av-nivel', avaliadorCompra.nivel);
+  setVal('#calc-av-qualidade', Number(avaliadorCompra.quality).toFixed(3));
+  setVal('#calc-av-potencia', String(avaliadorCompra.potencia));
+  setChk('#calc-av-shiny', avaliadorCompra.shiny);
+  setChk('#calc-av-zmove', avaliadorCompra.tmElemental);
+  setChk('#calc-av-aoe', avaliadorCompra.tmAoe);
+  for (const k of ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed']) {
+    setVal(`#calc-av-iv-${k}`, avaliadorCompra.ivs[k] ?? 16);
+  }
+}
+
+function desenharAvaliadorCompra() {
+  if (!window.PokemonCalc || typeof window.PokemonCalc.avaliarCompraOferta !== 'function') return;
+  const esp = window.PokemonCalc.ESPECIES[avaliadorCompra.speciesId] || window.PokemonCalc.ESPECIES[154] || window.PokemonCalc.ESPECIES[4];
+  if (!esp) return;
+
+  const elNome = $('#calc-av-nome');
+  if (elNome) elNome.textContent = `${esp.nome} #${esp.id}`;
+  const imgAv = $('#calc-av-img');
+  if (imgAv) {
+    const spr = spriteDaEspecie(esp.id, 'calc-sim-sprite');
+    imgAv.replaceWith(spr);
+    spr.id = 'calc-av-img';
+  }
+  const tiposWrap = $('#calc-av-tipos');
+  if (tiposWrap) {
+    tiposWrap.replaceChildren(...(esp.tipos || []).map((t) => el('span', { class: `chip-tipo tipo-${t.toLowerCase()}` }, t)));
+  }
+
+  const precoNum = parseValorCompra(avaliadorCompra.preco);
+  const res = window.PokemonCalc.avaliarCompraOferta({
+    speciesId: esp.id,
+    nivel: avaliadorCompra.nivel,
+    quality: avaliadorCompra.quality,
+    potencia: avaliadorCompra.potencia,
+    shiny: avaliadorCompra.shiny,
+    ivs: avaliadorCompra.ivs,
+    tmAoe: avaliadorCompra.tmAoe,
+    tmElemental: avaliadorCompra.tmElemental,
+    precoOferecido: precoNum,
+    moeda: avaliadorCompra.moeda
+  });
+
+  const box = $('#calc-av-resultado');
+  if (!box || !res) return;
+
+  const fmtCoins = (v) => {
+    if (v >= 1e9) return `${(v / 1e9).toFixed(2).replace('.', ',')}B`;
+    if (v >= 1e6) return `${(v / 1e6).toFixed(1).replace('.', ',')}M`;
+    if (v >= 1e3) return `${(v / 1e3).toFixed(1).replace('.', ',')}K`;
+    return String(Math.round(v));
+  };
+
+  const notaAtual = res.avaliacao.notaAtual?.toFixed(3).replace('.', ',') || '—';
+  const notaFinal = res.avaliacao.melhorFormaFinal?.notaFinal?.toFixed(3).replace('.', ',') || notaAtual;
+  const ivTot = Object.values(avaliadorCompra.ivs).reduce((s, v) => s + (Number(v) || 0), 0);
+
+  box.replaceChildren(
+    el('div', { class: `calc-av-veredito-banner ${res.classe}` }, res.titulo),
+    el('div', { class: 'calc-av-metricas' },
+      el('div', { class: 'calc-av-metrica' },
+        el('small', {}, 'Faixa Justa Estimada'),
+        el('b', {}, `${fmtCoins(res.minCoins)} – ${fmtCoins(res.maxCoins)} Coins (${res.minGemas}–${res.maxGemas} 💎)`)
+      ),
+      el('div', { class: 'calc-av-metrica' },
+        el('small', {}, 'Valor Oferecido'),
+        el('b', {}, res.precoCoins > 0 ? `${fmtCoins(res.precoCoins)} Coins (${res.precoGemas} 💎)` : 'Informe o valor ao lado')
+      ),
+      el('div', { class: 'calc-av-metrica' },
+        el('small', {}, 'Nota / Vocação'),
+        el('b', {}, `Nota ${notaFinal} · ${res.avaliacao.funcao?.rotulo || '—'}`)
+      ),
+      el('div', { class: 'calc-av-metrica' },
+        el('small', {}, 'IVs Somados'),
+        el('b', {}, `${ivTot}/192 (${res.avaliacao.melhorFormaFinal?.nome || esp.nome})`)
+      )
+    ),
+    res.pontosPositivos.length ? el('div', {},
+      el('strong', { style: 'font-size: 12px; color: #86efac;' }, '✅ Pontos Positivos'),
+      el('ul', { class: 'calc-av-lista' }, ...res.pontosPositivos.map((p) => el('li', {}, p)))
+    ) : null,
+    res.pontosAtencao.length ? el('div', {},
+      el('strong', { style: 'font-size: 12px; color: #fca5a5;' }, '⚠️ Pontos de Atenção'),
+      el('ul', { class: 'calc-av-lista' }, ...res.pontosAtencao.map((p) => el('li', {}, p)))
+    ) : null
+  );
+}
+
 function ativarAbaCalculadora(aba) {
   calculadora.abaAtiva = aba;
   $('#calc-aba-capturados')?.classList.toggle('ativa', aba === 'capturados');
   $('#calc-aba-simulador')?.classList.toggle('ativa', aba === 'simulador');
+  $('#calc-aba-avaliar')?.classList.toggle('ativa', aba === 'avaliar');
   const painelCap = $('#calc-painel-capturados');
   if (painelCap) painelCap.hidden = aba !== 'capturados';
   const painelSim = $('#calc-painel-simulador');
   if (painelSim) painelSim.hidden = aba !== 'simulador';
+  const painelAv = $('#calc-painel-avaliar');
+  if (painelAv) painelAv.hidden = aba !== 'avaliar';
   if (aba === 'capturados') desenharCalculadora();
-  else desenharSimulador();
+  else if (aba === 'simulador') desenharSimulador();
+  else desenharAvaliadorCompra();
 }
 
 function inicializarCalculadoraUI() {
   $('#calc-aba-capturados')?.addEventListener('click', () => ativarAbaCalculadora('capturados'));
   $('#calc-aba-simulador')?.addEventListener('click', () => ativarAbaCalculadora('simulador'));
+  $('#calc-aba-avaliar')?.addEventListener('click', () => ativarAbaCalculadora('avaliar'));
+
+  const lerFichaColada = () => {
+    const txt = $('#calc-av-colar')?.value || '';
+    const parsed = window.PokemonCalc?.parsearFichaTexto?.(txt);
+    const st = $('#calc-av-parse-status');
+    if (!parsed) {
+      if (st) st.textContent = 'Cole o texto da ficha primeiro.';
+      return;
+    }
+    if (parsed.speciesId) avaliadorCompra.speciesId = parsed.speciesId;
+    avaliadorCompra.nivel = parsed.nivel;
+    avaliadorCompra.quality = parsed.quality;
+    avaliadorCompra.potencia = parsed.potencia;
+    avaliadorCompra.shiny = parsed.shiny;
+    avaliadorCompra.tmAoe = parsed.tmAoe;
+    avaliadorCompra.tmElemental = parsed.tmElemental;
+    avaliadorCompra.ivs = parsed.ivs;
+    sincronizarInputsAvaliador();
+    desenharAvaliadorCompra();
+    if (st) st.textContent = parsed.speciesId ? '✅ Ficha lida com sucesso!' : '⚠️ Espécie não identificada no texto — selecione manualmente.';
+  };
+  $('#calc-av-btn-ler')?.addEventListener('click', lerFichaColada);
+  $('#calc-av-colar')?.addEventListener('paste', () => setTimeout(lerFichaColada, 20));
+  $('#calc-av-escolher-especie')?.addEventListener('click', () => {
+    if (typeof window.abrirEspecies === 'function') {
+      window.abrirEspecies((esp) => {
+        if (esp && esp.id) {
+          avaliadorCompra.speciesId = esp.id;
+          desenharAvaliadorCompra();
+        }
+      });
+    }
+  });
+  $('#calc-av-nivel')?.addEventListener('input', (e) => { avaliadorCompra.nivel = Number(e.target.value) || 1; desenharAvaliadorCompra(); });
+  $('#calc-av-qualidade')?.addEventListener('input', (e) => { avaliadorCompra.quality = Number(e.target.value) || 1; desenharAvaliadorCompra(); });
+  $('#calc-av-potencia')?.addEventListener('change', (e) => { avaliadorCompra.potencia = Number(e.target.value) || 1; desenharAvaliadorCompra(); });
+  $('#calc-av-shiny')?.addEventListener('change', (e) => { avaliadorCompra.shiny = e.target.checked; desenharAvaliadorCompra(); });
+  $('#calc-av-zmove')?.addEventListener('change', (e) => { avaliadorCompra.tmElemental = e.target.checked; desenharAvaliadorCompra(); });
+  $('#calc-av-aoe')?.addEventListener('change', (e) => { avaliadorCompra.tmAoe = e.target.checked; desenharAvaliadorCompra(); });
+  for (const k of ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed']) {
+    $(`#calc-av-iv-${k}`)?.addEventListener('input', (e) => {
+      avaliadorCompra.ivs[k] = Math.max(1, Math.min(32, Number(e.target.value) || 1));
+      desenharAvaliadorCompra();
+    });
+  }
+  $('#calc-av-preco')?.addEventListener('input', (e) => { avaliadorCompra.preco = e.target.value; desenharAvaliadorCompra(); });
+  $('#calc-av-moeda')?.addEventListener('change', (e) => { avaliadorCompra.moeda = e.target.value; desenharAvaliadorCompra(); });
 
   $('#calc-filtro-apenas-bons')?.addEventListener('change', (e) => {
     calculadora.filtros.apenasBons = e.target.checked;

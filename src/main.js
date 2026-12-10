@@ -14,14 +14,20 @@ if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.jo
 if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
 // Windows: registra o AppUserModelId para notificações nativas da área de trabalho
 if (process.platform === 'win32') app.setAppUserModelId('com.pokeidlecentral.app');
-// Otimizações de desempenho do Chromium para reduzir consumo de CPU/GPU e evitar congelamentos em segundo plano
+// Otimizações de desempenho do Chromium para reduzir consumo de memória e evitar falhas de driver GPU no Windows (tela azul)
+const USAR_GPU = process.env.POKEIDLE_GPU === '1';
+if (process.platform === 'win32' && !USAR_GPU) {
+  app.disableHardwareAcceleration();
+  app.commandLine.appendSwitch('disable-gpu');
+  app.commandLine.appendSwitch('disable-gpu-compositing');
+  app.commandLine.appendSwitch('disable-accelerated-video-decode');
+  app.commandLine.appendSwitch('disable-accelerated-video-encode');
+}
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
-app.commandLine.appendSwitch('enable-gpu-rasterization');
-app.commandLine.appendSwitch('enable-zero-copy');
 app.commandLine.appendSwitch('disable-breakpad');
 app.commandLine.appendSwitch('disable-component-update');
-// Janela opaca (sem transparência) para quem não tem compositor: POKEIDLE_OPACO=1.
-const OPACO = process.env.POKEIDLE_OPACO === '1';
+// Janela opaca (sem transparência) para quem não tem compositor ou está sem aceleração de GPU: POKEIDLE_OPACO=1.
+const OPACO = process.env.POKEIDLE_OPACO === '1' || (process.platform === 'win32' && !USAR_GPU);
 const atualizador = require('./atualizador');
 const credenciais = require('./credenciais');
 const sessaoNavegador = require('./sessao-navegador');
@@ -74,11 +80,16 @@ const DEFAULT_CONFIG = {
       semanaId: '',
       capturados: {},
       regioes: ['kanto', 'outland', 'johto', 'hoenn', 'sinnoh', 'unova', 'kalos', 'alola', 'galar', 'paldea'],
-      tempoMaximoHuntMin: 10,
+      tempoMaximoHuntMin: 0,
       avancarAoCapturar: 'huntCompleta',
       huntInicioEm: null,
       huntsPularTemp: [],
-      historicoSemanas: []
+      historicoSemanas: [],
+      shinyAlvoAtivo: false,
+      shinyAlvoPokeId: 0,
+      shinyAlvoNome: '',
+      shinyAlvoHuntSlug: '',
+      shinyAlvoHuntNome: ''
     }))
   },
   // Última versão cujo cartão de novidades você já viu.
@@ -382,22 +393,27 @@ ipcMain.handle('janela:acao', (e, acao) => {
   else if (acao === 'fechar') w.close();
 });
 
-// Só deixa nascer <webview> nas partições das contas, apontando para o jogo.
+// Só deixa nascer <webview> nas partições das contas, apontando para o jogo ou para Twitch/Kick (Lives).
 app.on('web-contents-created', (_event, contents) => {
   contents.on('will-attach-webview', (event, webPreferences, params) => {
-    const src = String(params.src);
+    const src = String(params.src || '');
     const known = GAME_PARTITIONS.includes(params.partition);
     const isGame = known && src.startsWith(GAME_ORIGIN);
-    if (!isGame) {
+    const isLive = known && LIVE_ORIGINS.some((o) => src.startsWith(o));
+    if (!isGame && !isLive) {
       event.preventDefault();
       return;
     }
     delete webPreferences.preloadURL;
-    webPreferences.preload = path.join(__dirname, 'preload-game.js');
+    if (isGame) {
+      webPreferences.preload = path.join(__dirname, 'preload-game.js');
+    } else {
+      delete webPreferences.preload;
+    }
     webPreferences.nodeIntegration = false;
     webPreferences.contextIsolation = true;
     webPreferences.sandbox = true;
-    // O jogo e o sniper continuam em ritmo normal com a conta fora de foco.
+    // O jogo, o sniper e os vídeos das lives continuam em ritmo normal fora de foco.
     webPreferences.backgroundThrottling = false;
   });
 
@@ -825,7 +841,24 @@ ipcMain.handle('notificacao:enviar', (_e, dados) => {
   }
 });
 
-function iniciarApp() {
+async function limparCacheParticao(particao) {
+  try {
+    const ses = session.fromPartition(particao);
+    await ses.clearCache();
+    await ses.clearStorageData({ storages: ['serviceworkers', 'cachestorage'] });
+  } catch (err) {
+    console.warn('[Main] Falha ao limpar cache da partição:', particao, err?.message || err);
+  }
+}
+
+ipcMain.handle('conta:limparCache', async (_e, idx) => {
+  const particao = GAME_PARTITIONS[Number(idx)];
+  if (!particao) return false;
+  await limparCacheParticao(particao);
+  return true;
+});
+
+async function iniciarApp() {
   if (win && !win.isDestroyed()) return;
   config = loadConfig();
   historicoCompras = armazem.abrirArmazem(arquivoCache('historico-compras.json'), { limite: 2000 });
@@ -833,6 +866,7 @@ function iniciarApp() {
     limite: 5000, chave: 'id', filtrar: (x) => Number(x.em) >= Date.now() - DIA_MS
   });
   for (const p of GAME_PARTITIONS) manterLoginAoFechar(session.fromPartition(p));
+  await Promise.all(GAME_PARTITIONS.map(limparCacheParticao));
   createWindow();
   // Monitor com outra densidade (DPI) ou resolução: a escala Automática é recalculada.
   screen.on('display-metrics-changed', () => aplicarEscala());

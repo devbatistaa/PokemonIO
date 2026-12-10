@@ -139,13 +139,37 @@ async function viajarParaHuntComCura(i, slug) {
   }
 }
 
+function fmtPctBonus(pct) {
+  return Number(pct || 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+}
+
 function aoLevelUp(i, dados) {
   const d = hunts.dados[i];
   if (d && d.pokemons) {
     const pk = d.pokemons.find((p) => Number(p.id) === Number(dados.id));
-    if (pk) pk.nivel = Number(dados.nivel) || pk.nivel;
+    if (pk) {
+      const nivelAnt = Number(pk.nivel) || 0;
+      const nivelNovo = Number(dados.nivel) || nivelAnt;
+      if (nivelNovo > nivelAnt && nivelAnt > 0 && pk.stats) {
+        const fator = nivelNovo / nivelAnt;
+        for (const k of ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed']) {
+          if (Number(pk.stats[k]) > 0) pk.stats[k] = Math.round(pk.stats[k] * fator);
+        }
+        if (Number(pk.hpCombate) > 0) pk.hpCombate = Math.round(pk.hpCombate * fator);
+        if (Number(pk.maxHp) > 0) pk.maxHp = Math.round(pk.maxHp * fator);
+      }
+      pk.nivel = nivelNovo;
+      const selPk = $('#hunts-pokemon');
+      if (selPk && Number($('#hunts-conta')?.value) === i) {
+        const opt = Array.from(selPk.options || []).find((o) => Number(o.value) === Number(pk.id));
+        if (opt) opt.textContent = `${pk.ativo ? '★ ' : ''}${pk.nome} (Nv ${pk.nivel}${pk.shiny ? ' ✨' : ''})`;
+      }
+    }
   }
-  if (config?.topCatch?.contas?.[i]?.ativo) {
+  if (typeof document !== 'undefined' && document.querySelector('#vista-hunts.ativa') && Number($('#hunts-conta')?.value) === i) {
+    desenharHunts();
+    pedirHunts(i);
+  } else if (config?.topCatch?.contas?.[i]?.ativo) {
     pedirHunts(i);
   }
   const cfg = config?.trilhaAuto?.[i];
@@ -222,7 +246,7 @@ function desenharCardSazonal(diaSazonal, pk) {
   );
 }
 
-function desenharTop3Cards(topXp, topOuro, contaIdx, ctxSim = {}) {
+function desenharTop3Cards(topXp, topOuro, contaIdx, ctxSim = {}, gruposXp = {}) {
   const containerXp = $('#hunts-top-xp');
   const containerOuro = $('#hunts-top-ouro');
   if (!containerXp || !containerOuro) return;
@@ -269,7 +293,7 @@ function desenharTop3Cards(topXp, topOuro, contaIdx, ctxSim = {}) {
           el('div', { class: 'decomposicao-operador' }, '+'),
           el('div', { class: 'decomposicao-item bonus' },
             el('span', { class: 'decomposicao-rotulo' }, 'Bônus Conta'),
-            el('b', { class: 'decomposicao-valor bonus' }, `+${bonusPct}%`)
+            el('b', { class: 'decomposicao-valor bonus' }, `+${fmtPctBonus(bonusPct)}%`)
           ),
           el('div', { class: 'decomposicao-operador' }, '='),
           el('div', { class: 'decomposicao-item total' },
@@ -284,15 +308,16 @@ function desenharTop3Cards(topXp, topOuro, contaIdx, ctxSim = {}) {
         )
       );
     } else {
+      const ouroPorAbate = (h.kph > 0 && h.ouroBrutoH > 0) ? Math.round(h.ouroBrutoH / h.kph) : 0;
       blocoValores = el('div', { class: 'card-top3-valores' },
         el('div', { class: 'top3-kpi-ouro-wrap' },
           el('span', { class: 'top3-kpi ouro' }, `${h.ouroLiquidoH >= 0 ? '+' : ''}${curtoMoeda(h.ouroLiquidoH)} Líquido/h`),
-          el('small', { class: 'destaque-sub' }, `Bruto: ${curtoMoeda(h.ouroBrutoH)} · Poções: -${curtoMoeda(h.custoPocoesH)}/h`)
+          el('small', { class: 'destaque-sub' }, `~${fmt(ouroPorAbate)}/abate · Bruto: ${curtoMoeda(h.ouroBrutoH)} · Poções: -${curtoMoeda(h.custoPocoesH)}/h`)
         ),
         el('div', { class: 'top3-sub-metricas' },
-          el('span', { class: 'sub-metrica' }, `+${curto(h.xpPokemonH)} XP/h`),
+          el('span', { class: 'sub-metrica' }, `${fmt(h.kph)} abates/h`),
           el('span', { class: 'sub-metrica-div' }, '·'),
-          el('span', { class: 'sub-metrica' }, `${fmt(h.kph)} abates/h`)
+          el('span', { class: 'sub-metrica' }, `+${curto(h.xpPokemonH)} XP/h`)
         )
       );
     }
@@ -332,11 +357,144 @@ function desenharTop3Cards(topXp, topOuro, contaIdx, ctxSim = {}) {
     );
   };
 
-  if (topXp.length) containerXp.replaceChildren(...topXp.map((h) => renderCard(h, 'xp')));
-  else containerXp.replaceChildren(el('p', { class: 'vazio' }, 'Nenhuma hunt segura encontrada.'));
+  const {
+    topXp4x = [], topXp2x = [], topXpGeral = [],
+    topOuro4x = [], topOuro2x = [], topOuroGeral = []
+  } = gruposXp || {};
+  const temGrupos = topXp4x.length > 0 || topXp2x.length > 0 || topXpGeral.length > 0;
 
-  if (topOuro.length) containerOuro.replaceChildren(...topOuro.map((h) => renderCard(h, 'ouro')));
-  else containerOuro.replaceChildren(el('p', { class: 'vazio' }, 'Nenhuma hunt rentável encontrada.'));
+  const montarGrupos = (container, listaGeral, lista4x, lista2x, fallbackLista, tipoKPI, textos) => {
+    const blocos = [];
+    const addGrupo = (titulo, sub, lista, classeGrupo) => {
+      blocos.push(
+        el('div', { class: `hunts-xp-grupo ${classeGrupo || ''}` },
+          el('div', { class: 'hunts-xp-grupo-topo' },
+            el('strong', {}, titulo),
+            sub ? el('small', {}, sub) : null
+          ),
+          lista.length
+            ? el('div', { class: 'hunts-xp-grupo-lista' }, ...lista.map((h) => renderCard(h, tipoKPI)))
+            : el('p', { class: 'vazio', style: 'margin: 4px 0;' }, 'Nenhuma rota segura encontrada neste tier.')
+        )
+      );
+    };
+    addGrupo(textos.geralTitulo, textos.geralSub, listaGeral.length ? listaGeral : fallbackLista, 'geral');
+    addGrupo(textos.t4xTitulo, textos.t4xSub, lista4x, 'tier4x');
+    addGrupo(textos.t2xTitulo, textos.t2xSub, lista2x, 'tier2x');
+    container.replaceChildren(...blocos);
+  };
+
+  if (temGrupos) {
+    montarGrupos(containerXp, topXpGeral, topXp4x, topXp2x, topXp, 'xp', {
+      geralTitulo: '🏆 Top 3 Geral para XP (Maior XP/h entre as 6)',
+      geralSub: 'Combina as melhores 4× e 2× ordenadas por maior XP/h real',
+      t4xTitulo: '💥 Top 3 Rotas 4× (Fraqueza Dupla)',
+      t4xSub: 'Abate mais rápido · dano amplificado 5,5×',
+      t2xTitulo: '⚡ Top 3 Rotas 2× (Super Efetivo)',
+      t2xSub: 'Ótima opção acima do Nv 1000 quando há mais XP bruto'
+    });
+  } else if (topXp.length) {
+    containerXp.replaceChildren(...topXp.map((h) => renderCard(h, 'xp')));
+  } else {
+    containerXp.replaceChildren(el('p', { class: 'vazio' }, 'Nenhuma hunt segura encontrada.'));
+  }
+
+  const temGruposOuro = topOuro4x.length > 0 || topOuro2x.length > 0 || topOuroGeral.length > 0;
+  if (temGruposOuro) {
+    montarGrupos(containerOuro, topOuroGeral, topOuro4x, topOuro2x, topOuro, 'ouro', {
+      geralTitulo: '💰 Top 3 Geral para Ouro (Maior Lucro Líquido/h)',
+      geralSub: 'Ordenado pelo maior lucro líquido real (ouro por abate × abates/h − poções)',
+      t4xTitulo: '💥 Top 3 Rotas 4× para Ouro',
+      t4xSub: 'Abate mais rápido · dano amplificado 5,5×',
+      t2xTitulo: '⚡ Top 3 Rotas 2× para Ouro',
+      t2xSub: 'Hunts mais altas onde o ouro por abate compensa o 2×'
+    });
+  } else if (topOuro.length) {
+    containerOuro.replaceChildren(...topOuro.map((h) => renderCard(h, 'ouro')));
+  } else {
+    containerOuro.replaceChildren(el('p', { class: 'vazio' }, 'Nenhuma hunt rentável encontrada.'));
+  }
+}
+
+function desenharTopOutland(outlandRecs, contaIdx, ctxSim, d) {
+  const container = $('#hunts-top-outland');
+  const subEl = $('#hunts-outland-sub');
+  if (!container) return;
+
+  const rotulo = d?.outland?.rotulo || 'Outland 1';
+  const mult = Number(d?.outland?.mult) || 1;
+  if (subEl) {
+    subEl.textContent = `${rotulo}${mult > 1 ? ` (×${String(mult).replace('.', ',')})` : ''} · Mais abates/h = maior chance por hora de Token, Bike, Chave, Shiny e Osso`;
+  }
+
+  const lista = outlandRecs?.topOutlandGeral || [];
+  if (!lista.length) {
+    const msg = (d?.nivelTreinador > 0 && d.nivelTreinador < 150)
+      ? `A Outland abre no nível 150 de treinador (seu treinador está no Nv ${fmt(d.nivelTreinador)}).`
+      : 'Nenhuma hunt segura da Outland encontrada para este Pokémon.';
+    container.replaceChildren(el('p', { class: 'vazio' }, msg));
+    return;
+  }
+
+  const fmtPctDrop = (pct) => `${Number(pct || 0).toLocaleString('pt-BR', { minimumFractionDigits: 4, maximumFractionDigits: 5 })}%`;
+  const linhaDrop = (icone, nome, info) => {
+    if (!info) return null;
+    const rateTxt = info.porHora >= 1
+      ? `~${info.porHora.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}/h`
+      : (info.horasPorDrop ? `~1 / ${String(info.horasPorDrop).replace('.', ',')}h` : '—');
+    const umEmTxt = info.umEm ? `1/${fmt(info.umEm)}` : '—';
+    return el('div', { class: 'outland-drop-linha' },
+      el('span', {}, `${icone} ${nome}`),
+      el('b', { title: `${fmtPctDrop(info.pct)} por abate (${umEmTxt})` }, `${fmtPctDrop(info.pct)} (${umEmTxt}) · ${rateTxt}`)
+    );
+  };
+
+  const cards = lista.map((h, idx) => {
+    const ehAtual = h.slug === ctxSim.huntAtualSlug;
+    const seloTtk = el('span', { class: 'badge-ttk', title: `Tempo médio para abater: ${h.ttk}s` }, `Mata em ${h.ttk}s`);
+    const seloRisco = h.umHit
+      ? el('span', { class: 'badge-risco-perigo', title: `Dano recebido por abate: ~${Math.round(h.hitPctMax * 100)}% do HP` }, '⚠ Risco')
+      : el('span', { class: 'badge-risco-seguro', title: 'Rota segura para farm contínuo' }, '🛡 Segura');
+    let seloVant = null;
+    if (h.tem4x) seloVant = el('span', { class: 'badge-4x', title: h.vantagemRotulo || 'Fraqueza Dupla 4×' }, '💥 4× Dano');
+    else if (h.pctSuperEfetivo > 0) seloVant = el('span', { class: 'badge-super-efetivo', title: h.vantagemRotulo || 'Super Efetivo 2×' }, '⚡ 2× Dano');
+    const seloSazonal = h.beneficioSazonal
+      ? el('span', { class: 'badge-sazonal-beneficio', title: 'Seu Pokémon é do Tipo do Dia!' }, '🌟 Tipo do Dia')
+      : null;
+
+    const dr = h.dropsOutland || {};
+    const btnIr = ehAtual
+      ? el('span', { class: 'badge-atual' }, '📍 Caçando Aqui')
+      : el('button', { class: 'btn-ir-hunt', onclick: () => viajarParaHuntComCura(contaIdx, h.slug) }, 'Ir Caçar');
+
+    return el('div', { class: `card-top3 ${ehAtual ? 'hunt-atual-ativa' : ''} ${h.tem4x ? 'card-4x' : ''}` },
+      el('div', { class: 'card-top3-cabecalho' },
+        el('div', { class: 'card-top3-rank' }, `#${idx + 1}`),
+        spriteDaHunt(h, 'top3-sprite'),
+        el('div', { class: 'card-top3-titulo' },
+          el('strong', {}, h.nome),
+          el('small', {}, `Outland · Nv ${fmt(h.nivel)}${h.alvoNome ? ` · ${h.alvoNome}` : ''}`)
+        )
+      ),
+      el('div', { class: 'top3-selos' }, seloTtk, seloRisco, seloVant, seloSazonal),
+      el('div', { class: 'card-top3-valores' },
+        el('div', { class: 'top3-kpi-ouro-wrap' },
+          el('span', { class: 'top3-kpi', style: 'color: #2dd4bf;' }, `${fmt(h.kph)} abates/h`),
+          el('small', { class: 'destaque-sub' }, `${curtoMoeda(h.ouroLiquidoH)} líq/h · +${curto(h.xpPokemonH)} XP/h`)
+        ),
+        el('div', { class: 'outland-drops-lista' },
+          linhaDrop('🎟️', 'Boss Token', dr.token),
+          linhaDrop('🚲', 'Frag. Bike', dr.bike),
+          linhaDrop('🔑', 'Frag. Chave', dr.chave),
+          linhaDrop('✨', 'Frag. Shiny', dr.shiny),
+          linhaDrop('🦴', 'Osso Sacrif.', dr.osso)
+        )
+      ),
+      el('div', { class: 'card-top3-acao' }, btnIr)
+    );
+  });
+
+  container.replaceChildren(...cards);
 }
 
 function desenharCardHuntAtual(d, pk, contaIdx, ctxSim, topXp = [], topOuro = []) {
@@ -486,7 +644,7 @@ function desenharCardHuntAtual(d, pk, contaIdx, ctxSim, topXp = [], topOuro = []
         ),
         el('div', { class: 'metrica-caixa' },
           el('small', {}, 'Bônus Conta'),
-          el('span', { class: 'vant boa' }, `+${bonusPctAtual}%`)
+          el('span', { class: 'vant boa' }, `+${fmtPctBonus(bonusPctAtual)}%`)
         ),
         el('div', { class: 'metrica-caixa' },
           el('small', {}, 'XP Total Líquido'),
@@ -580,7 +738,7 @@ function desenharTrilha(todasSimuladas, d, pk, contaIdx, ctxSim) {
         el('span', { class: 'op' }, '+'),
         el('div', { class: 'passo-decom-col' },
           el('span', { class: 'rotulo' }, 'Bônus'),
-          el('b', { class: 'bonus' }, `+${bonusPct}%`)
+          el('b', { class: 'bonus' }, `+${fmtPctBonus(bonusPct)}%`)
         ),
         el('span', { class: 'op' }, '='),
         el('div', { class: 'passo-decom-col total' },
@@ -610,6 +768,7 @@ function desenharTrilha(todasSimuladas, d, pk, contaIdx, ctxSim) {
 }
 
 function desenharTabelaTodasHunts(simuladas, d, pk, contaIdx) {
+  if ($('#hunts-todas-conteudo')?.hidden) return;
   const ordem = $('#hunts-ordem')?.value || 'xpPokemonH';
   const regiao = hunts.regiao;
   const nivelMin = Number($('#hunts-nivel-min')?.value) || 0;
@@ -768,19 +927,28 @@ function desenharStatsPokemon(pk, pkStats) {
 }
 
 function desenharHunts() {
+  if (!$('#vista-hunts')?.classList.contains('ativa')) return;
   const i = Number($('#hunts-conta')?.value) || 0;
   const d = hunts.dados[i];
   if (!d) return;
   const pk = preencherPokemons(i, d);
   if (!pk) return;
 
+  const buffsLive = contas[i]?.estado?.tel?.buffs;
+  const multXpPkLive = (buffsLive && Number(buffsLive.xpPk) > 0)
+    ? Number(buffsLive.xpPk)
+    : (Number(d.multXpPk) || Number(d.tiposBoost?.find((b) => b.chave === 'pokexp')?.mult) || 1);
+  const multXpTrLive = (buffsLive && Number(buffsLive.xpTr) > 0)
+    ? Number(buffsLive.xpTr)
+    : (Number(d.multXpTr) || Number(d.tiposBoost?.find((b) => b.chave === 'xp')?.mult) || 1);
+
   const ctxSim = {
     nivelTreinador: d.nivelTreinador || 0,
     diaSazonal: d.diaSazonal || (typeof window !== 'undefined' ? window.diaSazonalAtual : null) || null,
     tabelaTipos: d.tabelaTipos || {},
     diagonal: d.diagonal || {},
-    multXpPk: Number(d.multXpPk) || Number(d.tiposBoost?.find((b) => b.chave === 'pokexp')?.mult) || 1,
-    multXpTr: Number(d.multXpTr) || Number(d.tiposBoost?.find((b) => b.chave === 'xp')?.mult) || 1,
+    multXpPk: multXpPkLive,
+    multXpTr: multXpTrLive,
     farmEventoPct: Number(d.bonusLootPct) || Number(d.farmEventoPct) || 0,
     huntAtualSlug: (d.hunts.find((h) => h.atual) || {}).slug || ''
   };
@@ -792,12 +960,21 @@ function desenharHunts() {
   desenharCardSazonal(ctxSim.diaSazonal, pk);
 
   if (window.PokemonHuntCalc) {
-    const { topXp, topOuro } = window.PokemonHuntCalc.obterRecomendacoesTop(simuladas);
-    desenharTop3Cards(topXp, topOuro, i, ctxSim);
-    desenharCardHuntAtual(d, pk, i, ctxSim, topXp, topOuro);
+    const { topXp, topOuro, topXp4x, topXp2x, topXpGeral, topOuro4x, topOuro2x, topOuroGeral } = window.PokemonHuntCalc.obterRecomendacoesTop(simuladas);
+    desenharTop3Cards(topXp, topOuro, i, ctxSim, { topXp4x, topXp2x, topXpGeral, topOuro4x, topOuro2x, topOuroGeral });
+    const outlandRecs = typeof window.PokemonHuntCalc.obterRecomendacoesOutland === 'function'
+      ? window.PokemonHuntCalc.obterRecomendacoesOutland(simuladas, {
+          outlandMult: d.outland?.mult || 1,
+          farmEventoPct: ctxSim.farmEventoPct
+        })
+      : { topOutlandGeral: [] };
+    desenharTopOutland(outlandRecs, i, ctxSim, d);
+    desenharCardHuntAtual(d, pk, i, ctxSim, topXpGeral?.length ? topXpGeral : topXp, topOuro);
   }
 
-  desenharTrilha(simuladas, d, pk, i, ctxSim);
+  if (!$('#hunts-painel-xp')?.hidden) {
+    desenharTrilha(simuladas, d, pk, i, ctxSim);
+  }
   desenharTabelaTodasHunts(simuladas, d, pk, i);
 }
 
@@ -900,7 +1077,24 @@ function montarHunts() {
     if (seta) seta.textContent = aberto ? '▼' : '▲';
     if (!aberto) desenharHunts();
   });
-  document.querySelector('.abas button[data-vista="hunts"]')?.addEventListener('click', () => pedirHunts());
+  document.querySelectorAll('#hunts-subabas-nav .mercado-subaba-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const alvo = btn.dataset.huntsAba || 'xp';
+      document.querySelectorAll('#hunts-subabas-nav .mercado-subaba-btn').forEach((b) => {
+        b.classList.toggle('ativa', b === btn);
+      });
+      for (const id of ['xp', 'ouro', 'outland']) {
+        const painel = $(`#hunts-painel-${id}`);
+        if (painel) painel.hidden = id !== alvo;
+      }
+      if (alvo === 'xp') desenharHunts();
+    });
+  });
+  document.querySelector('.abas button[data-vista="hunts"]')?.addEventListener('click', () => {
+    const i = Number($('#hunts-conta')?.value) || 0;
+    if (hunts.dados[i]) setTimeout(desenharHunts, 0);
+    pedirHunts();
+  });
 }
 
 // ------------------------------------------------------------------ Captura & Top Catch
@@ -923,11 +1117,16 @@ const PADRAO_TOP_CATCH = () => ({
   semanaId: '',
   capturados: {},
   regioes: [...REGIOES_PADRAO_TOP_CATCH],
-  tempoMaximoHuntMin: 10,
+  tempoMaximoHuntMin: 0,
   avancarAoCapturar: 'huntCompleta',
   huntInicioEm: null,
   huntsPularTemp: [],
-  historicoSemanas: []
+  historicoSemanas: [],
+  shinyAlvoAtivo: false,
+  shinyAlvoPokeId: 0,
+  shinyAlvoNome: '',
+  shinyAlvoHuntSlug: '',
+  shinyAlvoHuntNome: ''
 });
 
 function obterSemanaBRT(timestamp = Date.now()) {
@@ -1092,8 +1291,12 @@ function linhasReposicao(i, cfg, cap, on) {
 
 function desenharCaptura() {
   const grade = $('#captura-grade');
-  if (!grade || !config?.captura) return;
-  const ligadas = config.captura.contas.filter((c) => c.ativo).length;
+  if (!grade) return;
+  if (!config) config = window.config || {};
+  if (!config.captura || !Array.isArray(config.captura.contas)) {
+    config.captura = { contas: [0, 1, 2, 3].map(() => ({ ativo: false, modo: 'capturar', ballId: 1, reposicao: REPOSICAO_PADRAO() })) };
+  }
+  const ligadas = config.captura.contas.filter((c) => c && c.ativo).length;
   const selo = $('#selo-captura');
   if (selo) {
     selo.textContent = String(ligadas);
@@ -1103,59 +1306,69 @@ function desenharCaptura() {
   const foco = document.activeElement;
   if (foco && grade.contains(foco) && foco.classList.contains('rep-num')) return;
 
-  grade.replaceChildren(...contas.map((c, i) => {
-    const cfg = config.captura.contas[i];
-    const tc = config?.topCatch?.contas?.[i] || PADRAO_TOP_CATCH();
-    const e = c.estado || {};
-    const t = e.tel || {};
-    const cap = e.captura || {};
-    const on = Boolean(e.conectado);
-    const nome = config.contas[i].nome;
-    const bolas = cap.bolas || {};
-    const ids = Object.keys(NOMES_BOLA).map(Number).filter((id) => (bolas[id] || 0) > 0 || id === cfg.ballId || id === cfg.reposicao?.bola?.id);
-    const status = textoCaptura(cfg, e, cap, i);
-    const d = hunts.dados[i];
+  const listaContas = (Array.isArray(contas) && contas.length) ? contas : [0, 1, 2, 3].map(() => ({ estado: {} }));
+  const iconesBola = typeof ICONE_BOLA !== 'undefined' ? ICONE_BOLA : {};
 
-    return el('div', { class: 'cap' + (on ? '' : ' off') + (cfg.modo === 'topCatch' ? ' modo-top-catch' : '') },
-      el('div', { class: 'cap-topo' },
-        el('div', { class: 'avatar' }, (t.nick || nome).charAt(0).toUpperCase()),
-        el('b', {}, t.nick || nome),
-        el('span', { class: 'status ' + (on ? 'on' : 'off') }, on ? 'Online' : 'Offline'),
-        el('span', { class: 'selo-nv' }, nome),
-        el('label', { class: 'direita' }, cfg.ativo ? 'Ligado' : 'Desligado',
-          el('button', {
-            class: 'chave' + (cfg.ativo ? ' on' : ''), role: 'switch', 'aria-checked': String(cfg.ativo), title: cfg.ativo ? 'Desligar nesta conta' : 'Ligar nesta conta',
-            onclick: () => mudarCaptura(i, { ativo: !cfg.ativo })
+  grade.replaceChildren(...listaContas.map((c, i) => {
+    try {
+      const cfg = config.captura.contas[i] || { ativo: false, modo: 'capturar', ballId: 1, reposicao: REPOSICAO_PADRAO() };
+      const tc = config?.topCatch?.contas?.[i] || PADRAO_TOP_CATCH();
+      const e = c?.estado || {};
+      const t = e.tel || {};
+      const cap = e.captura || {};
+      const on = Boolean(e.conectado);
+      const nome = config?.contas?.[i]?.nome || `Conta ${i + 1}`;
+      const bolas = cap.bolas || {};
+      const ids = Object.keys(NOMES_BOLA).map(Number).filter((id) => (bolas[id] || 0) > 0 || id === cfg.ballId || id === cfg.reposicao?.bola?.id);
+      const status = textoCaptura(cfg, e, cap, i);
+      const d = hunts.dados[i];
+
+      return el('div', { class: 'cap' + (on ? '' : ' off') + (cfg.modo === 'topCatch' ? ' modo-top-catch' : '') },
+        el('div', { class: 'cap-topo' },
+          el('div', { class: 'avatar' }, (t.nick || nome).charAt(0).toUpperCase()),
+          el('b', {}, t.nick || nome),
+          el('span', { class: 'status ' + (on ? 'on' : 'off') }, on ? 'Online' : 'Offline'),
+          el('span', { class: 'selo-nv' }, nome),
+          el('label', { class: 'direita' }, cfg.ativo ? 'Ligado' : 'Desligado',
+            el('button', {
+              class: 'chave' + (cfg.ativo ? ' on' : ''), role: 'switch', 'aria-checked': String(cfg.ativo), title: cfg.ativo ? 'Desligar nesta conta' : 'Ligar nesta conta',
+              onclick: () => mudarCaptura(i, { ativo: !cfg.ativo })
+            }))),
+        cap.vip ? el('div', { class: 'aviso-vip' }, el('b', {}, 'Esta conta tem VIP. '), 'Lançamento automático do jogo em vigor.') : null,
+        el('div', { class: 'cap-secao-modos' },
+          el('div', { class: 'rotulo' }, 'Modo de Captura'),
+          el('div', { class: 'modos' },
+            el('button', { class: cfg.modo === 'capturar' ? 'on' : '', title: 'Desliga sozinho na primeira captura', onclick: () => mudarCaptura(i, { modo: 'capturar' }) }, 'Jogar até capturar'),
+            el('button', { class: cfg.modo === 'sempre' ? 'on' : '', title: 'Continua lançando até você desligar', onclick: () => mudarCaptura(i, { modo: 'sempre' }) }, 'Jogar pra sempre'),
+            el('button', { class: 'btn-modo-tc' + (cfg.modo === 'topCatch' ? ' on' : ''), title: 'Farm automático do Top Catch: caça 1 de cada espécie rota por rota', onclick: () => alternarModoTopCatch(i) }, '🏆 Farm Top Catch'))),
+        el('div', { class: 'cap-secao-bolas' },
+          el('div', { class: 'rotulo' }, 'Bola para Lançamento nos Caídos'),
+          el('div', { class: 'bolas' }, ...(ids.length ? ids : [1]).map((id) => {
+            const q = bolas[id] || 0;
+            return el('button', {
+              class: 'bola' + (id === cfg.ballId ? ' on' : '') + (q ? '' : ' vazia'), title: `${NOMES_BOLA[id]}: você tem ${fmt(q)}`,
+              onclick: () => {
+                const parcial = { ballId: id };
+                if (cfg.reposicao && cfg.reposicao.bola) {
+                  parcial.reposicao = { ...cfg.reposicao, bola: { ...cfg.reposicao.bola, id } };
+                }
+                if (config?.topCatch?.contas?.[i]) {
+                  config.topCatch.contas[i].ballId = id;
+                }
+                mudarCaptura(i, parcial);
+              }
+            },
+              el('img', { src: iconesBola[id] || '', alt: '' }), NOMES_BOLA[id], el('small', {}, on ? fmt(q) : '—'));
           }))),
-      cap.vip ? el('div', { class: 'aviso-vip' }, el('b', {}, 'Esta conta tem VIP. '), 'Lançamento automático do jogo em vigor.') : null,
-      el('div', { class: 'cap-secao-modos' },
-        el('div', { class: 'rotulo' }, 'Modo de Captura'),
-        el('div', { class: 'modos' },
-          el('button', { class: cfg.modo === 'capturar' ? 'on' : '', title: 'Desliga sozinho na primeira captura', onclick: () => mudarCaptura(i, { modo: 'capturar' }) }, 'Jogar até capturar'),
-          el('button', { class: cfg.modo === 'sempre' ? 'on' : '', title: 'Continua lançando até você desligar', onclick: () => mudarCaptura(i, { modo: 'sempre' }) }, 'Jogar pra sempre'),
-          el('button', { class: 'btn-modo-tc' + (cfg.modo === 'topCatch' ? ' on' : ''), title: 'Farm automático do Top Catch: caça 1 de cada espécie rota por rota', onclick: () => alternarModoTopCatch(i) }, '🏆 Farm Top Catch'))),
-      el('div', { class: 'cap-secao-bolas' },
-        el('div', { class: 'rotulo' }, 'Bola para Lançamento nos Caídos'),
-        el('div', { class: 'bolas' }, ...(ids.length ? ids : [1]).map((id) => {
-          const q = bolas[id] || 0;
-          return el('button', {
-            class: 'bola' + (id === cfg.ballId ? ' on' : '') + (q ? '' : ' vazia'), title: `${NOMES_BOLA[id]}: você tem ${fmt(q)}`,
-            onclick: () => {
-              const parcial = { ballId: id };
-              if (cfg.reposicao && cfg.reposicao.bola) {
-                parcial.reposicao = { ...cfg.reposicao, bola: { ...cfg.reposicao.bola, id } };
-              }
-              if (config?.topCatch?.contas?.[i]) {
-                config.topCatch.contas[i].ballId = id;
-              }
-              mudarCaptura(i, parcial);
-            }
-          },
-            el('img', { src: ICONE_BOLA[id] || '', alt: '' }), NOMES_BOLA[id], el('small', {}, on ? fmt(q) : '—'));
-        }))),
-      cfg.modo === 'topCatch' ? renderizarCardTopCatch(i, cfg, tc, on, d) : null,
-      linhasReposicao(i, cfg, cap, on),
-      el('div', { class: 'cap-rodape ' + status.classe }, el('span', { class: 'ponto' }), ...status.txt));
+        cfg.modo === 'topCatch' ? renderizarCardTopCatch(i, cfg, tc, on, d) : null,
+        linhasReposicao(i, cfg, cap, on),
+        el('div', { class: 'cap-rodape ' + status.classe }, el('span', { class: 'ponto' }), ...status.txt));
+    } catch (err) {
+      console.error('[captura] Erro ao renderizar conta', i, err);
+      return el('div', { class: 'cap off' },
+        el('div', { class: 'cap-topo' }, el('b', {}, `Conta ${i + 1}`)),
+        el('p', { class: 'vazio' }, `Erro ao carregar cartão de captura: ${err?.message || err}`));
+    }
   }));
 }
 
@@ -1202,6 +1415,7 @@ async function zerarSemanaTopCatch(i) {
   if (!ok) return;
   tc.capturados = {};
   tc.huntsPularTemp = [];
+  tc.tempoMaximoHuntMin = 0;
   tc.huntInicioEm = Date.now();
   await salvar({ topCatch: config.topCatch });
   adicionarLog(i, { nivel: 'aviso', msg: '🗑️ [Top Catch] Placar semanal do Top Catch zerado manualmente.' });
@@ -1210,15 +1424,23 @@ async function zerarSemanaTopCatch(i) {
 
 function aoCapturarPokemonTopCatch(i, dados) {
   let tc = config?.topCatch?.contas?.[i];
-  if (!tc) return;
+  if (!tc) return false;
 
   verificarSemanaTopCatch(i);
   tc = config.topCatch.contas[i];
 
   let pokeId = Number(dados.pokeId);
   let nome = dados.nome || '';
+  if (!pokeId && nome && !especies.pronto && typeof window.carregarEspecies === 'function') {
+    window.carregarEspecies().then(() => {
+      if (especies.pronto) aoCapturarPokemonTopCatch(i, dados);
+    });
+    return false;
+  }
   if (!pokeId && nome && especies.pronto && Array.isArray(especies.lista)) {
-    const achado = especies.lista.find((x) => x.nome.trim().toLowerCase() === nome.trim().toLowerCase());
+    const nomeLimpo = nome.trim().toLowerCase();
+    const achado = especies.lista.find((x) => x.nome.trim().toLowerCase() === nomeLimpo)
+      || especies.lista.find((x) => nomeLimpo.endsWith(' ' + x.nome.trim().toLowerCase()));
     if (achado) pokeId = achado.id;
   }
   if (!nome && pokeId && especies.pronto && Array.isArray(especies.lista)) {
@@ -1226,6 +1448,14 @@ function aoCapturarPokemonTopCatch(i, dados) {
     if (achado) nome = achado.nome;
   }
   if (!nome) nome = `Pokémon #${pokeId || '?'}`;
+
+  if (!pokeId) {
+    adicionarLog(i, {
+      nivel: 'aviso',
+      msg: `⚠️ [Top Catch] Captura de "${nome}" recebida sem ID da espécie (hunt: ${dados.huntNome || dados.huntSlug || 'desconhecida'}).`
+    });
+    return false;
+  }
 
   tc.capturados = tc.capturados || {};
   const jaTinha = Boolean(pokeId && tc.capturados[pokeId]);
@@ -1251,6 +1481,9 @@ function aoCapturarPokemonTopCatch(i, dados) {
     desenharCaptura();
     if ($('#vista-dashboard')?.classList.contains('ativa')) desenharDashboard();
     if ($('#vista-hunts')?.classList.contains('ativa')) desenharHunts();
+    if ($('#vista-topcatch')?.classList.contains('ativa') && typeof window.desenharTopCatch === 'function') {
+      window.desenharTopCatch();
+    }
 
     const cap = config?.captura?.contas?.[i];
     if (tc.ativo && cap && cap.ativo && cap.modo === 'topCatch') {
@@ -1258,8 +1491,11 @@ function aoCapturarPokemonTopCatch(i, dados) {
         executarCicloTopCatch(i);
       } else {
         const d = hunts.dados[i];
-        const huntAtual = d?.hunts?.find((h) => h.slug === dados.huntSlug);
-        if (huntAtual && Array.isArray(huntAtual.especies)) {
+        const slugAtual = dados.huntSlug || contas[i]?.estado?.huntSlug || contas[i]?.estado?.hunt || '';
+        const huntAtual = d?.hunts?.find((h) => h.slug === slugAtual || (dados.huntNome && h.nome === dados.huntNome));
+        if (!huntAtual || !Array.isArray(huntAtual.especies)) {
+          executarCicloTopCatch(i);
+        } else {
           const restantes = huntAtual.especies.filter((e) => !tc.capturados[e.pokeId]);
           if (restantes.length === 0) {
             executarCicloTopCatch(i);
@@ -1269,6 +1505,56 @@ function aoCapturarPokemonTopCatch(i, dados) {
     }
   }
   return ehNova;
+}
+
+function avaliarEfetividadeHuntTopCatch(h, d) {
+  const pk = (d?.pokemons || []).find((p) => p.ativo) || (d?.pokemons || [])[0] || null;
+  let sim = null;
+  if (pk && window.PokemonHuntCalc?.simularHunt) {
+    const ctxSim = {
+      nivelTreinador: d?.nivelTreinador || 0,
+      diaSazonal: d?.diaSazonal || (typeof window !== 'undefined' ? window.diaSazonalAtual : null) || null,
+      tabelaTipos: d?.tabelaTipos || {},
+      diagonal: d?.diagonal || {}
+    };
+    sim = window.PokemonHuntCalc.simularHunt(pk, h, ctxSim);
+  }
+  const pct4x = Number(sim?.pct4x ?? h?.pct4x ?? 0);
+  const pctSuperEfetivo = Number(sim?.pctSuperEfetivo ?? h?.pctSuperEfetivo ?? 0);
+  const efetividadeMax = Number(sim?.efetividadeMax ?? h?.efetividadeMax ?? 0);
+  const vantagem = Number(sim?.vantagem ?? h?.vantagem ?? 1);
+  const tem4x = Boolean(sim?.tem4x || h?.tem4x || pct4x > 0 || efetividadeMax >= 4);
+  const tem2x = Boolean(!tem4x && (pctSuperEfetivo > 0 || efetividadeMax >= 2 || vantagem >= 2));
+  const tierEfetividade = tem4x ? 0 : (tem2x ? 1 : 2);
+  return { tierEfetividade, tem4x, tem2x, pct4x, pctSuperEfetivo, vantagem };
+}
+
+function obterBuffShinyAtivo(i) {
+  const itens = contas[i]?.estado?.tel?.buffs?.itens;
+  if (!Array.isArray(itens)) return null;
+  const agora = Date.now();
+  return itens.find((b) => b && b.id === 'shiny' && (!b.ate || Number(b.ate) > agora)) || null;
+}
+
+function listarAlvosShinyConta(i) {
+  const d = hunts.dados[i];
+  if (!d || !Array.isArray(d.hunts)) return [];
+  const saida = [];
+  for (const h of d.hunts) {
+    if (!h || !h.slug || h.slug === 'centro_pokemon' || !h.liberada) continue;
+    for (const esp of (h.especies || [])) {
+      if (!esp || !esp.pokeId) continue;
+      saida.push({
+        key: `${esp.pokeId}:${h.slug}`,
+        pokeId: Number(esp.pokeId),
+        nome: esp.nome || `#${esp.pokeId}`,
+        huntSlug: h.slug,
+        huntNome: h.nome || h.slug,
+        nivel: Number(h.nivel) || 1
+      });
+    }
+  }
+  return saida.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR') || a.nivel - b.nivel);
 }
 
 function executarCicloTopCatch(i) {
@@ -1286,6 +1572,36 @@ function executarCicloTopCatch(i) {
     return;
   }
 
+  const buffShiny = tc.shinyAlvoAtivo && tc.shinyAlvoHuntSlug ? obterBuffShinyAtivo(i) : null;
+  if (buffShiny) {
+    const huntAlvoObj = d.hunts.find((h) => h.slug === tc.shinyAlvoHuntSlug && h.liberada);
+    if (huntAlvoObj) {
+      if (!tc._emCacaShiny) {
+        tc._emCacaShiny = true;
+        adicionarLog(i, {
+          nivel: 'sucesso',
+          msg: `✨ [Top Catch] Buff Shiny ativo! Pausando Top Catch e indo caçar ${tc.shinyAlvoNome || 'alvo'} em ${huntAlvoObj.nome || huntAlvoObj.slug} até o buff acabar.`
+        });
+      }
+      const huntAtualSlug = c.estado.huntSlug || c.estado.hunt;
+      if (huntAtualSlug !== huntAlvoObj.slug) {
+        viajarParaHuntComCura(i, huntAlvoObj.slug).then(() => {
+          garantirCapturaTopCatch(i, tc);
+          desenharCaptura();
+        });
+      } else {
+        garantirCapturaTopCatch(i, tc);
+      }
+      return;
+    }
+  } else if (tc._emCacaShiny) {
+    tc._emCacaShiny = false;
+    adicionarLog(i, {
+      nivel: 'info',
+      msg: '🏁 [Top Catch] Buff Shiny encerrado! Retomando o farm do Top Catch.'
+    });
+  }
+
   const regioesPermitidas = Array.isArray(tc.regioes) && tc.regioes.length ? tc.regioes : REGIOES_PADRAO_TOP_CATCH;
   const ordemRegiao = (id) => {
     const idx = REGIOES_HUNT.findIndex(([rId]) => rId === id);
@@ -1300,12 +1616,21 @@ function executarCicloTopCatch(i) {
       if (!regioesPermitidas.includes(reg)) return false;
       return Array.isArray(h.especies) && h.especies.length > 0;
     })
+    .map((h) => ({ ...h, _ef: avaliarEfetividadeHuntTopCatch(h, d) }))
     .sort((a, b) => {
+      // 1º Nível (menor primeiro; só muda de nível depois de concluir)
+      const diffNv = (Number(a.nivel) || 0) - (Number(b.nivel) || 0);
+      if (diffNv !== 0) return diffNv;
+      // 2º 4x, 3º 2x, depois demais
+      if (a._ef.tierEfetividade !== b._ef.tierEfetividade) {
+        return a._ef.tierEfetividade - b._ef.tierEfetividade;
+      }
+      if (b._ef.pct4x !== a._ef.pct4x) return b._ef.pct4x - a._ef.pct4x;
+      if (b._ef.pctSuperEfetivo !== a._ef.pctSuperEfetivo) return b._ef.pctSuperEfetivo - a._ef.pctSuperEfetivo;
+      if (b._ef.vantagem !== a._ef.vantagem) return b._ef.vantagem - a._ef.vantagem;
       const regA = a.regiao || regiaoDaHunt(a);
       const regB = b.regiao || regiaoDaHunt(b);
-      const diffReg = ordemRegiao(regA) - ordemRegiao(regB);
-      if (diffReg !== 0) return diffReg;
-      return (Number(a.nivel) || 0) - (Number(b.nivel) || 0);
+      return ordemRegiao(regA) - ordemRegiao(regB);
     });
 
   if (!huntsCandidatas.length) return;
@@ -1376,10 +1701,34 @@ function executarCicloTopCatch(i) {
 
   tc.huntInicioEm = agora;
   salvar({ topCatch: config.topCatch });
-  viajarParaHuntComCura(i, proxima.slug).then(() => {
+  viajarParaHuntComCura(i, proxima.slug).then((r) => {
+    if (r && !r.ok) {
+      if (/bloqueada|não existe/i.test(String(r.motivo || ''))) {
+        const pular = Array.isArray(tc.huntsPularTemp) ? tc.huntsPularTemp : [];
+        if (!pular.includes(proxima.slug)) {
+          pular.push(proxima.slug);
+          tc.huntsPularTemp = pular;
+          salvar({ topCatch: config.topCatch });
+        }
+      }
+      setTimeout(() => executarCicloTopCatch(i), 2000);
+      return;
+    }
     garantirCapturaTopCatch(i, tc);
     desenharCaptura();
   });
+}
+
+if (typeof window !== 'undefined' && !window.__tcWatchdog) {
+  window.__tcWatchdog = setInterval(() => {
+    for (let i = 0; i < 4; i++) {
+      const cap = config?.captura?.contas?.[i];
+      const tc = config?.topCatch?.contas?.[i];
+      if (tc?.ativo && cap?.ativo && cap?.modo === 'topCatch') {
+        executarCicloTopCatch(i);
+      }
+    }
+  }, 10_000);
 }
 
 function renderizarCardTopCatch(i, cfg, tc, on, d) {
@@ -1452,7 +1801,7 @@ function renderizarCardTopCatch(i, cfg, tc, on, d) {
 const tcConfigAberto = [false, false, false, false];
 
 function renderizarConfigTopCatch(i, tc) {
-  const tempoAtual = Number(tc.tempoMaximoHuntMin ?? 10);
+  const tempoAtual = Number(tc.tempoMaximoHuntMin ?? 0);
   const modoAvanco = String(tc.avancarAoCapturar || 'huntCompleta');
 
   const REGIOES_OPCOES = [
@@ -1521,6 +1870,82 @@ function renderizarConfigTopCatch(i, tc) {
           },
             el('option', { value: 'huntCompleta', selected: modoAvanco === 'huntCompleta' }, 'Quando pegar todos da rota'),
             el('option', { value: 'cadaCaptura', selected: modoAvanco === 'cadaCaptura' }, 'A cada 1 captura nova')))),
+
+      el('div', { class: 'tc-config-grupo' },
+        el('label', { class: 'tc-label-regiao', style: 'margin-bottom: 4px;' },
+          el('input', {
+            type: 'checkbox',
+            checked: Boolean(tc.shinyAlvoAtivo),
+            onchange: (e) => mudarTc({ shinyAlvoAtivo: e.target.checked })
+          }),
+          '✨ Pausar Top Catch no Buff Shiny e caçar:'),
+        (() => {
+          const alvos = listarAlvosShinyConta(i);
+          const rotuloAlvo = (a) => `${a.nome} — ${a.huntNome} (Nv ${a.nivel})`;
+          const datalistId = `tc-alvos-shiny-${i}`;
+          const valorInicial = tc.shinyAlvoNome
+            ? (tc.shinyAlvoHuntNome ? `${tc.shinyAlvoNome} — ${tc.shinyAlvoHuntNome}` : tc.shinyAlvoNome)
+            : '';
+          const statusEl = el('small', {
+            style: 'display:block; margin-top:4px; font-size:11px; color: var(--texto-suave);'
+          }, tc.shinyAlvoHuntSlug
+            ? `🎯 Alvo: ${tc.shinyAlvoNome} (${tc.shinyAlvoHuntNome})`
+            : (alvos.length ? 'Digite o nome do Pokémon (ex: Slakoth)' : 'Conecte a conta para carregar os mapas'));
+
+          const buscarAlvo = (texto) => {
+            const q = String(texto || '').trim().toLowerCase();
+            if (!q) return null;
+            return alvos.find((a) => rotuloAlvo(a).toLowerCase() === q)
+              || alvos.find((a) => `${a.nome} — ${a.huntNome}`.toLowerCase() === q)
+              || alvos.find((a) => a.nome.toLowerCase() === q)
+              || alvos.find((a) => a.nome.toLowerCase().startsWith(q))
+              || alvos.find((a) => a.nome.toLowerCase().includes(q));
+          };
+
+          const aplicarTexto = (texto, redesenhar = false) => {
+            const q = String(texto || '').trim();
+            if (!q) {
+              statusEl.textContent = alvos.length ? 'Digite o nome do Pokémon (ex: Slakoth)' : 'Conecte a conta para carregar os mapas';
+              config.topCatch.contas[i] = {
+                ...config.topCatch.contas[i],
+                shinyAlvoPokeId: 0, shinyAlvoNome: '', shinyAlvoHuntSlug: '', shinyAlvoHuntNome: ''
+              };
+              salvar({ topCatch: config.topCatch });
+              if (redesenhar) desenharCaptura();
+              return;
+            }
+            const sel = buscarAlvo(q);
+            if (!sel) {
+              statusEl.textContent = `⚠️ "${q}" não encontrado nas hunts liberadas`;
+              return;
+            }
+            statusEl.textContent = `🎯 Alvo: ${sel.nome} (${sel.huntNome} · Nv ${sel.nivel})`;
+            config.topCatch.contas[i] = {
+              ...config.topCatch.contas[i],
+              shinyAlvoPokeId: sel.pokeId,
+              shinyAlvoNome: sel.nome,
+              shinyAlvoHuntSlug: sel.huntSlug,
+              shinyAlvoHuntNome: sel.huntNome
+            };
+            salvar({ topCatch: config.topCatch });
+            if (redesenhar) desenharCaptura();
+          };
+
+          return el('div', {},
+            el('input', {
+              type: 'text',
+              list: datalistId,
+              value: valorInicial,
+              placeholder: alvos.length ? 'Digite o nome do Pokémon (ex: Slakoth)...' : 'Conecte a conta para carregar...',
+              style: 'width: 100%; box-sizing: border-box;',
+              oninput: (e) => aplicarTexto(e.target.value, false),
+              onchange: (e) => aplicarTexto(e.target.value, true)
+            }),
+            el('datalist', { id: datalistId },
+              ...alvos.map((a) => el('option', { value: rotuloAlvo(a) }))),
+            statusEl
+          );
+        })()),
 
       el('div', { class: 'tc-config-grupo rodape-config' },
         el('button', {
@@ -1801,6 +2226,7 @@ window.desenharCaptura = desenharCaptura;
 window.enviarCaptura = enviarCaptura;
 window.mudarCaptura = mudarCaptura;
 window.aoCapturarPokemonTopCatch = aoCapturarPokemonTopCatch;
+window.avaliarEfetividadeHuntTopCatch = avaliarEfetividadeHuntTopCatch;
 window.montarCaptura = montarCaptura;
 window.montarPainelCelular = montarPainelCelular;
 window.desenharCelular = desenharCelular;

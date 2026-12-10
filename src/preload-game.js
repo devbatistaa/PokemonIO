@@ -47,6 +47,7 @@ function motor() {
   const perfil = { nick: '', nivel: null, hunt: '', huntSlug: '', huntNome: '', ultimoGold: null, ultimoXp: null, evXp: false, evOuro: false };
   let trocaHuntPendente = null;
   let timerTrocaHunt = null;
+  let jogoPronto = false;
   const vistos = new Map();       // chave do pokémon/slot -> quando (evita contar o mesmo evento duas vezes)
   const diag = { estado: null, eventos: {}, amostras: {} };
   // Pokémon em campo e estoque que a hunt consome (o cartão do Dashboard).
@@ -100,17 +101,59 @@ function motor() {
         rastrearMinigame(p, 'recebido');
       } catch (e) { log('erro', 'Falha ao ler pacote: ' + e.message); }
     });
-    ws.addEventListener('close', () => { if (S.ws === ws) S.ws = null; status(); });
+    ws.addEventListener('open', () => {
+      status();
+      if (S.ativo) {
+        setTimeout(() => {
+          if (S.ativo && S.ws === ws && !S.timerVarredura) reiniciarVarredura();
+        }, 2500);
+      }
+    });
+    ws.addEventListener('close', () => { if (S.ws === ws) S.ws = null; jogoPronto = false; status(); });
     status();
   }
 
   window.WebSocket = class extends WSOriginal {
     constructor(...args) { super(...args); anexar(this); }
   };
+  let ultimoUsoLojaManualEm = 0;
+  function lojaAbertaNoDom() {
+    try {
+      const visivel = (el) => {
+        if (!el) return false;
+        const st = window.getComputedStyle(el);
+        if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      };
+      const modais = document.querySelectorAll('[role="dialog"], .modal, [class*="modal"]');
+      for (const m of modais) {
+        if (!visivel(m)) continue;
+        const txt = (m.querySelector('h1, h2, h3, [class*="title"], [class*="header"]')?.textContent || m.textContent || '').slice(0, 120);
+        if (/\b(loja|mercado|market|shop|pok[eé]\s*mart|meus\s+an[uú]ncios)\b/i.test(txt)) return true;
+      }
+      const titulos = document.querySelectorAll('h1, h2, h3, [class*="title"], [class*="header"]');
+      for (const h of titulos) {
+        if (h.closest('nav')) continue;
+        if (!visivel(h)) continue;
+        const txt = String(h.textContent || '').trim();
+        if (/^(loja|mercado(\s+da\s+comunidade)?|market|shop|pok[eé]\s*mart|meus\s+an[uú]ncios)$/i.test(txt)) return true;
+      }
+    } catch { }
+    return false;
+  }
+  function usuarioNaLojaOuMercado() {
+    if (Date.now() - ultimoUsoLojaManualEm < 25_000) return true;
+    return lojaAbertaNoDom();
+  }
+
   function rastrearMercadoEnvio(p) {
     if (!p) return;
     try {
       const t = String(p.t || '');
+      if (t.startsWith('market.') || t.startsWith('shop.')) {
+        ultimoUsoLojaManualEm = Date.now();
+      }
       if (t.includes('market') || t.includes('mercado') || t.includes('anuncio') || t.includes('loja') || p.preco != null || p.price != null) {
         postar('pacoteMercadoEnviado', { pacote: p, em: Date.now() });
       }
@@ -157,7 +200,10 @@ function motor() {
     if (typeof fonteSaldo.diamonds === 'number') S.diamantes = fonteSaldo.diamonds;
     if (est) lerPerfil(est);
     if (est) estadoCru = { ...estadoCru, ...est };
-    if (est && t !== 'welcome') mesclarEstado(est);
+    if (est && t !== 'welcome') {
+      mesclarEstado(est);
+      jogoPronto = true;
+    }
 
     // O Tipo do Dia sazonal (shared/dia-sazonal.mjs): vem no estado, no welcome ou avulso
     const saz = (est && est.diaSazonal) || p.diaSazonal || (t === 'diaSazonal' ? p : null);
@@ -180,6 +226,9 @@ function motor() {
     if (kk !== undefined) S.kick = kk;
 
     if (t === 'welcome') {
+      const estavaPronto = jogoPronto;
+      jogoPronto = true;
+      if (!estavaPronto && S.ativo) reiniciarVarredura();
       if (Array.isArray(p.catalogoBolas)) {
         lojaBolas = p.catalogoBolas.filter((b) => b && b.compravel && Number(b.priceGold) > 0)
           .map((b) => ({ id: Number(b.id), nome: b.nome || BOLAS[b.id] || `Bola ${b.id}`, preco: Number(b.priceGold) }));
@@ -205,6 +254,8 @@ function motor() {
           id: it.id, name: it.name || it.nome || '', icon: it.icon || '', category: it.category || it.categoria || ''
         })));
       }
+      status();
+      if (S.ativo) setTimeout(varrer, 500);
       return;
     }
 
@@ -634,16 +685,19 @@ function motor() {
       }).filter((d) => d.itens.length);
       const raros = [];
       if (h.area === 'outland') {
-        raros.push({ n: 'Bronze Boss Token', chance: (dadosHunts.chanceBossToken ?? 0.0005) * mult });
-        raros.push({ n: 'Fragmento de Chave', chance: (dadosHunts.chanceFragChave ?? 0.000005) * mult });
-        raros.push({ n: 'Fragmento de Shiny Stone', chance: (dadosHunts.chanceFragShiny ?? 0.000005) * mult });
-        raros.push({ n: 'Fragmento de Bicicleta', chance: (dadosHunts.chanceFragBicicleta ?? 0.000005) * mult });
+        raros.push({ n: 'Bronze Boss Token', chance: (dadosHunts.chanceBossToken ?? 0.0001) * mult });
+        raros.push({ n: 'Fragmento de Chave', chance: (dadosHunts.chanceFragChave ?? 0.000004) * mult });
+        raros.push({ n: 'Fragmento de Shiny Stone', chance: (dadosHunts.chanceFragShiny ?? 0.000004) * mult });
+        raros.push({ n: 'Fragmento de Bicicleta', chance: (dadosHunts.chanceFragBicicleta ?? 0.000004) * mult });
+        raros.push({ n: 'Osso do Sacrifício', chance: (dadosHunts.chanceOssoSacrificio ?? 0.000004) * mult });
       }
       const ovo = Number(chanceOvo({ area: h.area, nivel })) || 0;
       if (ovo > 0) raros.push({ n: 'Fragmento de Ovo Shiny', chance: ovo });
+      const reg = regiaoDaHunt(h);
+      const nvReg = (REGIOES.find((x) => x.id === reg) || { nivel: 0 }).nivel;
       saida.push({
-        slug: h.slug, nome: h.nome || h.name || h.slug, area: h.area || '', regiao: regiaoDaHunt(h),
-        nivel, liberada: nivel <= nivelTreinador || nivelTreinador === 0,
+        slug: h.slug, nome: h.nome || h.name || h.slug, area: h.area || '', regiao: reg,
+        nivel, liberada: nivelTreinador === 0 || (nivel <= nivelTreinador && nvReg <= nivelTreinador),
         xpTrH: r.xpTreinadorH, xpPkH: r.xpPokemonH, goldH: r.goldH, killsH: r.killsH,
         fracos: r.tiposFracos || [], resiste: r.tiposResiste || [], tiposPrincipal: espPrincipal.tipos || [],
         drops, raros,
@@ -737,8 +791,8 @@ function motor() {
       ritmo,
       diaSazonal: diaSazonalAtual || (eu && eu.diaSazonal) || null,
       tiposBoost: ctx.tiposBoost || [],
-      multXpPk: typeof an.multXpPokemon === 'function' ? an.multXpPokemon(eu, Date.now(), ctx.tiposBoost) : 1,
-      multXpTr: typeof an.multXpTreinador === 'function' ? an.multXpTreinador(eu, Date.now(), ctx.tiposBoost) : 1,
+      multXpPk: (buffs && buffs.xpPk > 0) ? buffs.xpPk : (typeof an.multXpPokemon === 'function' ? an.multXpPokemon(eu, Date.now(), ctx.tiposBoost) : 1),
+      multXpTr: (buffs && buffs.xpTr > 0) ? buffs.xpTr : (typeof an.multXpTreinador === 'function' ? an.multXpTreinador(eu, Date.now(), ctx.tiposBoost) : 1),
       bonusLootPct: typeof an.bonusLootPct === 'function' ? an.bonusLootPct(eu, Date.now(), ctx.tiposBoost, ctx.farmEventoPct) : (ctx.farmEventoPct || 0),
       farmEventoPct: ctx.farmEventoPct || 0,
       outland: { tier: degrau && degrau.tier, rotulo: rotuloDegrau, mult },
@@ -906,8 +960,18 @@ function motor() {
     if (p.erro || p.error) {
       const motivo = p.msg || p.mensagem || p.erro || p.error || 'recusado pelo servidor';
       if (S.ultimoDisparo && Date.now() - S.ultimoDisparo.em < 25000) {
-        const idAlvo = Number(p.id || p.anuncioId || p.offerId || S.ultimoDisparo.id);
-        log('recusado', `${S.ultimoDisparo.nome}: ${motivo}`, { id: idAlvo });
+        const d = S.ultimoDisparo;
+        if (!d.retentou && Date.now() - d.em < 3000 && /reten|ainda n[aã]o|aguard|libera|not.*ready|wait/i.test(motivo)) {
+          d.retentou = true;
+          log('info', `${d.nome}: servidor pediu aguardar liberação (${motivo}); tentando novamente em 450 ms...`, { id: d.id });
+          setTimeout(() => {
+            if (!S.ws || S.ws.readyState !== 1) return;
+            enviar({ t: 'market.comprar', id: d.id, qtd: d.qtd, preco: d.preco, moeda: d.moeda });
+          }, 450);
+          return;
+        }
+        const idAlvo = Number(p.id || p.anuncioId || p.offerId || d.id);
+        log('recusado', `${d.nome}: ${motivo}`, { id: idAlvo });
         const ehSorteio = /sorte|sortei|perdeu|lottery|ja finalizado|finalizado|encerrado|vendido/i.test(motivo);
         fecharSorteio(idAlvo, ehSorteio ? 'perdeu' : 'recusado', motivo);
       }
@@ -931,6 +995,7 @@ function motor() {
       if (p.medias && typeof p.medias === 'object') S.medias = { ...(S.medias || {}), ...p.medias };
       if (coleta && coleta.atual && !ehResumoGeral(p.resumo)) aoResumoDaColeta(p);
       if (!S.ativo && !S.radar) return;
+      if (usuarioNaLojaOuMercado()) return;
       pedirItensAbaixoDaMedia(p.resumo);
       for (const r of regrasAtivas('item')) {
         if (r.modo === 'media') continue;
@@ -1020,6 +1085,7 @@ function motor() {
 
   // Pedido da central. Sem conexão com o jogo, avisa a central para mostrar "indisponível".
   function pedirHistoricoGlobal() {
+    if (usuarioNaLojaOuMercado()) return;
     if (!enviar({ t: 'market.historicoGlobal', pagina: 0 })) postar('historicoGlobal', { falhou: true, em: Date.now() });
   }
 
@@ -1281,7 +1347,7 @@ function motor() {
     if (minIvChave > 0 && an.ivs) {
       let ok = false;
       if (funcao.id === 'tank') {
-        ok = (Number(ivs.hp) >= minIvChave) || (Number(ivs.def) >= minIvChave) || (Number(ivs.spDef) >= minIvChave);
+        ok = (Number(ivs.hp) >= minIvChave) && (Number(ivs.def) >= minIvChave) && (Number(ivs.spDef) >= minIvChave);
       } else if (funcao.id === 'dano_spatk') {
         ok = Number(ivs.spAtk) >= minIvChave;
       } else if (funcao.id === 'dano_atk') {
@@ -1462,9 +1528,22 @@ function motor() {
   }
 
   function avaliar(lista) {
+    const agora = Date.now();
     for (const bruto of lista) {
       const an = lerAnuncio(bruto);
-      if (!an.id || !an.aberto || S.ofertas.has(an.id)) continue;
+      if (!an.id || !an.aberto) continue;
+      const existente = S.ofertas.get(an.id);
+      if (existente) {
+        if (existente.estado === 'sem_saldo' && agora - existente.em > 30_000) {
+          S.ofertas.delete(an.id);
+        } else if (existente.estado === 'aguardando' && agora - existente.em > 15_000) {
+          S.ofertas.delete(an.id);
+        } else if (existente.estado === 'falhou' && agora - existente.em > 10_000) {
+          S.ofertas.delete(an.id);
+        } else {
+          continue;
+        }
+      }
       // Procura regras ativas que casem com o anúncio e que ainda tenham cota disponível (não atingiram maxQtd)
       const regrasCandidatas = regrasEmJogo().filter((r) => {
         if (!r.ativa || !casa(r, an)) return false;
@@ -1724,6 +1803,7 @@ function motor() {
   // ---------------------------------------------------------- Varredura
   function varrer() {
     if (!S.ativo || !S.ws || S.ws.readyState !== 1) return;
+    if (usuarioNaLojaOuMercado()) return;
     enviar({ t: 'market.meus' });
     if (regrasAtivas('item').length) enviar({ t: 'market.itens' });
     const regrasPokeEFlip = [...regrasAtivas('pokemon'), ...regrasAtivas('flip')];
@@ -1737,13 +1817,20 @@ function motor() {
       const buscaBase = espId ? '' : (ehFlip ? alvoLivre : (r.alvo || ''));
       // Se o usuário digitou múltiplos nomes separados por vírgula sem especieId, não manda a vírgula literal como busca ao servidor
       const busca = buscaBase.includes(',') ? '' : buscaBase;
-      const paginas = espId > 0 ? [0] : [0, 1];
-      for (const pagina of paginas) {
+      const temGold = Number(r.maxGold) > 0;
+      const temGemas = Number(r.maxGemas) > 0;
+      const moedaFiltro = (temGold && !temGemas) ? 'gold' : (temGemas && !temGold) ? 'orb' : '';
+      const consultas = [
+        { ordem: 'recentes', pagina: 0 },
+        { ordem: 'recentes', pagina: 1 },
+        { ordem: 'preco', pagina: 0 }
+      ];
+      for (const { ordem, pagina } of consultas) {
         const payload = {
           t: 'market.listar',
           tipo: 'pokemon',
-          ordem: 'recentes',
-          moeda: '',
+          ordem,
+          moeda: moedaFiltro,
           busca,
           criterios: [],
           elementos: [],
@@ -1772,9 +1859,9 @@ function motor() {
     }
     pedidosUnicos.forEach((payload, i) => {
       setTimeout(() => {
-        if (!S.ativo) return;
+        if (!S.ativo || usuarioNaLojaOuMercado()) return;
         enviar(payload);
-      }, 350 * (i + 1));
+      }, 150 * (i + 1));
     });
     // Esquece anúncios antigos para não crescer sem limite.
     const corte = Date.now() - 10 * 60_000;
@@ -1785,7 +1872,7 @@ function motor() {
     clearInterval(S.timerVarredura);
     S.timerVarredura = null;
     if (!S.ativo) return;
-    S.timerVarredura = setInterval(varrer, Math.max(10, Number(S.varreduraSeg) || 20) * 1000);
+    S.timerVarredura = setInterval(varrer, Math.max(5, Number(S.varreduraSeg) || 20) * 1000);
     varrer();
   }
 
@@ -1807,6 +1894,10 @@ function motor() {
     clearTimeout(c.timer);
     let ok;
     if (c.fila.length) {
+      if (usuarioNaLojaOuMercado()) {
+        c.timer = setTimeout(proximaColeta, 5000);
+        return;
+      }
       c.atual = c.fila.shift();
       ok = enviar({ t: 'market.itens', categoria: c.atual });
     } else {
@@ -1965,13 +2056,13 @@ function motor() {
     const pk = e.pokemon || {};
     if (CAP.ativo || CAP.desdeCaptura) {
       CAP.capturas++;
-      CAP.ultimaCaptura = { nome: pk.nome || '', shiny: Boolean(pk.shiny || pk.isShiny), bolas: CAP.desdeCaptura, em: Date.now() };
+      CAP.ultimaCaptura = { nome: pk.nome || pk.name || '', shiny: Boolean(pk.shiny || pk.isShiny), bolas: CAP.desdeCaptura, em: Date.now() };
       CAP.desdeCaptura = 0;
     }
-    const pokeId = primeiroNumero(pk.speciesId, pk.especieId, pk.pokeId, pk.especie_id, e.speciesId, e.pokeId);
+    const pokeId = primeiroNumero(pk.speciesId, pk.especieId, pk.pokeId, pk.especie_id, pk.species, e.speciesId, e.pokeId, e.species);
     postar('capturouPokemon', {
       pokeId,
-      nome: pk.nome || pk.name || '',
+      nome: pk.nome || pk.name || e.nome || e.name || '',
       shiny: Boolean(pk.shiny || pk.isShiny),
       huntSlug: perfil.huntSlug,
       huntNome: perfil.huntNome,
@@ -2264,7 +2355,12 @@ function motor() {
       }
     } else if (c.tipo === 'avaliarAnuncio') {
       if ((S.ativo || S.radar) && c.anuncio) {
+        const anId = Number(c.anuncio.id);
+        const jaTinha = anId ? S.ofertas.has(anId) : false;
         avaliar([c.anuncio]);
+        if (anId && !jaTinha && !S.ofertas.has(anId)) {
+          log('info', `${c.anuncio.nome || `Anúncio #${anId}`}: não entrou no sorteio compartilhado (nenhuma regra ativa desta conta casou ou limite atingido).`, { id: anId });
+        }
       }
     } else if (c.tipo === 'aprovarSugestao') {
       const sg = sugestoes.get(c.id);

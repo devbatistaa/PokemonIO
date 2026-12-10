@@ -7,28 +7,47 @@ const versaoMaior = (a, b) => {
   return false;
 };
 
-async function mostrarNovidades() {
+async function mostrarNovidades(forcar = false) {
   const lista = window.NOVIDADES || [];
-  const { versao } = await window.central.infoAtualizacao();
+  if (!lista.length) return;
+  let versao = lista[0].versao;
+  try {
+    const info = await window.central.infoAtualizacao();
+    if (info && info.versao) versao = info.versao;
+  } catch { }
   const cfg = config || window.config || {};
   const vista = cfg.novidadesVistas;
-  if (!versao || vista === versao) return;
-  if (!vista && (await window.central.configNova())) { salvar({ novidadesVistas: versao }); return; }
-  const novas = vista ? lista.filter((n) => versaoMaior(n.versao, vista) && !versaoMaior(n.versao, versao)) : lista.filter((n) => n.versao === versao);
-  if (!novas.length) { salvar({ novidadesVistas: versao }); return; }
-  salvar({ novidadesVistas: versao });
+  if (!forcar) {
+    if (!versao || vista === versao) return;
+  }
+  const novas = forcar
+    ? lista
+    : (vista ? lista.filter((n) => versaoMaior(n.versao, vista) && !versaoMaior(n.versao, versao)) : lista.filter((n) => n.versao === versao));
+  const exibir = novas.length ? novas : [lista[0]];
+  if (!exibir.length) return;
+
+  document.querySelector('.novidades-fundo')?.remove();
   const fechar = () => fundo.remove();
+  const naoMostrarMais = () => {
+    salvar({ novidadesVistas: versao });
+    fechar();
+  };
+
   const fundo = el('div', { class: 'novidades-fundo', onclick: (ev) => { if (ev.target === fundo) fechar(); } },
     el('div', { class: 'novidades', role: 'dialog', 'aria-label': 'Novidades' },
       el('div', { class: 'novidades-topo' },
         el('span', { class: 'novidades-versao' }, `Versão ${versao}`),
-        el('h2', {}, 'O que mudou')),
-      ...novas.map((n) => el('section', {},
-        novas.length > 1 ? el('h3', {}, `Versão ${n.versao}`) : null,
+        el('h2', {}, forcar ? 'Histórico de Novidades' : 'Novidades desta versão')),
+      ...exibir.map((n) => el('section', {},
+        exibir.length > 1 ? el('h3', {}, `Versão ${n.versao}`) : null,
         el('ul', {}, ...n.itens.map(([titulo, texto]) => el('li', {}, el('b', {}, titulo), el('span', {}, texto)))))),
-      el('button', { class: 'novidades-ok', onclick: fechar }, 'Entendi')));
+      el('div', { class: 'novidades-rodape' },
+        el('button', { type: 'button', class: 'novidades-btn-secundario', onclick: fechar }, forcar ? 'Fechar' : 'Ver depois'),
+        vista !== versao
+          ? el('button', { type: 'button', class: 'novidades-ok', onclick: naoMostrarMais }, '✓ Não mostrar novamente')
+          : el('button', { type: 'button', class: 'novidades-ok', onclick: fechar }, 'Entendi'))));
   document.body.append(fundo);
-  fundo.querySelector('.novidades-ok').focus();
+  fundo.querySelector('.novidades-ok')?.focus();
 }
 
 function montarEscala() {
@@ -193,6 +212,11 @@ async function montarConfig() {
   const creds = await window.central.listarCredenciais();
   const cfg = config || window.config || {};
   const contasLista = cfg.contas || [];
+  const btnNovidades = $('#ver-novidades');
+  if (btnNovidades && !btnNovidades.dataset.ligado) {
+    btnNovidades.dataset.ligado = '1';
+    btnNovidades.addEventListener('click', () => mostrarNovidades(true));
+  }
   $('#config-contas')?.replaceChildren(...contasLista.map((conta, i) => {
     const nome = el('input', { value: conta.nome, maxlength: 20 });
     nome.addEventListener('change', async () => {

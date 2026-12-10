@@ -39,6 +39,7 @@
     <nav class="abas">
       <button data-vista="dashboard">📊 Dashboard</button>
       <button data-vista="contas" class="ativa">🎮 Jogo</button>
+      <button data-vista="lives">📺 Lives <span id="selo-lives" class="selo on" hidden>0</span></button>
       <button data-vista="minigame">🧩 Mini Game <span id="selo-minigame" class="selo">off</span></button>
       <button data-vista="calculadora">🧮 Calculadora</button>
       <button data-vista="sniper">🎯 Sniper <span id="selo-sniper" class="selo">off</span></button>
@@ -84,6 +85,80 @@
 
     <section id="vista-contas" class="vista ativa">
       <div id="grade" class="grade"></div>
+    </section>
+
+    <section id="vista-lives" class="vista">
+      <div class="painel painel-lives">
+        <div class="cabecalho-log">
+          <h2>📺 Lives Oficiais (Twitch & Kick)</h2>
+          <div class="acoes-mercado">
+            <label>Conta <select id="lives-conta"></select></label>
+            <label>Qualidade
+              <select id="lives-qualidade">
+                <option value="160p30" selected>160p30 (Recomendado · Menor consumo)</option>
+                <option value="360p30">360p30</option>
+                <option value="480p30">480p30</option>
+                <option value="auto">Auto</option>
+              </select>
+            </label>
+            <button id="lives-atualizar" type="button">🔄 Atualizar</button>
+            <button id="lives-abrir-selecionadas" class="destaque" type="button">▶️ Abrir Selecionadas</button>
+            <button id="lives-abrir-twitch" type="button">🟣 Só Twitch</button>
+            <button id="lives-abrir-kick" type="button">🟢 Só Kick</button>
+            <button id="lives-fechar-todas" type="button">⏹ Fechar Todas</button>
+          </div>
+        </div>
+        <div class="lives-auto-bar">
+          <label class="calc-label-inline" title="Clica automaticamente no baú verde de +50 pontos que aparece a cada ~15 min nas lives da Twitch abertas">
+            <input type="checkbox" id="lives-auto-bau" checked>
+            <span>🎁 Coletar baú +50 pts (Twitch)</span>
+          </label>
+          <label>Auto-trocar pontos (Twitch & Kick):
+            <select id="lives-auto-recompensa">
+              <option value="">Desligado (só coletar baú +50)</option>
+              <option value="xp">+15% XP (Twitch 300 / Kick 200)</option>
+              <option value="capture">+15% Capture Boost (500 pts)</option>
+              <option value="shiny">+15% Shiny Boost (1.000 pts)</option>
+            </select>
+          </label>
+          <button id="lives-resgatar-agora" type="button" title="Tenta resgatar a recompensa escolhida em todas as lives Twitch e Kick abertas agora">⚡ Resgatar Agora</button>
+          <small id="lives-bau-status" class="nota"></small>
+        </div>
+
+        <div class="lives-filtros-grid">
+          <div class="lives-plat-box">
+            <div class="lives-plat-topo">
+              <strong>🟣 Twitch (Canais Selecionados)</strong>
+              <div class="lives-plat-acoes">
+                <button id="lives-tw-todas" type="button">Marcar todas</button>
+                <button id="lives-tw-nenhuma" type="button">Limpar</button>
+              </div>
+            </div>
+            <div class="lives-add-row">
+              <input id="lives-tw-add-inp" type="text" placeholder="Adicionar canal Twitch (ex: canal1, canal2)">
+              <button id="lives-tw-add-btn" type="button">➕</button>
+            </div>
+            <div id="lives-tw-lista" class="lives-canais-lista"></div>
+          </div>
+
+          <div class="lives-plat-box">
+            <div class="lives-plat-topo">
+              <strong>🟢 Kick (Canais Selecionados)</strong>
+              <div class="lives-plat-acoes">
+                <button id="lives-kk-todas" type="button">Marcar todas</button>
+                <button id="lives-kk-nenhuma" type="button">Limpar</button>
+              </div>
+            </div>
+            <div class="lives-add-row">
+              <input id="lives-kk-add-inp" type="text" placeholder="Adicionar canal Kick (ex: canal1, canal2)">
+              <button id="lives-kk-add-btn" type="button">➕</button>
+            </div>
+            <div id="lives-kk-lista" class="lives-canais-lista"></div>
+          </div>
+        </div>
+
+        <div id="lives-abertas-grade" class="lives-abertas-grade"></div>
+      </div>
     </section>
 
     <section id="vista-minigame" class="vista">
@@ -286,6 +361,7 @@
           <div class="calc-subnav-botoes">
             <button id="calc-aba-capturados" class="ativa">🎒 Meus Pokémon Capturados</button>
             <button id="calc-aba-simulador">🧪 Simulador & Projeções</button>
+            <button id="calc-aba-avaliar">🛒 Avaliar Compra</button>
           </div>
           <div class="calc-subnav-acoes">
             <button id="calc-btn-abrir-comparador" class="calc-btn-subnav-acao">⚖️ Comparar Pokémon</button>
@@ -476,6 +552,86 @@
             </div>
           </div>
         </div>
+
+        <!-- PAINEL 3: AVALIAR COMPRA (VALE A PENA?) -->
+        <div id="calc-painel-avaliar" class="calc-painel-conteudo" hidden>
+          <div class="calc-sim-grid">
+            <div class="calc-sim-card painel">
+              <div class="calc-sim-header">
+                <h3>Colar Ficha ou Preencher Dados</h3>
+                <button id="calc-av-escolher-especie" class="destaque" type="button">🔍 Escolher Espécie</button>
+              </div>
+
+              <div class="calc-av-colar-box">
+                <textarea id="calc-av-colar" rows="4" placeholder="Cole aqui a ficha copiada do jogo (ex: Meganium Nv 116 ... P4 qualidade 1,485 ... IV 31 ...)"></textarea>
+                <div class="calc-av-colar-acoes">
+                  <button id="calc-av-btn-ler" type="button" class="destaque">📋 Ler Ficha Colada</button>
+                  <small class="nota" id="calc-av-parse-status">Cole a ficha do jogo para preencher tudo automaticamente.</small>
+                </div>
+              </div>
+
+              <div class="calc-sim-especie-preview">
+                <div class="calc-sim-sprite-box">
+                  <img id="calc-av-img" class="calc-sim-sprite" alt="">
+                </div>
+                <div class="calc-sim-info">
+                  <h4 id="calc-av-nome">Meganium #154</h4>
+                  <div id="calc-av-tipos" class="calc-tipos-wrap"></div>
+                </div>
+              </div>
+
+              <div class="calc-controles-grupo">
+                <div class="calc-av-linha-dupla">
+                  <label>Nível <input id="calc-av-nivel" type="number" min="1" value="100"></label>
+                  <label>Qualidade <input id="calc-av-qualidade" type="number" min="0.8" max="1.8" step="0.001" value="1.400"></label>
+                  <label>Potência
+                    <select id="calc-av-potencia">
+                      <option value="1">P1 (0%)</option>
+                      <option value="2">P2 (+5%)</option>
+                      <option value="3">P3 (+10%)</option>
+                      <option value="4" selected>P4 (+25%)</option>
+                      <option value="5">P5 (+100%)</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div class="calc-av-checks">
+                  <label class="calc-label-inline"><input type="checkbox" id="calc-av-shiny"><span>✨ Shiny (×3)</span></label>
+                  <label class="calc-label-inline"><input type="checkbox" id="calc-av-zmove"><span>💥 Z-Move</span></label>
+                  <label class="calc-label-inline"><input type="checkbox" id="calc-av-aoe"><span>🌐 TM AoE</span></label>
+                </div>
+
+                <div class="calc-av-ivs-grid">
+                  <label>HP IV <input id="calc-av-iv-hp" type="number" min="1" max="32" value="16"></label>
+                  <label>ATK IV <input id="calc-av-iv-atk" type="number" min="1" max="32" value="16"></label>
+                  <label>DEF IV <input id="calc-av-iv-def" type="number" min="1" max="32" value="16"></label>
+                  <label>SP.ATK IV <input id="calc-av-iv-spAtk" type="number" min="1" max="32" value="16"></label>
+                  <label>SP.DEF IV <input id="calc-av-iv-spDef" type="number" min="1" max="32" value="16"></label>
+                  <label>SPD IV <input id="calc-av-iv-speed" type="number" min="1" max="32" value="16"></label>
+                </div>
+
+                <div class="calc-av-preco-box">
+                  <label>Valor Oferecido
+                    <div class="calc-av-preco-inputs">
+                      <input id="calc-av-preco" type="text" placeholder="Ex: 145 ou 50m">
+                      <select id="calc-av-moeda">
+                        <option value="orb">Gemas 💎</option>
+                        <option value="gold">Coins 🪙</option>
+                      </select>
+                    </div>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div class="calc-sim-card painel">
+              <div class="calc-sim-header">
+                <h3>Veredito de Compra</h3>
+              </div>
+              <div id="calc-av-resultado" class="calc-av-resultado"></div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -492,7 +648,7 @@
                   <input type="number" id="sn-margem" min="0" max="2500" step="50">
                 </label>
                 <label class="linha">Varredura do mercado (s)
-                  <input type="number" id="sn-varredura" min="10" max="120" step="5">
+                  <input type="number" id="sn-varredura" min="5" max="120" step="5">
                 </label>
                 <label class="linha"><input type="checkbox" id="sn-mesmo" checked> Permitir todas as contas no mesmo sorteio (Recomendado)</label>
                 <label class="linha"><input type="checkbox" id="sn-notificacoes" checked> 🔔 Notificar na área de trabalho ao achar Pokémon</label>
@@ -676,44 +832,68 @@
         <!-- Card de Comparação da Hunt Atual -->
         <div id="hunts-card-atual" class="card-hunt-atual" style="display: none;"></div>
 
-        <!-- Grade de Destaques: Top 3 XP vs Top 3 Ouro -->
-        <div id="hunts-destaques" class="hunts-destaques-grid">
-          <div class="destaque-coluna">
+        <!-- Sub-abas da tela Hunts: XP | Ouro | Outland -->
+        <div class="hunts-subabas-bar">
+          <div class="mercado-subabas-nav" id="hunts-subabas-nav" role="tablist">
+            <button type="button" class="mercado-subaba-btn ativa" data-hunts-aba="xp">🏆 XP & Trilha</button>
+            <button type="button" class="mercado-subaba-btn" data-hunts-aba="ouro">💰 Ouro</button>
+            <button type="button" class="mercado-subaba-btn" data-hunts-aba="outland">🏝️ Outland</button>
+          </div>
+        </div>
+
+        <!-- Painel Sub-aba XP -->
+        <div id="hunts-painel-xp" class="hunts-subaba-painel">
+          <div class="destaque-coluna" style="margin-bottom: 14px;">
             <div class="destaque-topo">
               <span class="destaque-badge badge-xp">🏆 TOP 3 MELHORES PARA XP</span>
               <small class="destaque-sub">100% seguro · sem hitkill · velocidade máxima de up</small>
             </div>
             <div id="hunts-top-xp" class="destaque-cards"></div>
           </div>
-          <div class="destaque-coluna">
+
+          <!-- Trilha de Up Inteligente (Roadmap) -->
+          <div class="painel-trilha-box">
+            <div class="trilha-cabecalho">
+              <div class="trilha-titulo-wrap">
+                <h3>Trilha de Progressão de Nível</h3>
+                <small id="trilha-pokemon-info" class="nota">Defina sua meta para o pokémon escolhido e veja a escada de
+                  hunts seguras.</small>
+              </div>
+              <div class="trilha-controles">
+                <label>Meta de Nível <input id="trilha-meta-input" type="number" min="10" max="100000"
+                    placeholder="Ex: 1000" class="input-meta"></label>
+                <button id="trilha-gerar-btn" class="botao-secundario">Gerar Trilha</button>
+                <label class="toggle-auto-trilha"
+                  title="Troca de hunt automaticamente ao atingir o nível da etapa, passando no Centro Pokémon para curar primeiro">
+                  <input type="checkbox" id="trilha-auto-check">
+                  <span>🤖 Auto-Avançar Trilha</span>
+                </label>
+              </div>
+            </div>
+            <div id="hunts-caminho" class="hunts-caminho"></div>
+          </div>
+        </div>
+
+        <!-- Painel Sub-aba Ouro -->
+        <div id="hunts-painel-ouro" class="hunts-subaba-painel" hidden>
+          <div class="destaque-coluna" style="margin-bottom: 14px;">
             <div class="destaque-topo">
               <span class="destaque-badge badge-ouro">💰 TOP 3 MELHORES PARA OURO</span>
               <small class="destaque-sub">Lucro líquido real · abates rápidos · sem queimar poções</small>
             </div>
-            <div id="hunts-top-ouro" class="destaque-cards"></div>
+            <div id="hunts-top-ouro" class="hunts-xp-grupo-lista"></div>
           </div>
         </div>
 
-        <!-- Trilha de Up Inteligente (Roadmap) -->
-        <div class="painel-trilha-box">
-          <div class="trilha-cabecalho">
-            <div class="trilha-titulo-wrap">
-              <h3>Trilha de Progressão de Nível</h3>
-              <small id="trilha-pokemon-info" class="nota">Defina sua meta para o pokémon escolhido e veja a escada de
-                hunts seguras.</small>
+        <!-- Painel Sub-aba Outland -->
+        <div id="hunts-painel-outland" class="hunts-subaba-painel" hidden>
+          <div id="hunts-outland-box" class="destaque-coluna" style="margin-bottom: 14px;">
+            <div class="destaque-topo">
+              <span class="destaque-badge badge-outland">🏝️ TOP 3 OUTLAND PARA FARM</span>
+              <small id="hunts-outland-sub" class="destaque-sub">Maior velocidade de abates/h (Tokens, Fragmentos de Bike/Chave/Shiny e Osso)</small>
             </div>
-            <div class="trilha-controles">
-              <label>Meta de Nível <input id="trilha-meta-input" type="number" min="10" max="100000"
-                  placeholder="Ex: 1000" class="input-meta"></label>
-              <button id="trilha-gerar-btn" class="botao-secundario">Gerar Trilha</button>
-              <label class="toggle-auto-trilha"
-                title="Troca de hunt automaticamente ao atingir o nível da etapa, passando no Centro Pokémon para curar primeiro">
-                <input type="checkbox" id="trilha-auto-check">
-                <span>🤖 Auto-Avançar Trilha</span>
-              </label>
-            </div>
+            <div id="hunts-top-outland" class="hunts-xp-grupo-lista"></div>
           </div>
-          <div id="hunts-caminho" class="hunts-caminho"></div>
         </div>
 
         <!-- Seção Expansível para Ver Todas as Hunts -->
@@ -1117,6 +1297,7 @@
             <p class="nota downloads-app" id="downloads-app" hidden></p>
           </div>
           <span id="estado-atualizacao" class="nota" role="status"></span>
+          <button id="ver-novidades" type="button">📢 Ver Novidades</button>
           <button id="checar-atualizacao">Procurar atualização</button>
         </div>
       </div>
@@ -1661,6 +1842,7 @@
   <script src="dock.js"></script>
   <script src="dashboard.js"></script>
   <script src="jogo.js"></script>
+  <script src="lives.js"></script>
   <script src="sniper.js"></script>
   <script src="mercado.js"></script>
   <script src="calculadora.js"></script>

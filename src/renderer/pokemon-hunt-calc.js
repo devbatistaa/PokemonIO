@@ -520,8 +520,8 @@
       xpTreinadorH = Math.round(xpTreinadorBrutoH * multXpTr);
     }
 
-    const bonusXpPkPct = Math.round((Math.max(1, multXpPk) - 1) * 100);
-    const bonusXpTrPct = Math.round((Math.max(1, multXpTr) - 1) * 100);
+    const bonusXpPkPct = Math.round((Math.max(1, multXpPk) - 1) * 1000) / 10;
+    const bonusXpTrPct = Math.round((Math.max(1, multXpTr) - 1) * 1000) / 10;
 
     // Monstro/Espécie alvo principal da hunt
     const alvoPrincipal = (hunt.especies || []).slice().sort((a, b) => (Number(b.pontos) || 0) - (Number(a.pontos) || 0))[0] || null;
@@ -647,7 +647,8 @@
       pctGastoPocao: Math.round(pctGastoPocao * 100) / 100,
       usouStatsReais: Boolean(pkStats.usouStatsReais),
       statsUsados: pkStats,
-      especies: hunt.especies
+      especies: hunt.especies,
+      raros: hunt.raros || []
     };
   }
 
@@ -712,29 +713,126 @@
 
     // Top XP: Prioridade absoluta para Tier 1 (4x) > Tier 2 (2x) > Tier 3 (Neutro)
     const topXp = [...ord4xXp, ...ord2xXp, ...ordOutrosXp].slice(0, 3);
+    const topXp4x = ord4xXp.slice(0, 3);
+    const topXp2x = ord2xXp.slice(0, 3);
+    const poolGeral = [...topXp4x, ...topXp2x];
+    const unicasGeral = Array.from(new Map(poolGeral.map((h) => [h.slug || h.nome, h])).values());
+    const topXpGeral = (unicasGeral.length ? unicasGeral : ordOutrosXp)
+      .slice()
+      .sort((a, b) =>
+        (b.xpPokemonH ?? 0) - (a.xpPokemonH ?? 0) ||
+        (b.scoreXp ?? 0) - (a.scoreXp ?? 0) ||
+        (b.ouroLiquidoH ?? 0) - (a.ouroLiquidoH ?? 0)
+      )
+      .slice(0, 3);
 
-    // Para Ouro: Apenas rotas rentáveis (ouro líquido > 0), priorizando 4x e 2x
+    // Para Ouro: Apenas rotas rentáveis (ouro líquido > 0), separando 4x, 2x e Top Geral ordenado pelo maior Lucro Líquido/h real
     const rentaveis = fonte.filter((h) => (h.ouroLiquidoH || 0) > 0);
     const rTier4x = rentaveis.filter((h) => h.tem4x && (h.pct4x >= 0.20 || h.efetividadeMax >= 4));
     const rTier2x = rentaveis.filter((h) => !rTier4x.includes(h) && (h.pctSuperEfetivo >= 0.35 || h.efetividadeMax >= 2));
     const rTierOutros = rentaveis.filter((h) => !rTier4x.includes(h) && !rTier2x.includes(h));
 
-    const maxOuro = Math.max(...rentaveis.map((h) => h.ouroLiquidoH || 0), 1);
-    const filtroRelevanteOuro = (h) => (h.ouroLiquidoH || 0) >= Math.max(100, maxOuro * 0.10);
-
-    const rel4xOuro = rTier4x.filter(filtroRelevanteOuro);
-    const cand4xOuro = rel4xOuro.length ? rel4xOuro : rTier4x;
-
-    const rel2xOuro = rTier2x.filter(filtroRelevanteOuro);
-    const cand2xOuro = rel2xOuro.length ? rel2xOuro : rTier2x;
-
-    const ord4xOuro = ordenarOuro(cand4xOuro);
-    const ord2xOuro = ordenarOuro(cand2xOuro);
+    const ord4xOuro = ordenarOuro(rTier4x);
+    const ord2xOuro = ordenarOuro(rTier2x);
     const ordOutrosOuro = ordenarOuro(rTierOutros);
 
-    const topOuro = [...ord4xOuro, ...ord2xOuro, ...ordOutrosOuro].slice(0, 3);
+    const topOuro4x = ord4xOuro.slice(0, 3);
+    const topOuro2x = ord2xOuro.slice(0, 3);
+    const poolOuroGeral = [...topOuro4x, ...topOuro2x, ...ordOutrosOuro.slice(0, 3)];
+    const unicasOuroGeral = Array.from(new Map(poolOuroGeral.map((h) => [h.slug || h.nome, h])).values());
+    const topOuroGeral = unicasOuroGeral
+      .slice()
+      .sort((a, b) =>
+        (b.ouroLiquidoH || 0) - (a.ouroLiquidoH || 0) ||
+        (b.kph || 0) - (a.kph || 0) ||
+        (b.xpPokemonH || 0) - (a.xpPokemonH || 0)
+      )
+      .slice(0, 3);
 
-    return { topXp, topOuro };
+    const topOuro = topOuroGeral;
+
+    return { topXp, topOuro, topXp4x, topXp2x, topXpGeral, topOuro4x, topOuro2x, topOuroGeral };
+  }
+
+  // Ranqueia as melhores hunts da Outland para farm de drops raros (Tokens, Fragmentos e Osso do Sacrifício)
+  // Na Outland todas as hunts são Nv 150; o que maximiza os drops raros por hora é a taxa de abates/h (kph)
+  // combinada com segurança (sem 1-hit / sem queimar poções) e lucro líquido.
+  function obterRecomendacoesOutland(simuladas = [], opcoes = {}) {
+    const outlandMult = Math.max(1, Number(opcoes.outlandMult) || 1);
+    const farmEventoPct = Math.max(0, Number(opcoes.farmEventoPct) || 0);
+    const multDrops = outlandMult * (1 + farmEventoPct / 100);
+
+    const daOutland = simuladas.filter((h) => h && (h.area === 'outland' || h.regiao === 'outland') && h.liberada && !h.inviavel);
+    if (!daOutland.length) {
+      return { topOutlandGeral: [], topOutland4x: [], topOutland2x: [], totalOutland: 0 };
+    }
+
+    const seguras = daOutland.filter((h) => !h.perigoSazonal && !h.umHit);
+    const semHit = daOutland.filter((h) => !h.umHit);
+    const pool = seguras.length ? seguras : (semHit.length ? semHit : daOutland);
+
+    const pontuarOutland = (h) => {
+      let score = Number(h.kph) || 0;
+      if ((h.pctGastoPocao || 0) > 0.15 || (h.danoRelativoHp || 0) > 0.1) score *= 0.4;
+      if (h.beneficioSazonal) score *= 1.1;
+      return score;
+    };
+
+    const ordenar = (arr) => arr.slice().sort((a, b) =>
+      pontuarOutland(b) - pontuarOutland(a) ||
+      (b.kph || 0) - (a.kph || 0) ||
+      (b.ouroLiquidoH || 0) - (a.ouroLiquidoH || 0)
+    );
+
+    const enriquecer = (h) => {
+      const kph = Number(h.kph) || 0;
+      const multEvento = 1 + farmEventoPct / 100;
+      const buscarChanceRaro = (padraoBase, ...termos) => {
+        const item = (h.raros || []).find((r) => {
+          const nome = String(r.n || '').toLowerCase();
+          return termos.some((t) => nome.includes(t));
+        });
+        if (item && Number(item.chance) > 0) return Number(item.chance) * multEvento;
+        return padraoBase * multDrops;
+      };
+      const resumoDrop = (chance) => {
+        const c = Math.max(0, Number(chance) || 0);
+        const porHora = kph * c;
+        return {
+          chance: c,
+          pct: Math.round(c * 10000000) / 100000,
+          umEm: c > 0 ? Math.round(1 / c) : null,
+          porHora: Math.round(porHora * 10000) / 10000,
+          horasPorDrop: porHora > 0 ? Math.round((1 / porHora) * 10) / 10 : null
+        };
+      };
+
+      const token = resumoDrop(buscarChanceRaro(0.0001, 'token'));
+      const bike = resumoDrop(buscarChanceRaro(0.000004, 'bicicleta', 'bike'));
+      const chave = resumoDrop(buscarChanceRaro(0.000004, 'chave'));
+      const shiny = resumoDrop(buscarChanceRaro(0.000004, 'shiny'));
+      const osso = resumoDrop(buscarChanceRaro(0.000004, 'osso'));
+
+      return {
+        ...h,
+        outlandMult,
+        tokensPorHora: Math.round(token.porHora * 1000) / 1000,
+        horasPorToken: token.horasPorDrop,
+        horasPorFragmento: bike.horasPorDrop,
+        dropsOutland: { token, bike, chave, shiny, osso }
+      };
+    };
+
+    const topOutland4x = ordenar(pool.filter((h) => h.tem4x)).slice(0, 3).map(enriquecer);
+    const topOutland2x = ordenar(pool.filter((h) => !h.tem4x && (h.pctSuperEfetivo || 0) > 0)).slice(0, 3).map(enriquecer);
+    const topOutlandGeral = ordenar(pool).slice(0, 3).map(enriquecer);
+
+    return {
+      topOutlandGeral,
+      topOutland4x,
+      topOutland2x,
+      totalOutland: daOutland.length
+    };
   }
 
   function xpTotalAteNivel(n) {
@@ -863,6 +961,7 @@
     simularHunt,
     simularTodasHunts,
     obterRecomendacoesTop,
+    obterRecomendacoesOutland,
     gerarTrilhaDeUp,
     multDanoSazonal,
     amplificarHunt,

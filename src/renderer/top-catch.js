@@ -69,6 +69,9 @@ function obterDadosTopCatchConta(i) {
       const qtdFaltam = faltam.length;
       const total = h.especies.length;
       const pct = total > 0 ? Math.round(((total - qtdFaltam) / total) * 100) : 0;
+      const ef = typeof window.avaliarEfetividadeHuntTopCatch === 'function'
+        ? window.avaliarEfetividadeHuntTopCatch(h, d)
+        : { tierEfetividade: 2, tem4x: false, tem2x: false, pct4x: 0, pctSuperEfetivo: 0, vantagem: 1 };
       return {
         slug: h.slug,
         nome: h.nome || h.slug,
@@ -79,11 +82,15 @@ function obterDadosTopCatchConta(i) {
         faltam,
         qtdFaltam,
         completa: qtdFaltam === 0,
-        pct
+        pct,
+        ...ef
       };
     }).sort((a, b) => {
       if (a.completa !== b.completa) return a.completa ? 1 : -1;
-      return a.nivel - b.nivel;
+      if (a.nivel !== b.nivel) return a.nivel - b.nivel;
+      if (a.tierEfetividade !== b.tierEfetividade) return a.tierEfetividade - b.tierEfetividade;
+      if (b.pct4x !== a.pct4x) return b.pct4x - a.pct4x;
+      return b.pctSuperEfetivo - a.pctSuperEfetivo;
     });
 
     mapasPendentes = mapasComStatus.filter((m) => !m.completa);
@@ -416,6 +423,32 @@ function desenharStatusTopCatchConta() {
         ${barrasRegioes || '<p class="tc-vazio-aviso">Nenhuma região carregada.</p>'}
       </div>
     </div>
+
+    <!-- CARD DE ÚLTIMAS CAPTURAS DA CONTA -->
+    <div class="tc-painel-bloco">
+      <div class="tc-painel-bloco-topo">
+        <div class="tc-bloco-tit-wrap">
+          <span class="tc-bloco-ico">🕒</span>
+          <div>
+            <h3 class="tc-bloco-titulo">Últimas Capturas</h3>
+            <span class="tc-bloco-sub">${info.nomeConta}</span>
+          </div>
+        </div>
+      </div>
+      <div class="tc-lista-regioes-prog">
+        ${(() => {
+          const caps = Object.values(window.config?.topCatch?.contas?.[tcContaSelecionada]?.capturados || {})
+            .sort((a, b) => (Number(b.em) || 0) - (Number(a.em) || 0))
+            .slice(0, 6);
+          if (!caps.length) return '<p class="tc-vazio-aviso">Nenhuma captura registrada ainda esta semana.</p>';
+          return caps.map((cap) => {
+            const hora = cap.em ? new Date(cap.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+            const origem = cap.huntNome || cap.huntSlug || 'manual';
+            return `<div class="tc-regiao-prog-item"><div class="tc-regiao-prog-topo"><span class="tc-regiao-nome">${cap.shiny ? '✨ ' : ''}${cap.nome || `#${cap.pokeId}`}</span><span class="tc-regiao-contagem">${origem}${hora ? ` · ${hora}` : ''}</span></div></div>`;
+          }).join('');
+        })()}
+      </div>
+    </div>
   `;
 
   // Se tem faltantes na rota atual, anexa os chips DOM diretamente para manter sprites
@@ -544,6 +577,20 @@ function desenharGradeMapasTopCatch() {
     badgeReg.className = 'tc-rota-tag-regiao';
     badgeReg.textContent = NOME_REGIAO_TC[m.regiao] || m.regiao;
     infoEsqEl.appendChild(badgeReg);
+
+    if (m.tem4x) {
+      const badge4x = document.createElement('span');
+      badge4x.className = 'vant 4x';
+      badge4x.title = 'Prioridade 4× (Fraqueza Dupla)';
+      badge4x.textContent = '💥 4×';
+      infoEsqEl.appendChild(badge4x);
+    } else if (m.tem2x) {
+      const badge2x = document.createElement('span');
+      badge2x.className = 'vant';
+      badge2x.title = 'Prioridade 2× (Super Efetivo)';
+      badge2x.textContent = '⚡ 2×';
+      infoEsqEl.appendChild(badge2x);
+    }
 
     if (ehAtual) {
       const badgeAtual = document.createElement('span');

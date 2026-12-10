@@ -1293,6 +1293,126 @@ main {
   margin-top: 2px;
 }
 
+.sug-contas-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 5px 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+}
+
+.sug-contas-bar.multi {
+  border-color: rgba(139, 61, 255, 0.35);
+  background: rgba(139, 61, 255, 0.07);
+}
+
+.sug-contas-rotulo {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--texto-suave);
+  white-space: nowrap;
+}
+
+.sug-contas-pills {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.sug-conta-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1.5px solid currentColor;
+  background: transparent;
+  cursor: pointer;
+  line-height: 1.3;
+  transition: transform 0.12s ease, opacity 0.12s ease, box-shadow 0.12s ease;
+}
+
+.sug-conta-pill:hover {
+  transform: translateY(-1px);
+  opacity: 0.95;
+}
+
+.sug-conta-pill.ativa {
+  box-shadow: 0 0 8px rgba(0, 0, 0, 0.35);
+}
+
+.sug-peso-resumo {
+  font-size: 10.5px;
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 5px;
+  padding: 4px 8px;
+  text-align: center;
+  font-weight: 600;
+}
+
+.det-pesos-chamada {
+  font-size: 11.5px;
+  color: #c084fc;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.det-pesos-grade {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.det-peso-item {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.det-peso-item.top {
+  border-color: rgba(139, 61, 255, 0.55);
+  background: rgba(139, 61, 255, 0.1);
+}
+
+.det-peso-topo {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.det-peso-stat {
+  font-weight: 700;
+  color: #fff;
+}
+
+.det-peso-pct {
+  color: #a855f7;
+  font-size: 11.5px;
+}
+
+.det-peso-val {
+  color: var(--texto-suave);
+  font-size: 10.5px;
+}
+
+.det-peso-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #8B3DFF, #c084fc);
+}
+
 .sug-revisao-projecao {
   display: flex;
   align-items: center;
@@ -6223,6 +6343,293 @@ img.sem-sprite-img {
   color: #101216;
 }
 
+.badge-outland {
+  background: linear-gradient(135deg, #0d9488, #0f766e);
+  color: #f0fdfa;
+  border: 1px solid rgba(240, 253, 250, 0.25);
+}
+
+.hunts-subabas-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.outland-drops-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px solid rgba(45, 212, 191, 0.2);
+  font-size: 11px;
+}
+
+.outland-drop-linha {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.outland-drop-linha span {
+  color: var(--texto-fraco);
+}
+
+.outland-drop-linha b {
+  color: #e2e8f0;
+  font-variant-numeric: tabular-nums;
+}
+
+.calc-av-colar-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.calc-av-colar-box textarea {
+  width: 100%;
+  resize: vertical;
+  background: var(--fundo, #0b0f17);
+  color: var(--texto, #e2e8f0);
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  padding: 8px;
+  font-size: 12px;
+}
+.calc-av-colar-acoes {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.calc-av-linha-dupla {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.calc-av-linha-dupla label,
+.calc-av-ivs-grid label,
+.calc-av-preco-box label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--texto-fraco);
+}
+.calc-av-linha-dupla input,
+.calc-av-linha-dupla select,
+.calc-av-ivs-grid input,
+.calc-av-preco-inputs input,
+.calc-av-preco-inputs select {
+  background: var(--fundo, #0b0f17);
+  color: var(--texto, #e2e8f0);
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+.calc-av-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.calc-av-ivs-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.calc-av-preco-inputs {
+  display: flex;
+  gap: 8px;
+}
+.calc-av-preco-inputs input {
+  flex: 1;
+}
+.calc-av-veredito-banner {
+  padding: 12px 14px;
+  border-radius: 8px;
+  font-weight: 800;
+  font-size: 14px;
+  margin-bottom: 12px;
+  border: 1px solid var(--borda);
+}
+.calc-av-veredito-banner.bom { background: rgba(34, 197, 94, 0.16); border-color: rgba(34, 197, 94, 0.5); color: #86efac; }
+.calc-av-veredito-banner.alerta { background: rgba(245, 158, 11, 0.16); border-color: rgba(245, 158, 11, 0.5); color: #fcd34d; }
+.calc-av-veredito-banner.caro { background: rgba(239, 68, 68, 0.16); border-color: rgba(239, 68, 68, 0.5); color: #fca5a5; }
+.calc-av-veredito-banner.neutro { background: rgba(56, 189, 248, 0.12); border-color: rgba(56, 189, 248, 0.4); color: #bae6fd; }
+.calc-av-metricas {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.calc-av-metrica {
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid var(--borda);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+.calc-av-metrica small { display: block; color: var(--texto-fraco); font-size: 11px; }
+.calc-av-metrica b { font-size: 13px; color: #f8fafc; }
+.calc-av-lista {
+  margin: 4px 0 10px 16px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.lives-filtros-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+@media (max-width: 900px) {
+  .lives-filtros-grid { grid-template-columns: 1fr; }
+}
+.lives-plat-box {
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lives-plat-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.lives-plat-acoes {
+  display: flex;
+  gap: 6px;
+}
+.lives-plat-acoes button,
+.lives-add-row button {
+  padding: 3px 8px;
+  font-size: 11px;
+  border-radius: 5px;
+  border: 1px solid var(--borda);
+  background: var(--painel);
+  color: var(--texto);
+  cursor: pointer;
+}
+.lives-add-row {
+  display: flex;
+  gap: 6px;
+}
+.lives-add-row input {
+  flex: 1;
+  background: var(--fundo, #0b0f17);
+  color: var(--texto);
+  border: 1px solid var(--borda);
+  border-radius: 5px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.lives-canais-lista {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+.live-canal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--borda);
+  background: rgba(15, 23, 42, 0.55);
+  font-size: 12px;
+  cursor: pointer;
+}
+.live-canal-chip.ao-vivo {
+  border-color: rgba(34, 197, 94, 0.45);
+}
+.live-canal-chip .dot-live {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22c55e;
+}
+.lives-abertas-grade {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 12px;
+}
+.live-card-wv {
+  background: var(--painel-2);
+  border: 1px solid var(--borda);
+  border-radius: 8px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.live-card-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: rgba(15, 23, 42, 0.8);
+  border-bottom: 1px solid var(--borda);
+  font-size: 12px;
+}
+.live-card-acoes {
+  display: flex;
+  gap: 5px;
+}
+.live-card-acoes button {
+  padding: 2px 7px;
+  font-size: 11px;
+  border-radius: 4px;
+  border: 1px solid var(--borda);
+  background: var(--painel);
+  color: var(--texto);
+  cursor: pointer;
+}
+.live-card-wv webview {
+  width: 100%;
+  height: 240px;
+  background: #000;
+}
+.lives-auto-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid var(--borda);
+  font-size: 12px;
+}
+.lives-auto-bar select {
+  background: var(--fundo, #0b0f17);
+  color: var(--texto);
+  border: 1px solid var(--borda);
+  border-radius: 5px;
+  padding: 3px 8px;
+  font-size: 12px;
+  margin-left: 6px;
+}
+.lives-auto-bar button {
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 5px;
+  border: 1px solid rgba(139, 61, 255, 0.5);
+  background: rgba(139, 61, 255, 0.2);
+  color: #f4f2ff;
+  cursor: pointer;
+}
+
 .destaque-sub {
   font-size: 11px;
   color: var(--suave);
@@ -7543,6 +7950,26 @@ button.chave:active {
   color: var(--suave);
   font-size: 13px;
   line-height: 1.5;
+}
+
+.novidades-rodape {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+
+.novidades-btn-secundario {
+  padding: 8px 16px;
+  background: transparent;
+  border: 1px solid var(--borda-forte);
+  color: var(--texto);
+}
+
+.novidades-btn-secundario:hover {
+  border-color: var(--texto-suave);
 }
 
 .novidades-ok {
@@ -13152,4 +13579,45 @@ button.chave.mini.on::after {
   font-size: 10.5px;
   color: #fbbf24;
   line-height: 1.35;
+}
+
+/* ------------------------------------------------------------------ Grupos de XP nas Hunts (Top 3 Geral, 4x e 2x) */
+.hunts-xp-grupo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--borda, rgba(255, 255, 255, 0.08));
+}
+.hunts-xp-grupo.geral {
+  border-color: rgba(250, 204, 21, 0.35);
+  background: rgba(250, 204, 21, 0.04);
+}
+.hunts-xp-grupo.tier4x {
+  border-color: rgba(74, 222, 128, 0.3);
+}
+.hunts-xp-grupo.tier2x {
+  border-color: rgba(56, 189, 248, 0.3);
+}
+.hunts-xp-grupo-topo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.hunts-xp-grupo-topo strong {
+  font-size: 12.5px;
+  color: var(--texto, #f8fafc);
+}
+.hunts-xp-grupo-topo small {
+  font-size: 10.5px;
+  color: var(--texto-suave, #94a3b8);
+}
+.hunts-xp-grupo-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }

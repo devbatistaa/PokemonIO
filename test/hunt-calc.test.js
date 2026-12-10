@@ -740,4 +740,79 @@ describe('Cálculo de Hunts e Fraqueza Dupla (4×)', () => {
     assert.ok(primeiraEtapa.xpPokemonBrutoH > 0);
     assert.equal(primeiraEtapa.bonusXpPct, 50);
   });
+
+  test('obterRecomendacoesTop deve retornar Top 3 de 4x, Top 3 de 2x e Top 3 Geral ordenado por maior XP/h', () => {
+    const simuladas = [
+      { slug: '4x-a', nome: 'Rota 4x A', liberada: true, tem4x: true, pct4x: 1, efetividadeMax: 4, xpPokemonH: 80_000_000, scoreXp: 120_000_000, ouroLiquidoH: 500_000 },
+      { slug: '4x-b', nome: 'Rota 4x B', liberada: true, tem4x: true, pct4x: 1, efetividadeMax: 4, xpPokemonH: 60_000_000, scoreXp: 90_000_000, ouroLiquidoH: 400_000 },
+      { slug: '4x-c', nome: 'Rota 4x C', liberada: true, tem4x: true, pct4x: 1, efetividadeMax: 4, xpPokemonH: 40_000_000, scoreXp: 60_000_000, ouroLiquidoH: 300_000 },
+      { slug: '2x-a', nome: 'Rota 2x A (Nv Alto)', liberada: true, tem4x: false, pctSuperEfetivo: 1, efetividadeMax: 2, xpPokemonH: 150_000_000, scoreXp: 150_000_000, ouroLiquidoH: 700_000 },
+      { slug: '2x-b', nome: 'Rota 2x B', liberada: true, tem4x: false, pctSuperEfetivo: 1, efetividadeMax: 2, xpPokemonH: 110_000_000, scoreXp: 110_000_000, ouroLiquidoH: 600_000 },
+      { slug: '2x-c', nome: 'Rota 2x C', liberada: true, tem4x: false, pctSuperEfetivo: 1, efetividadeMax: 2, xpPokemonH: 50_000_000, scoreXp: 50_000_000, ouroLiquidoH: 200_000 }
+    ];
+    const res = huntCalc.obterRecomendacoesTop(simuladas);
+    assert.equal(res.topXp4x.length, 3);
+    assert.equal(res.topXp2x.length, 3);
+    assert.equal(res.topXpGeral.length, 3);
+    assert.deepEqual(res.topXp4x.map((h) => h.slug), ['4x-a', '4x-b', '4x-c']);
+    assert.deepEqual(res.topXp2x.map((h) => h.slug), ['2x-a', '2x-b', '2x-c']);
+    // Top 3 Geral deve ordenar pelo maior XP/h real (150M, 110M, 80M)
+    assert.deepEqual(res.topXpGeral.map((h) => h.slug), ['2x-a', '2x-b', '4x-a']);
+  });
+
+  test('simularHunt deve preservar bônus multiplicativo fracionado (ex: 3.0122 -> +201.2%) e atualizar quando cai para 1.72 (+72%)', () => {
+    const pk = {
+      id: 1,
+      nome: 'Gardevoir',
+      nivel: 1000,
+      tipos: ['PSYCHIC', 'FAIRY'],
+      stats: { hp: 200, atk: 120, def: 150, spAtk: 350, spDef: 200, speed: 180, hpCombate: 4000 },
+      attacks: [{ name: 'Psychic', type: 'PSYCHIC', power: 90, category: 'SPECIAL', cooldownMs: 1200 }]
+    };
+    const hunt = {
+      slug: 'rota-teste-xp',
+      nome: 'Rota Teste XP',
+      nivel: 500,
+      liberada: true,
+      especies: [
+        { pokeId: 68, nome: 'Machamp', tipos: ['FIGHTING'], pontos: 100, baseHp: 90, baseAtk: 130, baseDef: 80, baseSpAtk: 65, baseSpDef: 85, baseSpeed: 55 }
+      ]
+    };
+
+    const simAlto = huntCalc.simularHunt(pk, hunt, { multXpPk: 3.0122, multXpTr: 3.0122 });
+    assert.equal(simAlto.bonusXpPkPct, 201.2);
+    assert.equal(simAlto.bonusXpTrPct, 201.2);
+
+    const simBaixo = huntCalc.simularHunt(pk, hunt, { multXpPk: 1.72, multXpTr: 1.72 });
+    assert.equal(simBaixo.bonusXpPkPct, 72);
+    assert.equal(simBaixo.bonusXpTrPct, 72);
+    assert.ok(simAlto.xpPokemonH > simBaixo.xpPokemonH);
+  });
+
+  test('obterRecomendacoesOutland deve ranquear hunts da Outland por abates/h (kph) e calcular estimativa de Token/Fragmento', () => {
+    const simuladas = [
+      { slug: 'out-1', nome: 'Ancient Pupitar', area: 'outland', regiao: 'outland', nivel: 150, liberada: true, inviavel: false, umHit: false, perigoSazonal: false, tem4x: true, pctSuperEfetivo: 1, kph: 2000, ouroLiquidoH: 5_000_000, xpPokemonH: 1_000_000 },
+      { slug: 'out-2', nome: 'Furious Scizor', area: 'outland', regiao: 'outland', nivel: 150, liberada: true, inviavel: false, umHit: false, perigoSazonal: false, tem4x: false, pctSuperEfetivo: 1, kph: 1500, ouroLiquidoH: 4_000_000, xpPokemonH: 900_000 },
+      { slug: 'sinnoh-1', nome: 'Sinnoh Nv 1000', area: 'sinnoh', regiao: 'sinnoh', nivel: 1000, liberada: true, inviavel: false, umHit: false, perigoSazonal: false, tem4x: true, pctSuperEfetivo: 1, kph: 2500, ouroLiquidoH: 20_000_000, xpPokemonH: 50_000_000 }
+    ];
+
+    const recs = huntCalc.obterRecomendacoesOutland(simuladas, { outlandMult: 2 });
+    assert.equal(recs.totalOutland, 2);
+    assert.equal(recs.topOutlandGeral[0].slug, 'out-1');
+    // 2000 * 0.0001 * 2 = 0.4 tokens/h -> 1 token a cada 2.5h
+    assert.equal(recs.topOutlandGeral[0].tokensPorHora, 0.4);
+    assert.equal(recs.topOutlandGeral[0].horasPorToken, 2.5);
+  });
+
+  test('obterRecomendacoesTop deve priorizar hunt Nv 500 (2x) que paga mais ouroLiquidoH que hunt Nv 100 (4x) no topOuroGeral', () => {
+    const simuladas = [
+      { slug: 'nv100-4x', nome: 'Hunt Nv 100 4x', nivel: 100, liberada: true, tem4x: true, pct4x: 1, efetividadeMax: 4, ouroLiquidoH: 1_200_000, kph: 1800, xpPokemonH: 500_000 },
+      { slug: 'nv500-2x', nome: 'Hunt Nv 500 2x', nivel: 500, liberada: true, tem4x: false, pctSuperEfetivo: 1, efetividadeMax: 2, ouroLiquidoH: 3_500_000, kph: 1600, xpPokemonH: 4_000_000 }
+    ];
+    const res = huntCalc.obterRecomendacoesTop(simuladas);
+    assert.equal(res.topOuroGeral[0].slug, 'nv500-2x');
+    assert.equal(res.topOuro[0].slug, 'nv500-2x');
+    assert.equal(res.topOuro4x[0].slug, 'nv100-4x');
+    assert.equal(res.topOuro2x[0].slug, 'nv500-2x');
+  });
 });

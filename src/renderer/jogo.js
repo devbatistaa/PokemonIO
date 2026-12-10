@@ -40,7 +40,14 @@ function montarContas() {
         el('button', { title: 'Diminuir zoom', onclick: () => zoom(-0.1) }, '−'),
         el('button', { title: 'Aumentar zoom', onclick: () => zoom(0.1) }, '+'),
         botaoSom,
-        el('button', { title: 'Recarregar', onclick: () => webview.reload() }, '↻'),
+        el('button', {
+          title: 'Recarregar (limpando cache)',
+          onclick: async () => {
+            try { await window.central?.limparCacheConta?.(i); } catch { }
+            if (typeof webview.reloadIgnoringCache === 'function') webview.reloadIgnoringCache();
+            else webview.reload();
+          }
+        }, '↻'),
         foco),
       webview);
 
@@ -63,6 +70,19 @@ function montarContas() {
       if (ev.channel !== 'motor') return;
       const [tipo, dados] = ev.args;
       if (typeof window.aoMotor === 'function') window.aoMotor(i, tipo, dados);
+    });
+
+    webview.addEventListener('did-fail-load', (ev) => {
+      if (ev.errorCode === -3) return; // ERR_ABORTED normal em redirecionamento
+      if (typeof window.adicionarLog === 'function') {
+        window.adicionarLog(i, { nivel: 'erro', msg: `[Jogo] Falha ao carregar página (${ev.errorCode}): ${ev.errorDescription || ''}` });
+      }
+    });
+
+    webview.addEventListener('console-message', (ev) => {
+      if (ev.level >= 3 && typeof window.adicionarLog === 'function') {
+        window.adicionarLog(i, { nivel: 'aviso', msg: `[Jogo Console] ${String(ev.message || '').slice(0, 220)}` });
+      }
     });
 
     grade.append(cartao);

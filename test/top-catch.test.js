@@ -22,6 +22,17 @@ function obterSemanaBRT(timestamp = Date.now()) {
   };
 }
 
+function classificarEfetividadeTopCatch(h) {
+  const pct4x = Number(h?.pct4x ?? 0);
+  const pctSuperEfetivo = Number(h?.pctSuperEfetivo ?? 0);
+  const efetividadeMax = Number(h?.efetividadeMax ?? 0);
+  const vantagem = Number(h?.vantagem ?? 1);
+  const tem4x = Boolean(h?.tem4x || pct4x > 0 || efetividadeMax >= 4);
+  const tem2x = Boolean(!tem4x && (pctSuperEfetivo > 0 || efetividadeMax >= 2 || vantagem >= 2));
+  const tier = tem4x ? 0 : (tem2x ? 1 : 2);
+  return { tier, pct4x, pctSuperEfetivo, vantagem };
+}
+
 function filtrarEOrdenarHuntsTopCatch(hunts, regioesPermitidas, ordemRegiaoFn) {
   return hunts
     .filter((h) => {
@@ -32,11 +43,17 @@ function filtrarEOrdenarHuntsTopCatch(hunts, regioesPermitidas, ordemRegiaoFn) {
       return Array.isArray(h.especies) && h.especies.length > 0;
     })
     .sort((a, b) => {
+      const diffNv = (Number(a.nivel) || 0) - (Number(b.nivel) || 0);
+      if (diffNv !== 0) return diffNv;
+      const efA = classificarEfetividadeTopCatch(a);
+      const efB = classificarEfetividadeTopCatch(b);
+      if (efA.tier !== efB.tier) return efA.tier - efB.tier;
+      if (efB.pct4x !== efA.pct4x) return efB.pct4x - efA.pct4x;
+      if (efB.pctSuperEfetivo !== efA.pctSuperEfetivo) return efB.pctSuperEfetivo - efA.pctSuperEfetivo;
+      if (efB.vantagem !== efA.vantagem) return efB.vantagem - efA.vantagem;
       const regA = a.regiao || 'kanto';
       const regB = b.regiao || 'kanto';
-      const diffReg = ordemRegiaoFn(regA) - ordemRegiaoFn(regB);
-      if (diffReg !== 0) return diffReg;
-      return (Number(a.nivel) || 0) - (Number(b.nivel) || 0);
+      return ordemRegiaoFn(regA) - ordemRegiaoFn(regB);
     });
 }
 
@@ -132,6 +149,17 @@ test('Top Catch: Ordenação de rotas e seleção de alvos', async (t) => {
     const proxima = status.find((x) => !x.completa);
     assert.ok(proxima);
     assert.equal(proxima.slug, 'rota_29'); // Rota 1 e Floresta concluídas, vai direto para Johto!
+  });
+
+  await t.test('Ordena por 1- Nível, 2- 4×, 3- 2× sem pular nível antes de concluir', () => {
+    const mesmas = [
+      { slug: 'nv1_neutro', nome: 'Nv1 Neutro', regiao: 'kanto', nivel: 1, liberada: true, especies: [{ pokeId: 1, nome: 'A' }] },
+      { slug: 'nv1_2x', nome: 'Nv1 2x', regiao: 'kanto', nivel: 1, liberada: true, pctSuperEfetivo: 1, efetividadeMax: 2, especies: [{ pokeId: 2, nome: 'B' }] },
+      { slug: 'nv1_4x', nome: 'Nv1 4x', regiao: 'kanto', nivel: 1, liberada: true, tem4x: true, pct4x: 1, efetividadeMax: 4, especies: [{ pokeId: 3, nome: 'C' }] },
+      { slug: 'nv5_4x', nome: 'Nv5 4x', regiao: 'kanto', nivel: 5, liberada: true, tem4x: true, pct4x: 1, efetividadeMax: 4, especies: [{ pokeId: 4, nome: 'D' }] }
+    ];
+    const ordenadas = filtrarEOrdenarHuntsTopCatch(mesmas, ['kanto'], ordemRegiao);
+    assert.deepEqual(ordenadas.map((h) => h.slug), ['nv1_4x', 'nv1_2x', 'nv1_neutro', 'nv5_4x']);
   });
 
   await t.test('Detecta conclusão quando todas as espécies dos mapas liberados forem capturadas', () => {

@@ -148,8 +148,8 @@ function enviarSniper() {
     ? Math.max(0, Math.min(2500, Number(config.sniper.margemMs)))
     : (Number.isFinite(Number(config.sniper.delayAposLiberarMs)) ? Math.max(0, Math.min(2500, Number(config.sniper.delayAposLiberarMs))) : 800);
   const varredura = Number.isFinite(Number(config.sniper.varreduraSeg))
-    ? Math.max(10, Math.min(120, Number(config.sniper.varreduraSeg)))
-    : (Number.isFinite(Number(config.sniper.varreduraSegundos)) ? Math.max(10, Math.min(120, Number(config.sniper.varreduraSegundos))) : 20);
+    ? Math.max(5, Math.min(120, Number(config.sniper.varreduraSeg)))
+    : (Number.isFinite(Number(config.sniper.varreduraSegundos)) ? Math.max(5, Math.min(120, Number(config.sniper.varreduraSegundos))) : 20);
   const mesmoSorteio = config.sniper.mesmoSorteio !== false;
 
   contas.forEach((c, i) => {
