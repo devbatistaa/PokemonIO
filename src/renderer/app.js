@@ -2,6 +2,96 @@
 // Orquestrador modular central que inicializa os subsistemas e despacha mensagens IPC do motor.
 
 // Comunicação com o motor do jogo através das webviews
+function listaTermosTelegram(str) {
+  return String(str || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''))
+    .filter(Boolean);
+}
+
+function notificarTelegramEvento(i, tipo, dados) {
+  const tg = window.config?.telegram;
+  if (!tg || !tg.ativo || !tg.token || !tg.chatId || !window.central?.enviarTelegram) return;
+  if (Array.isArray(tg.contas) && tg.contas[i] === false) return;
+  const nomeCfg = window.config?.contas?.[i]?.nome;
+  const nickJogo = window.contas?.[i]?.estado?.nick;
+  const contaNome = (nomeCfg && !/^Conta \d+$/i.test(nomeCfg)) ? nomeCfg : (nickJogo || nomeCfg || `Conta ${i + 1}`);
+  const norm = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+  if (tipo === 'shinyVisto') {
+    if (tg.notificarShinyVisto !== false) {
+      window.central.enviarTelegram({ texto: `${contaNome} - ✨ Shiny avistado: ${dados?.nome || 'Selvagem'}` });
+    }
+    return;
+  }
+
+  if (tipo === 'colecaoAdicionada') {
+    if (tg.notificarColecao !== false) {
+      const textoCol = dados?.nome || dados?.msg || 'Pokémon';
+      window.central.enviarTelegram({ texto: `${contaNome} - 📚 Adicionado à Coleção: ${textoCol}` });
+    }
+    return;
+  }
+
+  if (tipo === 'capturouPokemon') {
+    if (dados?.colecao && tg.notificarColecao !== false) {
+      const local = dados.huntNome || dados.huntSlug || '';
+      window.central.enviarTelegram({ texto: `${contaNome} - 📚 Adicionado à Coleção: ${dados.nome || 'Pokémon'}${local ? ` (${local})` : ''}` });
+    }
+    if (dados?.shiny && tg.notificarShinyCapturado !== false) {
+      const local = dados.huntNome || dados.huntSlug || '';
+      window.central.enviarTelegram({ texto: `${contaNome} - 🌟 Shiny capturado: ${dados.nome || 'Pokémon'}${local ? ` (${local})` : ''}` });
+      return;
+    }
+    const termos = listaTermosTelegram(tg.tiposPokemonFiltro);
+    if (!termos.length) return;
+    const esp = window.PokemonCalc?.ESPECIES?.[Number(dados?.pokeId)] || null;
+    const tipos = Array.isArray(dados?.tipos) && dados.tipos.length ? dados.tipos : (esp?.tipos || []);
+    const nomeNorm = norm(dados?.nome || esp?.nome || '');
+    const tiposNorm = tipos.map(norm);
+    const casou = termos.some((t) => nomeNorm.includes(t) || tiposNorm.some((tp) => tp.includes(t)));
+    if (casou) {
+      window.central.enviarTelegram({
+        texto: `${contaNome} - 🎯 Captura: ${dados?.nome || esp?.nome || `#${dados?.pokeId}`}${tipos.length ? ` (${tipos.join('/')})` : ''}`
+      });
+    }
+    return;
+  }
+
+  if (tipo === 'dropRaro') {
+    if (tg.notificarDropsRaros === false) return;
+    const nomeItem = dados?.nome || dados?.categoria || 'Item Raro';
+    const termos = listaTermosTelegram(tg.itensFiltro);
+    if (termos.length) {
+      const alvoNorm = norm(`${nomeItem} ${dados?.categoria || ''}`);
+      if (!termos.some((t) => alvoNorm.includes(t))) return;
+    }
+    window.central.enviarTelegram({ texto: `${contaNome} - 💎 Drop raro: ${dados?.qtd || 1}× ${nomeItem}` });
+    return;
+  }
+
+  if (tipo === 'topCatchMarco') {
+    if (tg.notificarTopCatchMarcos === false) return;
+    const total = Number(dados?.total) || 0;
+    if (!total) return;
+    const marcos = String(tg.topCatchMarcosFiltro ?? '200, 300, 400, 500, 600')
+      .split(',')
+      .map((x) => Number(x.trim()))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    if (!marcos.includes(total)) return;
+    const ultimo = dados?.ultimoNome ? ` (${dados.ultimoNome})` : '';
+    window.central.enviarTelegram({ texto: `${contaNome} - 🏆 Top Catch atingiu ${total} espécies!${ultimo}` });
+    return;
+  }
+
+  if (tipo === 'sugestao') {
+    if (!tg.notificarSniper || dados?.regraId === 'radar') return;
+    const precoStr = `${Number(dados?.preco || 0).toLocaleString('pt-BR')} ${dados?.moeda === 'orb' ? 'Gemas' : 'Coins'}`;
+    window.central.enviarTelegram({ texto: `${contaNome} - 🎯 Sniper: ${dados?.nome || 'Oferta'} por ${precoStr}` });
+  }
+}
+window.notificarTelegramEvento = notificarTelegramEvento;
+
 function aoMotor(i, tipo, dados) {
   const conta = window.contas?.[i];
   if (!conta) return;
@@ -69,6 +159,7 @@ function aoMotor(i, tipo, dados) {
       if (typeof window.desenharCaptura === 'function') window.desenharCaptura();
     }
   } else if (tipo === 'capturouPokemon') {
+    notificarTelegramEvento(i, tipo, dados);
     const novaEspecie = typeof window.aoCapturarPokemonTopCatch === 'function' ? window.aoCapturarPokemonTopCatch(i, dados) : false;
     if (dados.shiny) {
       window.Sons?.tocarSom('shinyCapturado');
@@ -80,7 +171,10 @@ function aoMotor(i, tipo, dados) {
     if (document.querySelector('#vista-topcatch')?.classList.contains('ativa') && typeof window.desenharTopCatch === 'function') {
       window.desenharTopCatch();
     }
+  } else if (tipo === 'colecaoAdicionada') {
+    notificarTelegramEvento(i, tipo, dados);
   } else if (tipo === 'shinyVisto') {
+    notificarTelegramEvento(i, tipo, dados);
     const contaNome = window.config?.contas?.[i]?.nome || `Conta ${i + 1}`;
     window.Sons?.tocarSom('shinyVisto');
     if (typeof window.adicionarLog === 'function') {
@@ -98,6 +192,7 @@ function aoMotor(i, tipo, dados) {
       });
     }
   } else if (tipo === 'dropRaro') {
+    notificarTelegramEvento(i, tipo, dados);
     const contaNome = window.config?.contas?.[i]?.nome || `Conta ${i + 1}`;
     window.Sons?.tocarSom('dropRaro');
     if (typeof window.adicionarLog === 'function') {
@@ -143,6 +238,7 @@ function aoMotor(i, tipo, dados) {
     window.central?.salvarItensNossos?.(dados);
     if (window.catalogo) window.catalogo.nossos = dados;
   } else if (tipo === 'sugestao') {
+    notificarTelegramEvento(i, tipo, dados);
     if (typeof window.receberSugestao === 'function') window.receberSugestao(i, dados);
   } else if (tipo === 'sorteio') {
     if (typeof window.registrarSorteio === 'function') window.registrarSorteio(i, dados);

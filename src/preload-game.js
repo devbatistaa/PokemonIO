@@ -923,6 +923,14 @@ function motor() {
 
     // Avisos do mercado e sorteios no fluxo de eventos de batalha
     if (k === 'aviso') tratarAvisoMercado(e.msg || e.texto || e.mensagem, e);
+    if (k === 'colecao' || k === 'collection' || (k === 'aviso' && /cole[cç][aã]o|collection/i.test(String(e.msg || e.texto || e.mensagem || '')))) {
+      const pkEv = e.pokemon || {};
+      postar('colecaoAdicionada', {
+        pokeId: primeiroNumero(pkEv.speciesId, pkEv.especieId, pkEv.pokeId, e.speciesId, e.pokeId),
+        nome: pkEv.nome || pkEv.name || e.nome || '',
+        msg: String(e.msg || e.texto || e.mensagem || '')
+      });
+    }
 
     // O shiny só se revela no arremesso da bola: é aí que ele conta como "visto".
     if (k === 'bola' && ehShiny(e) && primeiraVez('visto:' + alvo)) {
@@ -2060,10 +2068,19 @@ function motor() {
       CAP.desdeCaptura = 0;
     }
     const pokeId = primeiroNumero(pk.speciesId, pk.especieId, pk.pokeId, pk.especie_id, pk.species, e.speciesId, e.pokeId, e.species);
+    const destinoStr = String(e.destino ?? e.dest ?? e.guardado ?? pk.destino ?? pk.lugar ?? '').toLowerCase();
+    const msgCap = String(e.msg ?? e.mensagem ?? e.texto ?? '').toLowerCase();
+    const paraColecao = Boolean(
+      e.colecao || e.naColecao || e.collection || e.foiColecao || e.novoColecao
+      || pk.colecao || pk.naColecao || pk.collection
+      || /cole[cç][aã]o|collection/.test(destinoStr)
+      || /cole[cç][aã]o|collection/.test(msgCap)
+    );
     postar('capturouPokemon', {
       pokeId,
       nome: pk.nome || pk.name || e.nome || e.name || '',
       shiny: Boolean(pk.shiny || pk.isShiny),
+      colecao: paraColecao,
       huntSlug: perfil.huntSlug,
       huntNome: perfil.huntNome,
       bolasGastas: CAP.desdeCaptura

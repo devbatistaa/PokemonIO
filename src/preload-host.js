@@ -46,5 +46,7 @@ contextBridge.exposeInMainWorld('central', {
   registrarGlobal: (lista) => ipcRenderer.invoke('historico:registrarGlobal', lista),
   notificar: (dados) => ipcRenderer.invoke('notificacao:enviar', dados),
   onNotificacaoClicada: (cb) => ipcRenderer.on('notificacao:clicada', (_e, dados) => cb(dados)),
-  limparCacheConta: (i) => ipcRenderer.invoke('conta:limparCache', i)
+  limparCacheConta: (i) => ipcRenderer.invoke('conta:limparCache', i),
+  detectarChatTelegram: (token) => ipcRenderer.invoke('telegram:detectarChat', token),
+  enviarTelegram: (dados) => ipcRenderer.invoke('telegram:enviar', dados)
 });

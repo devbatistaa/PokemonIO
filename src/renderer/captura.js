@@ -1477,6 +1477,9 @@ function aoCapturarPokemonTopCatch(i, dados) {
       nivel: 'sucesso',
       msg: `🎯 [Top Catch] ${nome} capturado! (+1 ponto no placar semanal, total: ${total} espécies)`
     });
+    if (typeof window.notificarTelegramEvento === 'function') {
+      window.notificarTelegramEvento(i, 'topCatchMarco', { total, ultimoNome: nome });
+    }
 
     desenharCaptura();
     if ($('#vista-dashboard')?.classList.contains('ativa')) desenharDashboard();

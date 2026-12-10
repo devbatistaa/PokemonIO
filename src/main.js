@@ -117,6 +117,21 @@ const DEFAULT_CONFIG = {
     delayAleatorio: true,
     dividirDuasOpcoes: true
   },
+  telegram: {
+    ativo: false,
+    token: '',
+    chatId: '',
+    contas: [true, true, true, true],
+    notificarShinyVisto: true,
+    notificarShinyCapturado: true,
+    notificarColecao: true,
+    notificarDropsRaros: true,
+    notificarTopCatchMarcos: true,
+    notificarSniper: false,
+    itensFiltro: '',
+    tiposPokemonFiltro: '',
+    topCatchMarcosFiltro: '200, 300, 400, 500, 600'
+  },
   // Sinais sonoros inteligentes e customizados da Central
   som: {
     ativo: true,
@@ -217,7 +232,8 @@ function loadConfig() {
       escalaInterface: escalaValida(resto.escalaInterface),
       janela: janelaValida(resto.janela),
       painelCelular: { ativo: raw.painelCelular?.ativo === true },
-      minigame: { ...DEFAULT_CONFIG.minigame, ...(raw.minigame || {}) }
+      minigame: { ...DEFAULT_CONFIG.minigame, ...(raw.minigame || {}) },
+      telegram: { ...DEFAULT_CONFIG.telegram, ...(raw.telegram || {}) }
     };
   } catch {
     return structuredClone(DEFAULT_CONFIG);
@@ -839,6 +855,53 @@ ipcMain.handle('notificacao:enviar', (_e, dados) => {
     console.warn('[Main] Falha ao enviar notificação:', err);
     return false;
   }
+});
+
+async function enviarMensagemTelegramApi(token, chatId, texto) {
+  const tk = String(token || '').trim();
+  const cid = String(chatId || '').trim();
+  if (!tk || !cid || !texto) return { ok: false, motivo: 'Token ou Chat ID vazio.' };
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${encodeURIComponent(tk)}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: cid, text: String(texto).slice(0, 4000) })
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.ok) return { ok: false, motivo: json.description || `HTTP ${res.status}` };
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, motivo: err.message || 'Erro de rede' };
+  }
+}
+
+ipcMain.handle('telegram:detectarChat', async (_e, token) => {
+  const tk = String(token || '').trim();
+  if (!tk) return { ok: false, motivo: 'Cole o Token do Bot antes de detectar.' };
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${encodeURIComponent(tk)}/getUpdates?limit=15`);
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.ok) return { ok: false, motivo: json.description || `HTTP ${res.status}` };
+    const lista = Array.isArray(json.result) ? json.result : [];
+    for (let k = lista.length - 1; k >= 0; k--) {
+      const msg = lista[k]?.message || lista[k]?.channel_post || lista[k]?.my_chat_member;
+      const chat = msg?.chat;
+      if (chat && chat.id != null) {
+        const titulo = chat.title || [chat.first_name, chat.last_name].filter(Boolean).join(' ') || chat.username || String(chat.id);
+        return { ok: true, chatId: String(chat.id), titulo, tipo: chat.type || 'private' };
+      }
+    }
+    return { ok: false, motivo: 'Nenhuma mensagem encontrada. Mande /start para o bot (ou escreva no grupo com o bot) e tente de novo.' };
+  } catch (err) {
+    return { ok: false, motivo: err.message || 'Erro ao consultar Telegram' };
+  }
+});
+
+ipcMain.handle('telegram:enviar', async (_e, dados = {}) => {
+  const tg = config?.telegram || {};
+  const token = dados.token != null ? dados.token : tg.token;
+  const chatId = dados.chatId != null ? dados.chatId : tg.chatId;
+  return enviarMensagemTelegramApi(token, chatId, dados.texto || '');
 });
 
 async function limparCacheParticao(particao) {

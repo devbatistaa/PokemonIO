@@ -1199,106 +1199,178 @@
 
     <section id="vista-config" class="vista">
       <div class="painel painel-config">
-        <h2>Tela</h2>
-        <label class="linha">Escala da interface
-          <select id="escala-interface">
-            <option value="auto">Automático (a maior que cabe na tela)</option>
-            <option value="1">100%</option>
-            <option value="0.9">90%</option>
-            <option value="0.8">80%</option>
-            <option value="0.75">75%</option>
-          </select>
-        </label>
-        <p class="nota">Diminui a central inteira (as lives e o jogo das contas não mudam). O Automático escolhe a
-          escala
-          pelo tamanho do monitor onde a janela está.</p>
-        <div class="config-celular">
-          <div class="celular-cabeca">
-            <div>
-              <h3>Painel no celular</h3>
-              <p class="nota">Veja e controle as suas contas pelo celular: sniper, captura, hunts, time, mochila,
-                mercado, lives e registro.</p>
-              <p class="nota aviso-celular">O QR code é como uma senha: quem tiver ele controla as suas contas (mas não
-                vê senhas nem logins). Não mande para ninguém. O Windows pode pedir para liberar no firewall.</p>
-              <p class="nota">O código continua o mesmo ao fechar e abrir o app (o atalho do celular segue valendo).
-                "Gerar novo código" derruba quem estiver usando o antigo.</p>
-            </div>
-            <button id="celular-chave" class="chave" role="switch" aria-checked="false"
-              title="Liga o painel no celular"></button>
+        <div class="cfg-cabeca">
+          <div>
+            <h2>⚙️ Configurações</h2>
+            <p class="nota">Organize tela, contas, alertas no Telegram, sons e atualizações em um só lugar.</p>
           </div>
-          <div class="celular-corpo">
-            <div class="celular-dados">
-              <span id="celular-endereco" class="celular-endereco">Desligado</span>
-              <div class="celular-acoes">
-                <button id="celular-novo" class="discreto" disabled>Gerar novo código</button>
-                <small id="celular-status" class="nota" role="status"></small>
+          <nav class="cfg-subabas-nav" id="cfg-subabas-nav" aria-label="Seções de Configuração">
+            <button type="button" class="cfg-subaba-btn ativa" data-cfg-aba="tela">🖥️ Tela & Celular</button>
+            <button type="button" class="cfg-subaba-btn" data-cfg-aba="contas">👤 Contas & Logins</button>
+            <button type="button" class="cfg-subaba-btn" data-cfg-aba="telegram">📱 Telegram</button>
+            <button type="button" class="cfg-subaba-btn" data-cfg-aba="sons">🔊 Sons & Alertas</button>
+            <button type="button" class="cfg-subaba-btn" data-cfg-aba="atualizacoes">🔄 Atualizações</button>
+          </nav>
+        </div>
+
+        <div class="cfg-painel-aba" data-cfg-painel="tela">
+          <div class="cfg-card">
+            <h3>🖥️ Escala da Interface</h3>
+            <label class="linha">Escala da interface
+              <select id="escala-interface">
+                <option value="auto">Automático (a maior que cabe na tela)</option>
+                <option value="1">100%</option>
+                <option value="0.9">90%</option>
+                <option value="0.8">80%</option>
+                <option value="0.75">75%</option>
+              </select>
+            </label>
+            <p class="nota">Diminui a central inteira (as lives e o jogo das contas não mudam). O Automático escolhe a escala pelo tamanho do monitor onde a janela está.</p>
+          </div>
+
+          <div class="config-celular">
+            <div class="celular-cabeca">
+              <div>
+                <h3>📱 Painel no celular</h3>
+                <p class="nota">Veja e controle as suas contas pelo celular: sniper, captura, hunts, time, mochila, mercado, lives e registro.</p>
+                <p class="nota aviso-celular">O QR code é como uma senha: quem tiver ele controla as suas contas (mas não vê senhas nem logins). Não mande para ninguém. O Windows pode pedir para liberar no firewall.</p>
+                <p class="nota">O código continua o mesmo ao fechar e abrir o app (o atalho do celular segue valendo). "Gerar novo código" derruba quem estiver usando o antigo.</p>
+              </div>
+              <button id="celular-chave" class="chave" role="switch" aria-checked="false" title="Liga o painel no celular"></button>
+            </div>
+            <div class="celular-corpo">
+              <div class="celular-dados">
+                <span id="celular-endereco" class="celular-endereco">Desligado</span>
+                <div class="celular-acoes">
+                  <button id="celular-novo" class="discreto" disabled>Gerar novo código</button>
+                  <small id="celular-status" class="nota" role="status"></small>
+                </div>
+              </div>
+              <figure class="celular-figura">
+                <img id="celular-qr" class="celular-qr" alt="QR code do painel no celular, na mesma rede Wi-Fi" hidden>
+                <figcaption id="celular-qr-legenda" hidden>Em casa (mesmo Wi-Fi)</figcaption>
+              </figure>
+              <figure class="celular-figura">
+                <img id="celular-qr-fora" class="celular-qr" alt="QR code do painel no celular, fora de casa pelo Tailscale" hidden>
+                <figcaption id="celular-qr-fora-legenda" hidden>Fora de casa (Tailscale)</figcaption>
+              </figure>
+            </div>
+            <p id="celular-fora-dica" class="nota" hidden>Para usar fora de casa: instale o <b>Tailscale</b> (grátis) neste PC e no celular e entre com a mesma conta nos dois. O QR "Fora de casa" aparece aqui sozinho.</p>
+            <p id="celular-fora-endereco" class="nota" hidden></p>
+          </div>
+        </div>
+
+        <div class="cfg-painel-aba" data-cfg-painel="contas" hidden>
+          <div class="cfg-card">
+            <h3>👤 Contas e logins</h3>
+            <p class="nota">As senhas são criptografadas pelo sistema e nunca aparecem de volta aqui. "Entrar" abre a página de login na sessão da conta e preenche usuário e senha; a verificação anti-robô e o botão de entrar ficam com você. Se preferir, deixe a senha em branco e faça o login na mão: ele fica salvo naquela conta do mesmo jeito. <b>Login pelo Google?</b> Use "Pelo navegador" (Chrome, Edge, Brave, Opera ou Vivaldi).</p>
+            <div id="config-contas" class="config-contas"></div>
+          </div>
+        </div>
+
+        <div class="cfg-painel-aba" data-cfg-painel="telegram" hidden>
+          <div class="cfg-card config-telegram">
+            <h3>📱 Notificações no Celular (Telegram)</h3>
+            <p class="nota">Funciona para <b>todas as contas marcadas</b> e mostra o nome da conta em cada aviso (ex.: <code>TauDo - ✨ Shiny avistado</code>).<br>1) Crie um bot no <b>@BotFather</b> (<code>/newbot</code>) e cole o Token. 2) Mande <code>/start</code> pro bot (ou adicione ele em um grupo e mande uma msg lá). 3) Clique em <b>Detectar Chat ID</b> e <b>Testar</b>.</p>
+
+            <label class="linha-chk">
+              <input type="checkbox" id="tg-ativo">
+              <b>Ativar notificações no Telegram</b>
+            </label>
+
+            <div class="cfg-grid-2">
+              <label class="cfg-campo">
+                <small>Token do Bot</small>
+                <input id="tg-token" type="password" placeholder="123456:ABC-DEF..." autocomplete="off">
+              </label>
+              <label class="cfg-campo">
+                <small>Chat ID (seu ou do grupo)</small>
+                <input id="tg-chat-id" type="text" placeholder="Ex: 123456789 ou -100..." autocomplete="off">
+              </label>
+            </div>
+
+            <div class="cfg-grupo-box">
+              <small class="cfg-grupo-tit">Contas monitoradas</small>
+              <div class="cfg-checks-linha">
+                <label><input type="checkbox" id="tg-conta-0" checked> Conta 1</label>
+                <label><input type="checkbox" id="tg-conta-1" checked> Conta 2</label>
+                <label><input type="checkbox" id="tg-conta-2" checked> Conta 3</label>
+                <label><input type="checkbox" id="tg-conta-3" checked> Conta 4</label>
               </div>
             </div>
-            <figure class="celular-figura">
-              <img id="celular-qr" class="celular-qr" alt="QR code do painel no celular, na mesma rede Wi-Fi" hidden>
-              <figcaption id="celular-qr-legenda" hidden>Em casa (mesmo Wi-Fi)</figcaption>
-            </figure>
-            <figure class="celular-figura">
-              <img id="celular-qr-fora" class="celular-qr"
-                alt="QR code do painel no celular, fora de casa pelo Tailscale" hidden>
-              <figcaption id="celular-qr-fora-legenda" hidden>Fora de casa (Tailscale)</figcaption>
-            </figure>
+
+            <div class="cfg-grupo-box">
+              <small class="cfg-grupo-tit">Eventos que enviam alerta</small>
+              <div class="cfg-checks-linha">
+                <label><input type="checkbox" id="tg-shiny-visto"> ✨ Shiny avistado</label>
+                <label><input type="checkbox" id="tg-shiny-cap"> 🌟 Shiny capturado</label>
+                <label><input type="checkbox" id="tg-colecao"> 📚 Adicionado à Coleção</label>
+                <label><input type="checkbox" id="tg-drops"> 💎 Drops raros</label>
+                <label><input type="checkbox" id="tg-tc-marcos"> 🏆 Marcos do Top Catch</label>
+                <label><input type="checkbox" id="tg-sniper"> 🎯 Ofertas do Sniper</label>
+              </div>
+            </div>
+
+            <div class="cfg-grid-2">
+              <label class="cfg-campo">
+                <small>Filtrar itens (vírgula; vazio = todos os drops raros)</small>
+                <input id="tg-itens-filtro" type="text" placeholder="Ex: shiny stone, ovo shiny, boss token, bike">
+              </label>
+              <label class="cfg-campo">
+                <small>Filtrar tipos ou nomes de Pokémon (vírgula; vazio = só Shiny)</small>
+                <input id="tg-tipos-filtro" type="text" placeholder="Ex: dragon, ghost, slakoth, gengar">
+              </label>
+              <label class="cfg-campo">
+                <small>Marcos do Top Catch (números separados por vírgula)</small>
+                <input id="tg-tc-marcos-lista" type="text" placeholder="Ex: 200, 300, 400, 500, 600">
+              </label>
+            </div>
+
+            <div class="cfg-acoes-linha">
+              <button id="tg-detectar" type="button">🔍 Detectar Chat ID</button>
+              <button id="tg-testar" type="button">📨 Testar Envio</button>
+              <span id="tg-status" class="nota" role="status"></span>
+            </div>
           </div>
-          <p id="celular-fora-dica" class="nota" hidden>Para usar fora de casa: instale o <b>Tailscale</b> (grátis)
-            neste PC e no celular e entre com a mesma conta nos dois. O QR "Fora de casa" aparece aqui sozinho.</p>
-          <p id="celular-fora-endereco" class="nota" hidden></p>
         </div>
 
-        <h2>🔊 Sinais Sonoros e Alertas</h2>
-        <div class="config-som">
-          <div class="som-cabeca">
+        <div class="cfg-painel-aba" data-cfg-painel="sons" hidden>
+          <div class="config-som">
+            <div class="som-cabeca">
+              <div>
+                <h3>🔊 Notificações Sonoras Inteligentes</h3>
+                <p class="nota">Sinais sonoros distintos e cristalinos para você saber na hora o que aconteceu (Shiny, Drop Raro, Compra, Captura, Alerta), sem a confusão dos sons repetitivos do jogo.</p>
+              </div>
+              <button id="som-chave-mestra" class="chave on" role="switch" aria-checked="true" title="Liga ou desliga todos os avisos sonoros da Central"></button>
+            </div>
+
+            <div class="som-controles-linha">
+              <div class="som-volume-bloco">
+                <label for="som-volume-slider">Volume geral: <b id="som-volume-valor">70%</b></label>
+                <input type="range" id="som-volume-slider" min="0" max="100" value="70" step="5">
+              </div>
+
+              <label class="som-silenciar-bloco">
+                <input type="checkbox" id="som-silenciar-jogo" checked>
+                <span>🔇 <b>Silenciar sons repetitivos do jogo</b> (recomendado: muta o áudio nativo do site e mantém apenas os avisos claros da Central)</span>
+              </label>
+            </div>
+
+            <div class="som-lista-eventos" id="som-lista-eventos"></div>
+          </div>
+        </div>
+
+        <div class="cfg-painel-aba" data-cfg-painel="atualizacoes" hidden>
+          <div class="config-atualizacao">
             <div>
-              <h3>Notificações Sonoras Inteligentes</h3>
-              <p class="nota">Sinais sonoros distintos e cristalinos para você saber na hora o que aconteceu (Shiny,
-                Drop Raro, Compra, Captura, Alerta), sem a confusão dos sons repetitivos do jogo.</p>
+              <h3>🔄 Atualizações & Novidades</h3>
+              <p class="nota">Você está na versão <b id="versao-app">…</b>. O app procura sozinho ao abrir e a cada 6 horas.</p>
+              <p class="nota downloads-app" id="downloads-app" hidden></p>
             </div>
-            <button id="som-chave-mestra" class="chave on" role="switch" aria-checked="true"
-              title="Liga ou desliga todos os avisos sonoros da Central"></button>
+            <span id="estado-atualizacao" class="nota" role="status"></span>
+            <button id="ver-novidades" type="button">📢 Ver Novidades</button>
+            <button id="checar-atualizacao">Procurar atualização</button>
           </div>
-
-          <div class="som-controles-linha">
-            <div class="som-volume-bloco">
-              <label for="som-volume-slider">Volume geral: <b id="som-volume-valor">70%</b></label>
-              <input type="range" id="som-volume-slider" min="0" max="100" value="70" step="5">
-            </div>
-
-            <label class="som-silenciar-bloco">
-              <input type="checkbox" id="som-silenciar-jogo" checked>
-              <span>🔇 <b>Silenciar sons repetitivos do jogo</b> (recomendado: muta o áudio nativo do site e mantém
-                apenas os avisos claros da Central)</span>
-            </label>
-          </div>
-
-          <div class="som-lista-eventos" id="som-lista-eventos"></div>
-        </div>
-
-        <h2>Contas e logins</h2>
-        <p class="nota">As senhas são criptografadas pelo sistema e nunca aparecem de volta aqui. "Entrar" abre a página
-          de login na sessão da conta e preenche usuário e senha; a verificação anti-robô e o botão de entrar ficam com
-          você.
-          Se preferir, deixe a senha em branco e faça o login na mão: ele fica salvo naquela conta do mesmo jeito.
-          <b>Login pelo Google?</b> Use "Pelo navegador": ele usa o login que já está no navegador e perfil escolhidos
-          em cada
-          conta (Chrome, Edge, Brave, Opera ou Vivaldi, com a extensão da pasta <code>extensao-chrome</code>, veja o
-          README).
-        </p>
-        <div id="config-contas" class="config-contas"></div>
-
-        <div class="config-atualizacao">
-          <div>
-            <h3>Atualizações</h3>
-            <p class="nota">Você está na versão <b id="versao-app">…</b>. O app procura sozinho ao abrir e a cada 6
-              horas.</p>
-            <p class="nota downloads-app" id="downloads-app" hidden></p>
-          </div>
-          <span id="estado-atualizacao" class="nota" role="status"></span>
-          <button id="ver-novidades" type="button">📢 Ver Novidades</button>
-          <button id="checar-atualizacao">Procurar atualização</button>
         </div>
       </div>
     </section>
