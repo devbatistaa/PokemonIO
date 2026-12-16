@@ -19,8 +19,9 @@ describe('Top Catch: Tela Dedicada e Dashboard Limpo', () => {
     assert.ok(!dashCode.includes('secaoTopCatch'), 'dashboard.js não deve poluir os cartões com bloco de top catch');
   });
 
-  test('index.html contém botão na barra de abas e seção dedicada do Top Catch', () => {
-    assert.ok(htmlCode.includes('data-vista="topcatch"'), 'Deve conter botão de navegação data-vista="topcatch"');
+  test('index.html mantém a seção de dados do Top Catch e oculta as abas removidas da barra', () => {
+    assert.ok(!htmlCode.includes('data-vista="topcatch"'), 'Botão data-vista="topcatch" deve ter sido removido da barra');
+    assert.ok(!htmlCode.includes('data-vista="minigame"'), 'Botão data-vista="minigame" deve ter sido removido da barra');
     assert.ok(htmlCode.includes('id="vista-topcatch"'), 'Deve conter <section id="vista-topcatch">');
     assert.ok(htmlCode.includes('id="topcatch-dock-contas"'), 'Deve conter dock de contas do Top Catch');
     assert.ok(htmlCode.includes('id="topcatch-status-conta-conteudo"'), 'Deve conter coluna de status');

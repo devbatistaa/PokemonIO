@@ -2,6 +2,15 @@
 // viu (uma vez por versão). Para a próxima atualização: acrescente a versão no topo da lista.
 window.NOVIDADES = [
   {
+    versao: '1.0.0',
+    itens: [
+      ['🤖 Telegram Interativo, Relatório & Retorno de Compra', 'Relatório periódico automático (rota, gold/h, XP/h, XP p/ próximo nível e raros), aprovação de ofertas do Sniper direto pelo Telegram (botões ou "sim"/"não") com valor estimado, vendas 24h, tipo e retorno de sorteio/compra.'],
+      ['🌟 Filtro Main (500+) & Filtro por Tipo no Sniper', 'Classificação pelo ATK/SP.ATK de nascimento na evolução final (preset +Main 500+), filtro por Tipo de Pokémon (Ginásio) e limiar de aprovação por preço (abaixo compra auto, acima pergunta).'],
+      ['🎨 Novo Layout + Sniper, Captura & Config por Conta', 'Interface renovada em estilo pixel art oficial, abas individuais por conta, Resumo do Sniper com gráficos de sorteio e Captura integrada ao Top Catch em 3 colunas.'],
+      ['🔄 Atualização Automática (GitHub Releases)', 'App configurado para buscar e instalar novas versões automaticamente direto do repositório oficial da equipe.']
+    ]
+  },
+  {
     versao: '0.6.8',
     itens: [
       ['✨ Caça Shiny durante Buff (Top Catch)', 'Na aba Captura (⚙️ Opções do Top Catch), marque "Pausar Top Catch no Buff Shiny" e digite o nome do Pokémon alvo (ex.: Slakoth). Quando o buff Shiny Lure (marcos de 200/300/400) ativar, a conta pausa o Top Catch, vai para o mapa do alvo e volta automaticamente ao terminar o buff.'],

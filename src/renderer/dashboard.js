@@ -98,6 +98,7 @@ function mostrarDicaBuff(alvo) {
 }
 
 document.addEventListener('mousemove', (ev) => {
+  if (!$('#vista-dashboard')?.classList.contains('ativa')) return;
   dicaBuff.x = ev.clientX; dicaBuff.y = ev.clientY;
   mostrarDicaBuff(ev.target.closest && ev.target.closest('.tem-dica'));
 });
@@ -360,7 +361,21 @@ function verJogo(i) {
   garantirVerificacao();
 }
 
+function atualizarRelogioDashboard() {
+  if (!$('#vista-dashboard')?.classList.contains('ativa')) return;
+  const tempos = document.querySelectorAll('#cartoes-contas .cena-tempo');
+  if (!tempos.length) return;
+  const agora = Date.now();
+  tempos.forEach((elTempo, idx) => {
+    const e = contas[idx]?.estado || {};
+    const t = e.tel || {};
+    const on = Boolean(e.conectado);
+    elTempo.textContent = `⏱ ${on && t.inicio ? duracao(agora - t.inicio) : '—'}`;
+  });
+}
+
 window.desenharDashboard = desenharDashboard;
+window.atualizarRelogioDashboard = atualizarRelogioDashboard;
 window.pedirDashboard = pedirDashboard;
 window.receberSprite = receberSprite;
 window.verJogo = verJogo;

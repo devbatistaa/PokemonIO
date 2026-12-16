@@ -50,6 +50,44 @@ async function mostrarNovidades(forcar = false) {
   fundo.querySelector('.novidades-ok')?.focus();
 }
 
+function aplicarTemaInterface(tema) {
+  const modo = tema === 'pokeidle' ? 'pokeidle' : 'nexo';
+  document.body.classList.toggle('tema-pokeidle', modo === 'pokeidle');
+  const selTema = $('#tema-interface');
+  if (selTema && selTema.value !== modo) selTema.value = modo;
+  const btnTopo = $('#btn-alternar-tema');
+  if (btnTopo) {
+    btnTopo.textContent = modo === 'pokeidle' ? '🪵 PokéIdle' : '🌙 NEXO';
+    btnTopo.classList.toggle('on', modo === 'pokeidle');
+  }
+}
+
+function montarTema() {
+  const cfg = config || window.config || {};
+  const atual = cfg.tema === 'pokeidle' ? 'pokeidle' : 'nexo';
+  aplicarTemaInterface(atual);
+
+  const sel = $('#tema-interface');
+  if (sel && !sel.dataset.ligado) {
+    sel.dataset.ligado = '1';
+    sel.addEventListener('change', () => {
+      const val = sel.value === 'pokeidle' ? 'pokeidle' : 'nexo';
+      aplicarTemaInterface(val);
+      salvar({ tema: val });
+    });
+  }
+
+  const btnTopo = $('#btn-alternar-tema');
+  if (btnTopo && !btnTopo.dataset.ligado) {
+    btnTopo.dataset.ligado = '1';
+    btnTopo.addEventListener('click', () => {
+      const proximo = document.body.classList.contains('tema-pokeidle') ? 'nexo' : 'pokeidle';
+      aplicarTemaInterface(proximo);
+      salvar({ tema: proximo });
+    });
+  }
+}
+
 function montarEscala() {
   const sel = $('#escala-interface');
   if (!sel) return;
@@ -265,6 +303,8 @@ async function montarConfig() {
   }));
 }
 
+window.aplicarTemaInterface = aplicarTemaInterface;
+window.montarTema = montarTema;
 window.montarEscala = montarEscala;
 window.montarConfigSom = montarConfigSom;
 window.montarConfig = montarConfig;
@@ -296,12 +336,16 @@ function montarConfigTelegram(cfg) {
   const elDrops = $('#tg-drops');
   const elTcMarcos = $('#tg-tc-marcos');
   const elSniper = $('#tg-sniper');
+  const elAprovarSniper = $('#tg-aprovar-sniper');
   const elItens = $('#tg-itens-filtro');
   const elTipos = $('#tg-tipos-filtro');
   const elTcMarcosLista = $('#tg-tc-marcos-lista');
+  const elRelAtivo = $('#tg-relatorio-ativo');
+  const elRelIntervalo = $('#tg-relatorio-intervalo');
   const elStatus = $('#tg-status');
   const btnDetectar = $('#tg-detectar');
   const btnTestar = $('#tg-testar');
+  const btnRelAgora = $('#tg-relatorio-agora');
   const elsContas = [0, 1, 2, 3].map((idx) => $(`#tg-conta-${idx}`));
   if (!elAtivo || !elToken) return;
 
@@ -314,9 +358,12 @@ function montarConfigTelegram(cfg) {
   elDrops.checked = tg.notificarDropsRaros !== false;
   if (elTcMarcos) elTcMarcos.checked = tg.notificarTopCatchMarcos !== false;
   elSniper.checked = Boolean(tg.notificarSniper);
+  if (elAprovarSniper) elAprovarSniper.checked = Boolean(tg.aprovarSniperTelegram);
   elItens.value = tg.itensFiltro || '';
   elTipos.value = tg.tiposPokemonFiltro || '';
   if (elTcMarcosLista) elTcMarcosLista.value = tg.topCatchMarcosFiltro ?? '200, 300, 400, 500, 600';
+  if (elRelAtivo) elRelAtivo.checked = Boolean(tg.relatorioAtivo);
+  if (elRelIntervalo) elRelIntervalo.value = String(Number(tg.relatorioIntervaloMin) || 60);
   elsContas.forEach((chk, idx) => {
     if (!chk) return;
     chk.checked = !Array.isArray(tg.contas) || tg.contas[idx] !== false;
@@ -341,14 +388,19 @@ function montarConfigTelegram(cfg) {
       notificarDropsRaros: elDrops.checked,
       notificarTopCatchMarcos: elTcMarcos ? elTcMarcos.checked : true,
       notificarSniper: elSniper.checked,
+      aprovarSniperTelegram: elAprovarSniper ? elAprovarSniper.checked : false,
       itensFiltro: elItens.value.trim(),
       tiposPokemonFiltro: elTipos.value.trim(),
-      topCatchMarcosFiltro: elTcMarcosLista ? elTcMarcosLista.value.trim() : '200, 300, 400, 500, 600'
+      topCatchMarcosFiltro: elTcMarcosLista ? elTcMarcosLista.value.trim() : '200, 300, 400, 500, 600',
+      relatorioAtivo: elRelAtivo ? elRelAtivo.checked : false,
+      relatorioIntervaloMin: Math.max(15, Number(elRelIntervalo?.value) || 60)
     };
-    salvar({ telegram: novo });
+    salvar({ telegram: novo }).then(() => {
+      if (typeof window.reiniciarRelatorioTelegram === 'function') window.reiniciarRelatorioTelegram();
+    });
   };
 
-  for (const inp of [elAtivo, elShinyVisto, elShinyCap, elColecao, elDrops, elTcMarcos, elSniper, ...elsContas].filter(Boolean)) {
+  for (const inp of [elAtivo, elShinyVisto, elShinyCap, elColecao, elDrops, elTcMarcos, elSniper, elAprovarSniper, elRelAtivo, elRelIntervalo, ...elsContas].filter(Boolean)) {
     inp.addEventListener('change', salvarTg);
   }
   for (const inp of [elToken, elChat, elItens, elTipos, elTcMarcosLista].filter(Boolean)) {
@@ -376,5 +428,14 @@ function montarConfigTelegram(cfg) {
       texto: '✅ PokeIdle Central conectado! As notificações do Telegram estão funcionando.'
     });
     if (elStatus) elStatus.textContent = r?.ok ? '✅ Mensagem de teste enviada!' : `❌ ${r?.motivo || 'Falha no envio'}`;
+  });
+
+  btnRelAgora?.addEventListener('click', async () => {
+    salvarTg();
+    if (elStatus) elStatus.textContent = 'Gerando e enviando relatório...';
+    const r = typeof window.enviarRelatorioTelegramAgora === 'function'
+      ? await window.enviarRelatorioTelegramAgora({ token: elToken.value.trim(), chatId: elChat.value.trim() })
+      : { ok: false, motivo: 'Função indisponível.' };
+    if (elStatus) elStatus.textContent = r?.ok ? '✅ Relatório enviado no Telegram!' : `❌ ${r?.motivo || 'Falha no envio'}`;
   });
 }

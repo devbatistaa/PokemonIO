@@ -44,14 +44,14 @@ function motor() {
   });
   const T = (S.tel = novaTelemetria());
   // evXp/evOuro: o jogo já mandou XP/ouro no evento de abate; aí o saldo do estado só serve de reserva.
-  const perfil = { nick: '', nivel: null, hunt: '', huntSlug: '', huntNome: '', ultimoGold: null, ultimoXp: null, evXp: false, evOuro: false };
+  const perfil = { nick: '', nivel: null, hunt: '', huntSlug: '', huntNome: '', ultimoGold: null, ultimoXp: null, xpProx: null, evXp: false, evOuro: false };
   let trocaHuntPendente = null;
   let timerTrocaHunt = null;
   let jogoPronto = false;
   const vistos = new Map();       // chave do pokémon/slot -> quando (evita contar o mesmo evento duas vezes)
   const diag = { estado: null, eventos: {}, amostras: {} };
   // Pokémon em campo e estoque que a hunt consome (o cartão do Dashboard).
-  const ativo = { id: null, nome: '', nivel: null, hp: null, hpMax: null, looktype: null, shiny: false, especieId: null };
+  const ativo = { id: null, nome: '', nivel: null, hp: null, hpMax: null, looktype: null, shiny: false, especieId: null, xp: null, xpProx: null, xpFalta: null };
   const estoque = { pocao: null, bola: null, ultimaBola: null };
   let diaSazonalAtual = null;
 
@@ -64,21 +64,23 @@ function motor() {
   const sendOriginal = WSOriginal.prototype.send;
 
   let ultimoMinigameStr = '';
-  function rastrearMinigame(p, direcao) {
+  const RX_MG_TEXTO = /mini|quiz|pokedex|detetive|zoom|sombra|silhueta|palpite|estagio|stage|round|rodada/i;
+  const TIPOS_COMUNS_WS = new Set(['ping', 'pong', 'estado', 'welcome', 'market', 'campo', 'batalha', 'chat']);
+  function rastrearMinigame(p, direcao, rawStr = null) {
     if (!p) return;
     try {
-      const str = typeof p === 'string' ? p : JSON.stringify(p);
       const t = p.t || '';
-      if (['ping', 'pong'].includes(t)) return;
-      if (t === 'campo' && !/mini|quiz|pokedex|detetive|zoom|sombra|silhueta|palpite/i.test(str)) return;
-      if (t === 'batalha' && !/mini|quiz|pokedex|detetive|zoom|sombra|silhueta|palpite/i.test(str)) return;
-      if (t === 'welcome' && !/mini|quiz/i.test(str)) return;
+      if (t === 'ping' || t === 'pong') return;
       if (t === 'chat' && p.canal !== 'mg' && !/mg|mini|quiz|palpite/i.test(p.canal || '')) return;
-
-      const ehRelevante = t === 'mg'
-        || /mini|quiz|pokedex|detetive|zoom|sombra|silhueta|palpite|estagio|stage|round|rodada/i.test(str)
-        || !['estado', 'welcome', 'market', 'campo', 'batalha', 'chat'].includes(t);
-
+      const ehMgExplicit = t === 'mg';
+      const podeSerComum = TIPOS_COMUNS_WS.has(t);
+      if (!ehMgExplicit && podeSerComum) {
+        const probe = typeof rawStr === 'string' ? rawStr : JSON.stringify(p);
+        if (t === 'welcome') { if (!/mini|quiz/i.test(probe)) return; }
+        else if (!RX_MG_TEXTO.test(probe)) return;
+      }
+      const str = typeof rawStr === 'string' ? rawStr : (typeof p === 'string' ? p : JSON.stringify(p));
+      const ehRelevante = ehMgExplicit || !podeSerComum || RX_MG_TEXTO.test(str);
       if (ehRelevante) {
         if (str === ultimoMinigameStr) return;
         ultimoMinigameStr = str;
@@ -98,7 +100,7 @@ function motor() {
       try {
         aoPacote(p);
         if (p && p.t === 'mg') postar('mg', p);
-        rastrearMinigame(p, 'recebido');
+        rastrearMinigame(p, 'recebido', ev.data);
       } catch (e) { log('erro', 'Falha ao ler pacote: ' + e.message); }
     });
     ws.addEventListener('open', () => {
@@ -142,9 +144,15 @@ function motor() {
     } catch { }
     return false;
   }
+  let cacheLojaDomEm = 0;
+  let cacheLojaDomVal = false;
   function usuarioNaLojaOuMercado() {
-    if (Date.now() - ultimoUsoLojaManualEm < 25_000) return true;
-    return lojaAbertaNoDom();
+    const agora = Date.now();
+    if (agora - ultimoUsoLojaManualEm < 25_000) return true;
+    if (agora - cacheLojaDomEm < 700) return cacheLojaDomVal;
+    cacheLojaDomEm = agora;
+    cacheLojaDomVal = lojaAbertaNoDom();
+    return cacheLojaDomVal;
   }
 
   function rastrearMercadoEnvio(p) {
@@ -160,13 +168,15 @@ function motor() {
     } catch { }
   }
 
+  const RX_ENVIO_INTERESSE = /mg|mini|quiz|palpite|market|mercado|shop|anuncio|loja|preco|price/i;
   WSOriginal.prototype.send = function (...args) {
     anexar(this);
     try {
-      if (args[0]) {
+      const raw = args[0];
+      if (typeof raw === 'string' && RX_ENVIO_INTERESSE.test(raw)) {
         let parsed = null;
-        try { parsed = JSON.parse(args[0]); } catch { parsed = { raw: String(args[0]) }; }
-        rastrearMinigame(parsed, 'enviado');
+        try { parsed = JSON.parse(raw); } catch { parsed = { raw }; }
+        rastrearMinigame(parsed, 'enviado', raw);
         rastrearMercadoEnvio(parsed);
       }
     } catch { }
@@ -324,6 +334,8 @@ function motor() {
       if (!perfil.evXp && perfil.ultimoXp != null && xp > perfil.ultimoXp) T.xpTreinador += xp - perfil.ultimoXp;
       perfil.ultimoXp = xp;
     }
+    const xpProxPerfil = primeiroNumero(est.xpNext, eu.xpNext, est.nextXp, eu.nextXp, est.nextLevelXp, eu.nextLevelXp, est.xpProximoNivel, eu.xpProximoNivel, est.xpToNext, eu.xpToNext);
+    if (xpProxPerfil != null) perfil.xpProx = xpProxPerfil;
 
     lerAtivo(est);
     lerEstoque(est);
@@ -365,6 +377,12 @@ function motor() {
     if (hpMax != null) ativo.hpMax = hpMax;
     ativo.shiny = Boolean(pk.shiny || pk.isShiny);
     ativo.especieId = primeiroNumero(pk.speciesId, pk.especieId, pk.pokeId, pk.especie_id);
+    const pkXp = primeiroNumero(pk.xp, pk.exp, pk.experience, pk.xpAtual, pk.currentXp);
+    const pkXpProx = primeiroNumero(pk.xpNext, pk.expNext, pk.nextXp, pk.nextLevelXp, pk.xpMax, pk.maxXp, pk.xpNecessario, pk.xpProximoNivel, pk.xpToNext);
+    const pkXpFalta = primeiroNumero(pk.xpFalta, pk.xpRemaining, pk.remainingXp, pk.toNextLevel);
+    if (pkXp != null) ativo.xp = pkXp;
+    if (pkXpProx != null) ativo.xpProx = pkXpProx;
+    if (pkXpFalta != null) ativo.xpFalta = pkXpFalta;
     const look = primeiroNumero(pk.looktype, pk.lookType, pk.lt, pk.look);
     if (look != null) gerarSprite(look);
   }
@@ -716,6 +734,8 @@ function motor() {
             baseSpAtk: Number(c.baseSpAtk) || 80,
             baseSpDef: Number(c.baseSpDef) || 80,
             baseSpeed: Number(c.baseSpeed) || 80,
+            evolvesToId: c.evolvesToId || null,
+            catchRate: Number(c.catchRate ?? c.captureRate) || null,
             attacks: Array.isArray(c.attacks) ? c.attacks.map((a) => ({
               name: a.name, power: Number(a.power) || 40, type: a.type, category: a.category,
               cooldownMs: Number(a.cooldownMs) || 2000, learnLevel: Number(a.learnLevel) || 1
@@ -763,6 +783,7 @@ function motor() {
           ativo: x.id === ativoId,
           quality: Number(x.quality ?? x.qualidade) || 1,
           potencia: Number(x.potencia) || 1,
+          tmAoe: Boolean(x.tmAoe || x.aoe || x.discoAoe),
           ivs: x.ivs || null,
           iv: primeiroNumero(x.iv, x.ivTotal) ?? (x.ivs ? Object.values(x.ivs).reduce((s, v) => s + (Number(v) || 0), 0) : null),
           stats: statsCompletos,
@@ -1043,6 +1064,18 @@ function motor() {
     if (aba === 'item' && Array.isArray(p.linhas)) {
       const itemId = Number(p.itemId || 0);
       lista = p.linhas.map((l) => ({ ...l, itemId: l.itemId || itemId, moeda: l.moeda || p.moeda }));
+      const anLidos = lista.map((l) => {
+        const an = lerAnuncio(l);
+        if (an.id) ofertasPorId.set(an.id, an);
+        return an;
+      });
+      if (ofertasPorId.size > 500) {
+        for (const k of ofertasPorId.keys()) {
+          ofertasPorId.delete(k);
+          if (ofertasPorId.size <= 300) break;
+        }
+      }
+      postar('ofertasItem', { itemId, moeda: p.moeda || 'gold', linhas: anLidos, em: Date.now() });
     } else {
       for (const k of ['anuncios', 'itens', 'linhas']) if (Array.isArray(p[k])) lista = lista.concat(p[k]);
       if (p.anuncio && typeof p.anuncio === 'object') lista.push(p.anuncio);
@@ -1160,6 +1193,8 @@ function motor() {
     return regrasEmJogo().filter((r) => r.ativa && r.tipo === tipo && r.tipo !== 'diamante' && !(Number(r.maxQtd) > 0 && (r.compradas || 0) >= r.maxQtd));
   }
 
+  const ofertasPorId = new Map();
+
   function lerAnuncio(a) {
     const ficha = a.ficha || {};
     const itemId = Number(a.itemId || ficha.itemId || 0);
@@ -1182,8 +1217,16 @@ function motor() {
     const moeda = moedaBruta === 'coins' ? 'gold' : (moedaBruta === 'gemas' || moedaBruta === 'orbs' ? 'orb' : moedaBruta);
     let compravelEm = Number(a.compravelEm || 0);
     if (compravelEm > 1e9 && compravelEm < 1e11) compravelEm *= 1000;
+    const rawTipos = Array.isArray(ficha.tipos) && ficha.tipos.length
+      ? ficha.tipos
+      : (Array.isArray(a.tipos) && a.tipos.length
+          ? a.tipos
+          : [ficha.type1 || a.type1, ficha.type2 || a.type2].filter(Boolean));
+    const tipos = rawTipos.map((t) => String(t || '').trim().toUpperCase()).filter(Boolean);
     return {
       speciesId,
+      tipos,
+      bases: ficha.bases || a.bases || null,
       nivel: primeiroNumero(ficha.level, a.level, ficha.nivel, a.nivel),
       qualidade: primeiroNumero(ficha.quality, a.quality, ficha.qualidade, a.qualidade),
       ivTotal: ivTotal ?? null,
@@ -1202,6 +1245,7 @@ function motor() {
       shiny: Boolean(a.shiny || ficha.shiny || a.isShiny || ficha.isShiny),
       potencia: Number(a.potencia || ficha.potencia || 1),
       nota: notaBruta == null ? null : Number(notaBruta),
+      vendedor: String(a.vendedor || a.seller || a.autor || a.dono || a.nick || a.nomeVendedor || '').trim(),
       aberto: !(a.estado && a.estado !== 'aberto') && !a.comprador
     };
   }
@@ -1217,6 +1261,16 @@ function motor() {
   const dexBase = (id) => (id > 13000 && id < 14100 ? id - 13000 : id);
   const ehOutland = (an) => an.speciesId >= 2001 && an.speciesId <= 2999;
   const ehMega = (an) => (an.speciesId >= 3001 && an.speciesId <= 3999) || /^mega /i.test(an.nome);
+  function obterTiposDoAnuncio(an) {
+    if (Array.isArray(an?.tipos) && an.tipos.length) return an.tipos;
+    if (tiposDasEspecies && an?.speciesId) {
+      const esp = tiposDasEspecies.get(an.speciesId) || tiposDasEspecies.get(dexBase(an.speciesId));
+      if (esp && Array.isArray(esp.tipos) && esp.tipos.length) {
+        return esp.tipos.map((t) => String(t || '').trim().toUpperCase()).filter(Boolean);
+      }
+    }
+    return [];
+  }
   const LENDARIOS = new Set([144, 145, 146, 150, 151, 243, 244, 245, 249, 250, 251, 377, 378, 379, 380, 381, 382, 383, 384, 385,
     386, 480, 481, 482, 483, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 638, 639, 640, 641, 642, 643, 644, 645, 646,
     647, 648, 649, 716, 717, 718, 719, 720, 721, 772, 773, 785, 786, 787, 788, 789, 790, 791, 792, 793, 794, 795, 796, 797, 798,
@@ -1315,12 +1369,14 @@ function motor() {
       return c.analisarSinergiaStats(an, {
         funcaoDesejada: regra.funcaoDesejada,
         notaProjetadaMin: regra.notaProjetadaMin,
-        ivChaveMin: regra.ivChaveMin
+        ivChaveMin: regra.ivChaveMin,
+        atkNascimentoMin: regra.atkNascimentoMin
       });
     }
 
     const minNota = Number(regra.notaProjetadaMin || 0);
     const minIvChave = Number(regra.ivChaveMin || 0);
+    const minAtkNasc = Number(regra.atkNascimentoMin || 0);
     const funcaoDesejada = regra.funcaoDesejada || '';
     const ivs = an.ivs || {};
 
@@ -1340,7 +1396,7 @@ function motor() {
     const bases = espFinal ? {
       hp: espFinal.baseHp, atk: espFinal.baseAtk, def: espFinal.baseDef,
       spAtk: espFinal.baseSpAtk, spDef: espFinal.baseSpDef, speed: espFinal.baseSpeed
-    } : null;
+    } : (an.bases || null);
 
     const funcao = classificarFuncaoLocal(bases || { hp: 80, atk: 80, def: 80, spAtk: 80, spDef: 80, speed: 80 });
 
@@ -1357,17 +1413,36 @@ function motor() {
       if (funcao.id === 'tank') {
         ok = (Number(ivs.hp) >= minIvChave) && (Number(ivs.def) >= minIvChave) && (Number(ivs.spDef) >= minIvChave);
       } else if (funcao.id === 'dano_spatk') {
-        ok = Number(ivs.spAtk) >= minIvChave;
+        ok = Number(ivs.spAtk ?? ivs.spatk) >= minIvChave;
       } else if (funcao.id === 'dano_atk') {
         ok = Number(ivs.atk) >= minIvChave;
       } else {
-        ok = Math.max(Number(ivs.atk) || 0, Number(ivs.spAtk) || 0) >= minIvChave;
+        ok = Math.max(Number(ivs.atk) || 0, Number(ivs.spAtk ?? ivs.spatk) || 0) >= minIvChave;
       }
       if (!ok) return { aprovado: false };
     }
 
+    let detalheMain = '';
+    if (minAtkNasc > 0) {
+      if (!bases) return { aprovado: false };
+      const q = Math.min(1.8, Math.max(0.8, Number(an.qualidade) || 1));
+      const p = Math.min(5, Math.max(1, Math.round(Number(an.potencia) || 1)));
+      const mult = (1 + ([0, 0.05, 0.1, 0.25, 1][p - 1] ?? 0)) * (an.shiny ? 3 : 1);
+      const ivMed = an.ivTotal != null ? Math.round(Number(an.ivTotal) / 6) : 16;
+      const ivAtk = Number(ivs.atk ?? ivMed);
+      const ivSpAtk = Number(ivs.spAtk ?? ivs.spatk ?? ivMed);
+      const atkNasc = Math.round((Number(bases.atk) + 2 * ivAtk) * (q ** 0.8) * mult);
+      const spAtkNasc = Math.round((Number(bases.spAtk) + 2 * ivSpAtk) * (q ** 0.8) * mult);
+      const valorMain = funcao.id === 'dano_atk'
+        ? atkNasc
+        : (funcao.id === 'dano_spatk' ? spAtkNasc : Math.max(atkNasc, spAtkNasc));
+      if (valorMain < minAtkNasc) return { aprovado: false };
+      const statChave = funcao.id === 'dano_spatk' || (funcao.id !== 'dano_atk' && spAtkNasc > atkNasc) ? 'SP.ATK' : 'ATK';
+      detalheMain = ` · ${statChave} Nasc: ${valorMain}`;
+    }
+
     const nomeFinal = espFinal?.nome || an.nome;
-    const resumo = `${nomeFinal} · Nota: ${an.nota || '—'} · Função: ${funcao.rotulo}`;
+    const resumo = `${nomeFinal} · Nota: ${an.nota || '—'} · Função: ${funcao.rotulo}${detalheMain}`;
     return { aprovado: true, funcao, notaFinal: an.nota, resumoFormatado: resumo };
   }
 
@@ -1467,6 +1542,13 @@ function motor() {
         if (nomesAlvo.length && !nomesAlvo.some((na) => nNome === na || nNome.includes(na))) return false;
       }
       if (regra.semOutland !== false && ehOutland(an)) return false;
+      const tiposFiltro = Array.isArray(regra.tiposPokemon)
+        ? regra.tiposPokemon.map((t) => String(t || '').trim().toUpperCase()).filter(Boolean)
+        : (regra.tipoPokemon ? [String(regra.tipoPokemon).trim().toUpperCase()] : []);
+      if (tiposFiltro.length) {
+        const tiposAn = obterTiposDoAnuncio(an);
+        if (!tiposAn.length || !tiposFiltro.some((t) => tiposAn.includes(t))) return false;
+      }
       if (regra.soShiny && !an.shiny) return false;
       if (regra.soP4 && an.potencia < 4) return false;
       if (regra.soP5 && an.potencia < 5) return false;
@@ -1506,8 +1588,8 @@ function motor() {
         if (v == null || Number(v) < Number(regra.ivSpDefMin)) return false;
       }
 
-      // Análise Competitiva Inteligente (Função, Nota Projetada Final e IVs Chave)
-      if (regra.funcaoDesejada || Number(regra.notaProjetadaMin) > 0 || Number(regra.ivChaveMin) > 0) {
+      // Análise Competitiva Inteligente (Função, Nota Projetada Final, IVs Chave e Tier Main)
+      if (regra.funcaoDesejada || Number(regra.notaProjetadaMin) > 0 || Number(regra.ivChaveMin) > 0 || Number(regra.atkNascimentoMin) > 0) {
         const analise = avaliarSinergiaLocal(an, regra);
         if (!analise.aprovado) return false;
         an.__analise = analise;
@@ -1590,9 +1672,18 @@ function motor() {
         }
         continue;
       }
-      if (regraParaUsar.aprovar) sugerir(an, regraParaUsar, qtd);
+      if (precisaAprovacao(regraParaUsar, an)) sugerir(an, regraParaUsar, qtd);
       else reivindicar(an, regraParaUsar, qtd);
     }
+  }
+
+  function precisaAprovacao(regra, an) {
+    if (!regra) return false;
+    if (regra.aprovar) return true;
+    const limiar = an?.moeda === 'orb'
+      ? Number(regra.aprovarApartirGemas) || 0
+      : Number(regra.aprovarApartirGold) || 0;
+    return limiar > 0 && Number(an?.preco) >= limiar;
   }
 
   // Regra com "pedir aprovação": a oferta vira sugestão na central e só é comprada se o jogador aprovar.
@@ -1828,6 +1919,12 @@ function motor() {
       const temGold = Number(r.maxGold) > 0;
       const temGemas = Number(r.maxGemas) > 0;
       const moedaFiltro = (temGold && !temGemas) ? 'gold' : (temGemas && !temGold) ? 'orb' : '';
+      const tiposFiltro = !ehFlip
+        ? (Array.isArray(r.tiposPokemon)
+            ? r.tiposPokemon.map((t) => String(t || '').trim().toUpperCase()).filter(Boolean)
+            : (r.tipoPokemon ? [String(r.tipoPokemon).trim().toUpperCase()] : []))
+        : [];
+      const elementos = tiposFiltro.length === 1 ? tiposFiltro : [];
       const consultas = [
         { ordem: 'recentes', pagina: 0 },
         { ordem: 'recentes', pagina: 1 },
@@ -1841,7 +1938,7 @@ function motor() {
           moeda: moedaFiltro,
           busca,
           criterios: [],
-          elementos: [],
+          elementos,
           categoria: '',
           soShiny: Boolean(!ehFlip && r.soShiny),
           soP5: Boolean(!ehFlip && r.soP5),
@@ -1934,6 +2031,7 @@ function motor() {
   const REVIVES_LOJA = { 205: { nome: 'Revive', preco: 1500 }, 206: { nome: 'Max Revive', preco: 3000 } };
   let lojaBolas = [];
   const itensInventario = {};
+  let reservaCoinsRep = 0;
   const REP = {
     bola: { ativo: false, id: 1, abaixoDe: 50, qtd: 1000, limite: 0, compras: 0, pedidoEm: 0, estoqueAntes: null, aviso: null, ultima: null },
     pocao: { ativo: false, id: 200, abaixoDe: 50, qtd: 1000, limite: 0, compras: 0, pedidoEm: 0, estoqueAntes: null, aviso: null, ultima: null },
@@ -1990,6 +2088,10 @@ function motor() {
       if (!prod) { r.aviso = 'Este item não está à venda na loja.'; continue; }
       const custo = prod.preco * r.qtd;
       if (!(S.gold >= custo)) { r.aviso = `Sem Coins para ${preco(r.qtd)}× ${prod.nome} (precisa de ${preco(custo)}).`; continue; }
+      if (reservaCoinsRep > 0 && (S.gold - custo) < reservaCoinsRep) {
+        r.aviso = `Reserva de ${preco(reservaCoinsRep)} Coins ativa (sobraria ${preco(Math.max(0, S.gold - custo))}).`;
+        continue;
+      }
       if (!enviar({ t: 'shop.buy', kind: tipo === 'bola' ? 'ball' : 'item', id: Number(r.id), qty: Number(r.qtd) })) continue;
       r.pedidoEm = Date.now();
       r.estoqueAntes = tem;
@@ -2015,9 +2117,23 @@ function motor() {
     respostas: 0, perdidos: 0
   };
 
+  let timerLance = null;
+  function agendarProximoLance(ms = 50) {
+    if (timerLance || !CAP.ativo || !CAP.fila.length) return;
+    timerLance = setTimeout(() => {
+      timerLance = null;
+      lancarProxima();
+    }, ms);
+  }
+
   function anotarCaidos(mobs) {
     if (!CAP.ativo || !Array.isArray(mobs)) return;
     const agora = Date.now();
+    if (CAP.jaLancou.size > 120) {
+      for (const [slot, ts] of CAP.jaLancou) {
+        if (agora - ts > 60_000) CAP.jaLancou.delete(slot);
+      }
+    }
     for (const m of mobs) {
       if (!m || m.s == null || !(Number(m.xr) > 3000)) continue;
       // O jogo reaproveita os slots: o mesmo número só vale de novo depois que o corpo anterior sumiu.
@@ -2034,8 +2150,9 @@ function motor() {
     const agora = Date.now();
     // Caído que passou do tempo sem levar bola: conta como perdido (aparece no rodapé da aba Captura).
     while (CAP.fila.length && CAP.fila[0].ate < agora) { CAP.fila.shift(); CAP.perdidos++; }
-    if (agora - CAP.ultimo < INTERVALO_LANCE_MS) return;
     if (!CAP.fila.length) return;
+    const faltaMs = INTERVALO_LANCE_MS - (agora - CAP.ultimo);
+    if (faltaMs > 0) { agendarProximoLance(Math.max(15, faltaMs)); return; }
     if (!((bolasInventario[CAP.ballId] || 0) > 0)) {
       if (CAP.pausa !== 'sem_bola') {
         postar('alerta', { motivo: 'sem_bola', ballId: CAP.ballId });
@@ -2051,8 +2168,8 @@ function motor() {
     CAP.ultimaEm = agora;
     CAP.lancadas++;
     CAP.desdeCaptura++;
+    if (CAP.fila.length) agendarProximoLance(INTERVALO_LANCE_MS);
   }
-  setInterval(lancarProxima, 50);
 
   function aoResultadoBola(e) {
     if (CAP.ativo) CAP.respostas++;
@@ -2173,14 +2290,14 @@ function motor() {
   function enviarControle() {
     const agora = Date.now();
     if (agora - controleEm < 5000) return;
+    controleEm = agora;
     const dados = montarControle();
     const chave = JSON.stringify(dados);
     if (chave === controleEnviado) return;
     controleEnviado = chave;
-    controleEm = agora;
     postar('controle', dados);
   }
-  setInterval(enviarControle, 1000);
+  setInterval(enviarControle, 5000);
 
   // Ações que o celular pede. A central manda { tipo: 'acaoJogo', acao, params, pedido }. Antes de mandar a
   // mensagem ao jogo, confere com o estado da conta: hunt liberada, pokémon na equipe ou no depósito, slot
@@ -2265,12 +2382,27 @@ function motor() {
         huntSlug: perfil.huntSlug,
         xpH: porHora('xp'),
         goldH: porHora('gold'),
+        goldGanho: T.goldGanho,
+        xpTreinador: T.xpTreinador,
+        xpPokemon: T.xpPokemon,
+        xpAtual: perfil.ultimoXp,
+        xpProx: perfil.xpProx,
         abates: T.abates,
         capturas: T.capturas,
         shiniesVistos: T.shiniesVistos,
         shiniesCapturados: T.shiniesCapturados,
         drops: T.drops,
-        ativo: { nome: ativo.nome, nivel: ativo.nivel, hp: ativo.hp, hpMax: ativo.hpMax, looktype: ativo.looktype, shiny: ativo.shiny },
+        ativo: {
+          nome: ativo.nome,
+          nivel: ativo.nivel,
+          hp: ativo.hp,
+          hpMax: ativo.hpMax,
+          looktype: ativo.looktype,
+          shiny: ativo.shiny,
+          xp: ativo.xp,
+          xpProx: ativo.xpProx,
+          xpFalta: ativo.xpFalta
+        },
         estoque: { pocao: estoque.pocao, bola: estoque.bola },
         gastos: T.gastos,
         buffs: { xpTr: buffs.xpTr, xpPk: buffs.xpPk, itens: buffs.itens, agoraServidor: agoraServidor() }
@@ -2301,6 +2433,7 @@ function motor() {
     if (ev.source !== window || !ev.data || !ev.data.__pcCentral) return;
     const c = ev.data.cmd || {};
     if (c.tipo === 'captura') {
+      reservaCoinsRep = Math.max(0, Number(c.reservaCoins) || 0);
       for (const k of ['bola', 'pocao', 'revive']) {
         const cfg = (c.reposicao && c.reposicao[k]) || {};
         const r = REP[k];
@@ -2382,7 +2515,7 @@ function motor() {
     } else if (c.tipo === 'aprovarSugestao') {
       const sg = sugestoes.get(c.id);
       sugestoes.delete(c.id);
-      if (!sg) { log('aviso', 'Essa sugestão expirou: o anúncio não está mais na memória. Ele aparece de novo na próxima varredura se ainda estiver à venda.'); return; }
+      if (!sg) { log('aviso', 'Essa sugestão expirou: o anúncio não está mais na memória. Ele aparece de novo na próxima varredura se ainda estiver à venda.', { id: c.id }); return; }
       // Saldo pode ter mudado desde a sugestão.
       const saldo = saldoDe(sg.an.moeda);
       const qtd = saldo >= 0 && sg.an.preco > 0 ? Math.min(sg.qtd, Math.floor(saldo / sg.an.preco)) : sg.qtd;
@@ -2420,8 +2553,19 @@ function motor() {
       enviar({ t: 'mg.hoje' });
     } else if (c.tipo === 'minigameSair') {
       enviar({ t: 'mg.sair' });
-    } else if (c.tipo === 'sincronizarMercado') {
+    } else if (c.tipo === 'sincronizarMercado' || c.tipo === 'pedirMeusAnuncios') {
       enviar({ t: 'market.meus' });
+    } else if (c.tipo === 'pedirOfertasItem') {
+      const idIt = Number(c.itemId);
+      if (idIt > 0) enviar({ t: 'market.item', itemId: idIt, moeda: c.moeda === 'orb' ? 'orb' : 'gold' });
+    } else if (c.tipo === 'comprarOfertaDireta') {
+      const an = ofertasPorId.get(Number(c.id));
+      if (!an) { log('aviso', 'Essa oferta já expirou ou saiu da listagem.'); return; }
+      const saldo = saldoDe(an.moeda);
+      const qtd = an.ehItem ? (saldo >= 0 && an.preco > 0 ? Math.min(an.qtd, Math.floor(saldo / an.preco)) : an.qtd) : 1;
+      if (qtd <= 0) { log('aviso', `${an.nome}: saldo insuficiente para comprar.`, { id: an.id }); return; }
+      log('info', `Compra direta pelo catálogo: ${qtd}× ${an.nome}.`, { id: an.id });
+      reivindicar(an, { id: 'catalogo_direto', aprovar: false, __aprovado: true }, qtd);
     } else if (c.tipo === 'pedirControle') {
       controleEnviado = null;
       controleEm = 0;

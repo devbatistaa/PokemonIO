@@ -40,16 +40,15 @@
       <button data-vista="dashboard">📊 Dashboard</button>
       <button data-vista="contas" class="ativa">🎮 Jogo</button>
       <button data-vista="lives">📺 Lives <span id="selo-lives" class="selo on" hidden>0</span></button>
-      <button data-vista="minigame">🧩 Mini Game <span id="selo-minigame" class="selo">off</span></button>
       <button data-vista="calculadora">🧮 Calculadora</button>
       <button data-vista="sniper">🎯 Sniper <span id="selo-sniper" class="selo">off</span></button>
       <button data-vista="captura">🔴 Captura <span id="selo-captura" class="selo on" hidden>0</span></button>
-      <button data-vista="topcatch">🏆 Top Catch</button>
       <button data-vista="hunts">🗺️ Hunts</button>
       <button data-vista="mercado">🛒 Mercado <span id="selo-mercado" class="selo on" hidden>0</span></button>
       <button data-vista="config">⚙️ Config</button>
     </nav>
     <button id="mutar-jogos" class="mutar-jogos" title="Liga ou desliga o som dos 4 jogos">🔊 Som dos jogos</button>
+    <button id="btn-alternar-tema" class="mutar-jogos" title="Alternar tema visual (NEXO Escuro / PokéIdle Clássico)">🎨 Tema: NEXO</button>
     <div id="resumo-contas" class="resumo"></div>
     <button id="atualizacao" class="atualizacao" hidden></button>
     <div class="janela-botoes">
@@ -88,76 +87,109 @@
     </section>
 
     <section id="vista-lives" class="vista">
-      <div class="painel painel-lives">
-        <div class="cabecalho-log">
-          <h2>📺 Lives Oficiais (Twitch & Kick)</h2>
-          <div class="acoes-mercado">
-            <label>Conta <select id="lives-conta"></select></label>
-            <label>Qualidade
+      <div class="painel-nexo-wrap">
+        <header class="sniper-header-bar">
+          <div class="sniper-header-esquerda">
+            <h2>📺 Lives Oficiais <span class="badge-nexo">TWITCH & KICK</span></h2>
+          </div>
+          <div class="sniper-header-direita">
+            <label class="nexo-inline-field">Conta <select id="lives-conta"></select></label>
+            <label class="nexo-inline-field">Qualidade
               <select id="lives-qualidade">
-                <option value="160p30" selected>160p30 (Recomendado · Menor consumo)</option>
+                <option value="160p30" selected>160p30 (Recomendado)</option>
                 <option value="360p30">360p30</option>
                 <option value="480p30">480p30</option>
                 <option value="auto">Auto</option>
               </select>
             </label>
-            <button id="lives-atualizar" type="button">🔄 Atualizar</button>
+            <button id="lives-atualizar" type="button" class="discreto">🔄 Atualizar</button>
             <button id="lives-abrir-selecionadas" class="destaque" type="button">▶️ Abrir Selecionadas</button>
-            <button id="lives-abrir-twitch" type="button">🟣 Só Twitch</button>
-            <button id="lives-abrir-kick" type="button">🟢 Só Kick</button>
-            <button id="lives-fechar-todas" type="button">⏹ Fechar Todas</button>
+            <button id="lives-fechar-todas" type="button" class="discreto">⏹ Fechar Todas</button>
           </div>
-        </div>
-        <div class="lives-auto-bar">
-          <label class="calc-label-inline" title="Clica automaticamente no baú verde de +50 pontos que aparece a cada ~15 min nas lives da Twitch abertas">
-            <input type="checkbox" id="lives-auto-bau" checked>
-            <span>🎁 Coletar baú +50 pts (Twitch)</span>
-          </label>
-          <label>Auto-trocar pontos (Twitch & Kick):
-            <select id="lives-auto-recompensa">
-              <option value="">Desligado (só coletar baú +50)</option>
-              <option value="xp">+15% XP (Twitch 300 / Kick 200)</option>
-              <option value="capture">+15% Capture Boost (500 pts)</option>
-              <option value="shiny">+15% Shiny Boost (1.000 pts)</option>
-            </select>
-          </label>
-          <button id="lives-resgatar-agora" type="button" title="Tenta resgatar a recompensa escolhida em todas as lives Twitch e Kick abertas agora">⚡ Resgatar Agora</button>
-          <small id="lives-bau-status" class="nota"></small>
-        </div>
+        </header>
 
-        <div class="lives-filtros-grid">
-          <div class="lives-plat-box">
-            <div class="lives-plat-topo">
-              <strong>🟣 Twitch (Canais Selecionados)</strong>
-              <div class="lives-plat-acoes">
-                <button id="lives-tw-todas" type="button">Marcar todas</button>
-                <button id="lives-tw-nenhuma" type="button">Limpar</button>
+        <nav class="cfg-subabas-nav" id="lives-subabas-nav" aria-label="Seções de Lives">
+          <button type="button" class="cfg-subaba-btn ativa" data-lives-aba="abertas">📺 Lives Abertas <span id="lives-badge-abertas" class="selo on" hidden>0</span></button>
+          <button type="button" class="cfg-subaba-btn" data-lives-aba="canais">📡 Canais Selecionados <span id="lives-badge-canais" class="badge-contagem-regras">0</span></button>
+        </nav>
+
+        <div class="nexo-aba-painel" data-lives-painel="abertas">
+          <div class="cfg-card lives-auto-card">
+            <div class="lives-auto-bar-nexo">
+              <label class="calc-label-inline" title="Clica automaticamente no baú verde de +50 pontos que aparece a cada ~15 min nas lives da Twitch abertas">
+                <input type="checkbox" id="lives-auto-bau" checked>
+                <span>🎁 Coletar baú +50 pts (Twitch)</span>
+              </label>
+              <label class="nexo-inline-field">Auto-trocar pontos:
+                <select id="lives-auto-recompensa">
+                  <option value="">Desligado (só coletar baú +50)</option>
+                  <option value="xp">+15% XP (Twitch 300 / Kick 200)</option>
+                  <option value="capture">+15% Capture Boost (500 pts)</option>
+                  <option value="shiny">+15% Shiny Boost (1.000 pts)</option>
+                </select>
+              </label>
+              <button id="lives-resgatar-agora" type="button" title="Tenta resgatar a recompensa escolhida em todas as lives Twitch e Kick abertas agora">⚡ Resgatar Agora</button>
+              <div class="lives-atalhos-plat">
+                <button id="lives-abrir-twitch" type="button" class="discreto">🟣 Só Twitch</button>
+                <button id="lives-abrir-kick" type="button" class="discreto">🟢 Só Kick</button>
               </div>
+              <small id="lives-bau-status" class="nota"></small>
             </div>
-            <div class="lives-add-row">
-              <input id="lives-tw-add-inp" type="text" placeholder="Adicionar canal Twitch (ex: canal1, canal2)">
-              <button id="lives-tw-add-btn" type="button">➕</button>
-            </div>
-            <div id="lives-tw-lista" class="lives-canais-lista"></div>
           </div>
 
-          <div class="lives-plat-box">
-            <div class="lives-plat-topo">
-              <strong>🟢 Kick (Canais Selecionados)</strong>
-              <div class="lives-plat-acoes">
-                <button id="lives-kk-todas" type="button">Marcar todas</button>
-                <button id="lives-kk-nenhuma" type="button">Limpar</button>
-              </div>
+          <div id="lives-vazio-estado" class="cfg-card lives-vazio-card">
+            <div class="lives-vazio-icone">📺</div>
+            <strong style="font-size:17px;">Nenhuma live aberta no momento</strong>
+            <p class="nota">Clique em <b>▶️ Abrir Selecionadas</b> para subir os canais em baixa resolução (160p30) e farmar pontos automaticamente.</p>
+            <div id="lives-resumo-rapido" class="lives-resumo-pills"></div>
+            <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:center;">
+              <button type="button" class="destaque" id="lives-vazio-abrir-btn">▶️ Abrir Selecionadas</button>
+              <button type="button" class="discreto" id="lives-vazio-canais-btn">📡 Escolher Canais</button>
             </div>
-            <div class="lives-add-row">
-              <input id="lives-kk-add-inp" type="text" placeholder="Adicionar canal Kick (ex: canal1, canal2)">
-              <button id="lives-kk-add-btn" type="button">➕</button>
-            </div>
-            <div id="lives-kk-lista" class="lives-canais-lista"></div>
           </div>
+
+          <div id="lives-abertas-grade" class="lives-abertas-grade"></div>
         </div>
 
-        <div id="lives-abertas-grade" class="lives-abertas-grade"></div>
+        <div class="nexo-aba-painel" data-lives-painel="canais" hidden>
+          <div class="lives-filtros-grid">
+            <div class="cfg-card lives-plat-box plat-twitch">
+              <div class="lives-plat-topo">
+                <div class="lives-plat-tit-wrap">
+                  <strong>🟣 Twitch</strong>
+                  <small id="lives-tw-contagem" class="nota">0 canais</small>
+                </div>
+                <div class="lives-plat-acoes">
+                  <button id="lives-tw-todas" type="button" class="discreto">Marcar todas</button>
+                  <button id="lives-tw-nenhuma" type="button" class="discreto">Limpar</button>
+                </div>
+              </div>
+              <div class="lives-add-row">
+                <input id="lives-tw-add-inp" type="text" placeholder="Adicionar canal Twitch (ex: canal1, canal2)">
+                <button id="lives-tw-add-btn" type="button" class="destaque">➕ Adicionar</button>
+              </div>
+              <div id="lives-tw-lista" class="lives-canais-lista"></div>
+            </div>
+
+            <div class="cfg-card lives-plat-box plat-kick">
+              <div class="lives-plat-topo">
+                <div class="lives-plat-tit-wrap">
+                  <strong>🟢 Kick</strong>
+                  <small id="lives-kk-contagem" class="nota">0 canais</small>
+                </div>
+                <div class="lives-plat-acoes">
+                  <button id="lives-kk-todas" type="button" class="discreto">Marcar todas</button>
+                  <button id="lives-kk-nenhuma" type="button" class="discreto">Limpar</button>
+                </div>
+              </div>
+              <div class="lives-add-row">
+                <input id="lives-kk-add-inp" type="text" placeholder="Adicionar canal Kick (ex: canal1, canal2)">
+                <button id="lives-kk-add-btn" type="button" class="destaque">➕ Adicionar</button>
+              </div>
+              <div id="lives-kk-lista" class="lives-canais-lista"></div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -355,41 +387,60 @@
     </section>
 
     <section id="vista-calculadora" class="vista">
-      <div class="calc-container">
-        <!-- Sub-navegação interna: Meus Pokémon vs Simulador Manual -->
-        <div class="calc-subnav">
-          <div class="calc-subnav-botoes">
-            <button id="calc-aba-capturados" class="ativa">🎒 Meus Pokémon Capturados</button>
-            <button id="calc-aba-simulador">🧪 Simulador & Projeções</button>
-            <button id="calc-aba-avaliar">🛒 Avaliar Compra</button>
+      <div class="painel-nexo-wrap calc-v2-wrap">
+        <header class="sniper-header-bar">
+          <div class="sniper-header-esquerda">
+            <h2>🧮 Calculadora Pokémon <span class="badge-nexo">NEXO</span></h2>
+            <span class="nota">Critério: <b>Nota Final ≥ 3.5</b> (sem Mega) = Vale treinar</span>
           </div>
-          <div class="calc-subnav-acoes">
-            <button id="calc-btn-abrir-comparador" class="calc-btn-subnav-acao">⚖️ Comparar Pokémon</button>
-            <button id="calc-btn-sugerir-equipe" class="calc-btn-subnav-acao destaque-ouro">🏆 Sugerir Equipe & Farm</button>
+          <div class="sniper-header-direita">
+            <button id="calc-btn-atualizar" class="destaque" type="button" title="Reavaliar Pokémon das contas">🔄 Atualizar</button>
           </div>
-          <div class="calc-criterio-badge">
-            <span class="calc-criterio-icone">🎯</span>
-            <span>Critério: <strong>Nota Final ≥ 3.5</strong> (sem Mega) = <strong>Vale a pena treinar!</strong></span>
-          </div>
-        </div>
+        </header>
 
-        <!-- PAINEL 1: MEUS POKÉMON CAPTURADOS -->
-        <div id="calc-painel-capturados" class="calc-painel-conteudo">
-          <!-- Barra de Filtros e Busca -->
-          <div class="calc-filtros-bar">
-            <div class="calc-filtros-contas" id="calc-filtros-contas">
-              <button class="calc-filtro-conta ativa" data-conta="-1">Todas as Contas</button>
-              <button class="calc-filtro-conta" data-conta="0">Conta 1</button>
-              <button class="calc-filtro-conta" data-conta="1">Conta 2</button>
-              <button class="calc-filtro-conta" data-conta="2">Conta 3</button>
-              <button class="calc-filtro-conta" data-conta="3">Conta 4</button>
+        <nav class="cfg-subabas-nav" id="calc-subabas-nav" aria-label="Seções da Calculadora">
+          <button id="calc-aba-capturados" type="button" class="cfg-subaba-btn ativa">🎒 Meus Pokémon</button>
+          <button id="calc-aba-simulador" type="button" class="cfg-subaba-btn">🧪 Simulador</button>
+          <button id="calc-aba-avaliar" type="button" class="cfg-subaba-btn">🛒 Avaliar Compra</button>
+          <button id="calc-aba-comparador" type="button" class="cfg-subaba-btn">⚖️ Comparador</button>
+          <button id="calc-aba-equipe" type="button" class="cfg-subaba-btn">🏆 Sugerir Equipe</button>
+        </nav>
+
+        <!-- ABA 1: MEUS POKÉMON -->
+        <div id="calc-painel-capturados" class="nexo-aba-painel">
+          <div class="calc-kpis-topo">
+            <div class="calc-kpi-card">
+              <small>📦 Capturados</small>
+              <b id="calc-resumo-total">0 Pokémon</b>
             </div>
+            <div class="calc-kpi-card aprovado">
+              <small>✅ Valem a pena (≥ 3.5)</small>
+              <b id="calc-resumo-aprovados">0</b>
+            </div>
+            <div class="calc-kpi-card reprovado">
+              <small>❌ Abaixo de 3.5</small>
+              <b id="calc-resumo-reprovados">0</b>
+            </div>
+            <div class="calc-kpi-card">
+              <small>🎯 Composição</small>
+              <b id="calc-resumo-funcoes" style="font-size:12.5px;">🛡️ 0 · ⚔️ 0 · 🔮 0 · ⚡ 0</b>
+            </div>
+          </div>
 
-            <div class="calc-filtros-meio">
+          <nav class="cfg-subabas-nav" id="calc-filtros-contas" aria-label="Contas da Calculadora">
+            <button type="button" class="cfg-subaba-btn ativa" data-conta="-1">Todas as Contas</button>
+            <button type="button" class="cfg-subaba-btn" data-conta="0">Conta 1</button>
+            <button type="button" class="cfg-subaba-btn" data-conta="1">Conta 2</button>
+            <button type="button" class="cfg-subaba-btn" data-conta="2">Conta 3</button>
+            <button type="button" class="cfg-subaba-btn" data-conta="3">Conta 4</button>
+          </nav>
+
+          <div class="cfg-card nexo-toolbar-card">
+            <div class="calc-filtros-nexo">
               <label class="calc-switch-vale">
                 <input type="checkbox" id="calc-filtro-apenas-bons" checked>
                 <span class="calc-switch-track"></span>
-                <span class="calc-switch-texto">Apenas os que valem a pena (≥ 3.5)</span>
+                <span class="calc-switch-texto">Apenas ≥ 3.5</span>
               </label>
 
               <select id="calc-filtro-local" class="calc-select">
@@ -407,9 +458,9 @@
               </select>
 
               <select id="calc-filtro-ordenacao" class="calc-select">
-                <option value="notaFinalDesc">Maior Nota Final (Recomendado)</option>
-                <option value="poderAtualDesc">⚡ Maior Poder Atual (Nível & Dano)</option>
-                <option value="danoAtualDesc">⚔️ Maior Dano Atual (Hunts)</option>
+                <option value="notaFinalDesc">Maior Nota Final</option>
+                <option value="poderAtualDesc">⚡ Maior Poder Atual</option>
+                <option value="danoAtualDesc">⚔️ Maior Dano Atual</option>
                 <option value="notaAtualDesc">Maior Nota Atual</option>
                 <option value="ganhoDesc">Maior Ganho ao Evoluir</option>
                 <option value="qualidadeDesc">Maior Qualidade</option>
@@ -417,39 +468,21 @@
                 <option value="ivDesc">Maior Total de IVs</option>
                 <option value="nomeAsc">Nome (A - Z)</option>
               </select>
-            </div>
 
-            <div class="calc-busca-wrap">
-              <input type="text" id="calc-busca-nome" placeholder="🔍 Buscar por nome ou ID..." autocomplete="off">
+              <input type="text" id="calc-busca-nome" class="nexo-busca-inline" placeholder="🔍 Buscar nome ou #ID..." autocomplete="off">
             </div>
           </div>
 
-          <!-- Resumo de contagens -->
-          <div class="calc-resumo-status">
-            <span id="calc-resumo-total">Total: 0 Pokémon</span>
-            <span class="sep">•</span>
-            <span id="calc-resumo-aprovados" class="tag-aprovado">✅ 0 Valem a pena (≥ 3.5)</span>
-            <span class="sep">•</span>
-            <span id="calc-resumo-reprovados" class="tag-reprovado">❌ 0 Abaixo de 3.5</span>
-            <span class="sep">•</span>
-            <span id="calc-resumo-funcoes" class="calc-resumo-funcoes" title="Composição da equipe por função">🛡️ 0 Tanks · ⚔️ 0 Físicos · 🔮 0 Especiais · ⚡ 0 Mistos</span>
-            <button id="calc-btn-atualizar" class="calc-btn-reciclar" title="Reavaliar contas">🔄 Atualizar</button>
-          </div>
-
-          <!-- Grade de Cartões dos Pokémon -->
-          <div id="calc-grade-pokemons" class="calc-grade-pokemons">
-            <!-- Inserido dinamicamente por desenharCalculadora() -->
-          </div>
+          <div id="calc-grade-pokemons" class="calc-grade-v2"></div>
         </div>
 
-        <!-- PAINEL 2: SIMULADOR MANUAL E PROJEÇÃO AVULSA -->
-        <div id="calc-painel-simulador" class="calc-painel-conteudo" hidden>
+        <!-- ABA 2: SIMULADOR MANUAL E PROJEÇÃO -->
+        <div id="calc-painel-simulador" class="nexo-aba-painel" hidden>
           <div class="calc-sim-grid">
-            <!-- Coluna de Configuração -->
-            <div class="calc-sim-card painel">
+            <div class="cfg-card calc-sim-card">
               <div class="calc-sim-header">
-                <h3>Escolher Pokémon e Parâmetros</h3>
-                <button id="calc-sim-escolher-especie" class="destaque">🔍 Escolher Espécie</button>
+                <h3>Parâmetros da Espécie</h3>
+                <button id="calc-sim-escolher-especie" class="destaque" type="button">🔍 Escolher Espécie</button>
               </div>
 
               <div class="calc-sim-especie-preview" id="calc-sim-especie-preview">
@@ -463,7 +496,6 @@
                 </div>
               </div>
 
-              <!-- Sliders e Controles -->
               <div class="calc-controles-grupo">
                 <div class="calc-linha-controle">
                   <div class="calc-label-valor">
@@ -472,11 +504,11 @@
                   </div>
                   <input type="range" id="calc-sim-qualidade" min="0.800" max="1.800" step="0.005" value="1.400">
                   <div class="calc-presets-btn">
-                    <button data-qualidade="0.800">0.800</button>
-                    <button data-qualidade="1.000">1.000</button>
-                    <button data-qualidade="1.300">1.300</button>
-                    <button data-qualidade="1.500">1.500</button>
-                    <button data-qualidade="1.800">1.800 Max</button>
+                    <button type="button" data-qualidade="0.800">0.800</button>
+                    <button type="button" data-qualidade="1.000">1.000</button>
+                    <button type="button" data-qualidade="1.300">1.300</button>
+                    <button type="button" data-qualidade="1.500">1.500</button>
+                    <button type="button" data-qualidade="1.800">1.800 Max</button>
                   </div>
                 </div>
 
@@ -486,11 +518,11 @@
                     <span id="calc-sim-potencia-val" class="calc-val-destaque">P2 (+5%)</span>
                   </div>
                   <div class="calc-botoes-grupo" id="calc-sim-potencia-botoes">
-                    <button data-potencia="1">P1 (0%)</button>
-                    <button data-potencia="2" class="ativa">P2 (+5%)</button>
-                    <button data-potencia="3">P3 (+10%)</button>
-                    <button data-potencia="4">P4 (+25%)</button>
-                    <button data-potencia="5">P5 (+100%)</button>
+                    <button type="button" data-potencia="1">P1 (0%)</button>
+                    <button type="button" data-potencia="2" class="ativa">P2 (+5%)</button>
+                    <button type="button" data-potencia="3">P3 (+10%)</button>
+                    <button type="button" data-potencia="4">P4 (+25%)</button>
+                    <button type="button" data-potencia="5">P5 (+100%)</button>
                   </div>
                 </div>
 
@@ -507,44 +539,40 @@
                     <span id="calc-sim-iv-total" class="calc-val-destaque">Total: 150/192</span>
                   </div>
                   <div class="calc-presets-btn">
-                    <button id="calc-sim-iv-min">Mínimo (1x6)</button>
-                    <button id="calc-sim-iv-med">Médio (16x6)</button>
-                    <button id="calc-sim-iv-max">Perfeito (32x6)</button>
+                    <button type="button" id="calc-sim-iv-min">Mínimo (1×6)</button>
+                    <button type="button" id="calc-sim-iv-med">Médio (16×6)</button>
+                    <button type="button" id="calc-sim-iv-max">Perfeito (32×6)</button>
                   </div>
                   <div class="calc-ivs-sliders" id="calc-sim-ivs-grid"></div>
                 </div>
               </div>
             </div>
 
-            <!-- Coluna de Resultados e Projeções -->
-            <div class="calc-sim-card painel">
+            <div class="cfg-card calc-sim-card">
               <div class="calc-sim-header">
-                <h3>Resultado & Projeção das Evoluções</h3>
+                <h3>Resultado, Pesos & Projeções</h3>
               </div>
 
-              <!-- Veredicto Principal -->
               <div id="calc-sim-veredicto" class="calc-sim-veredicto-caixa"></div>
 
-              <!-- Comparativo Atual vs Final -->
               <div class="calc-sim-comparativo">
                 <div class="calc-comp-bloco">
                   <div class="calc-comp-cabecalho">Forma Selecionada</div>
                   <div class="calc-comp-card" id="calc-sim-card-atual"></div>
                 </div>
-
                 <div class="calc-comp-bloco">
-                  <div class="calc-comp-cabecalho">Projeção na Forma Final (Sem Mega)</div>
+                  <div class="calc-comp-cabecalho">Forma Final (Sem Mega)</div>
                   <div class="calc-comp-card" id="calc-sim-card-final"></div>
                 </div>
               </div>
 
-              <!-- Projeção da Mega Evolução no Simulador -->
+              <div id="calc-sim-pesos" class="calc-pesos-box"></div>
+
               <div id="calc-sim-mega-wrap" class="calc-sim-ramificacoes" hidden>
                 <h4>🔮 Projeção da Mega Evolução:</h4>
                 <div id="calc-sim-mega-grid" class="calc-sim-comparativo"></div>
               </div>
 
-              <!-- Ramificações se houver -->
               <div id="calc-sim-ramificacoes-wrap" class="calc-sim-ramificacoes" hidden>
                 <h4>Todas as Ramificações Finais Possíveis:</h4>
                 <div id="calc-sim-ramificacoes-grid" class="calc-ramificacoes-grid"></div>
@@ -553,17 +581,17 @@
           </div>
         </div>
 
-        <!-- PAINEL 3: AVALIAR COMPRA (VALE A PENA?) -->
-        <div id="calc-painel-avaliar" class="calc-painel-conteudo" hidden>
+        <!-- ABA 3: AVALIAR COMPRA -->
+        <div id="calc-painel-avaliar" class="nexo-aba-painel" hidden>
           <div class="calc-sim-grid">
-            <div class="calc-sim-card painel">
+            <div class="cfg-card calc-sim-card">
               <div class="calc-sim-header">
                 <h3>Colar Ficha ou Preencher Dados</h3>
                 <button id="calc-av-escolher-especie" class="destaque" type="button">🔍 Escolher Espécie</button>
               </div>
 
               <div class="calc-av-colar-box">
-                <textarea id="calc-av-colar" rows="4" placeholder="Cole aqui a ficha copiada do jogo (ex: Meganium Nv 116 ... P4 qualidade 1,485 ... IV 31 ...)"></textarea>
+                <textarea id="calc-av-colar" rows="3" placeholder="Cole aqui a ficha copiada do jogo (ex: Meganium Nv 116 ... P4 qualidade 1,485 ... IV 31 ...)"></textarea>
                 <div class="calc-av-colar-acoes">
                   <button id="calc-av-btn-ler" type="button" class="destaque">📋 Ler Ficha Colada</button>
                   <small class="nota" id="calc-av-parse-status">Cole a ficha do jogo para preencher tudo automaticamente.</small>
@@ -624,82 +652,152 @@
               </div>
             </div>
 
-            <div class="calc-sim-card painel">
+            <div class="cfg-card calc-sim-card">
               <div class="calc-sim-header">
                 <h3>Veredito de Compra</h3>
               </div>
               <div id="calc-av-resultado" class="calc-av-resultado"></div>
+              <div id="calc-av-pesos" class="calc-pesos-box"></div>
             </div>
           </div>
+        </div>
+
+        <!-- ABA 4: COMPARADOR -->
+        <div id="calc-painel-comparador" class="nexo-aba-painel" hidden>
+          <div class="cfg-card nexo-toolbar-card">
+            <div class="calc-comp-seletores">
+              <div class="calc-comp-seletor-col">
+                <label for="calc-comp-select-1">1º Pokémon:</label>
+                <select id="calc-comp-select-1" class="calc-select-comparar"></select>
+              </div>
+              <div class="calc-comp-vs">VS</div>
+              <div class="calc-comp-seletor-col">
+                <label for="calc-comp-select-2">2º Pokémon:</label>
+                <select id="calc-comp-select-2" class="calc-select-comparar"></select>
+              </div>
+            </div>
+          </div>
+          <div id="calc-comp-resultado" class="calc-comp-resultado">
+            <p class="vazio">Selecione dois Pokémon para comparar atributos, notas e evolução.</p>
+          </div>
+        </div>
+
+        <!-- ABA 5: SUGERIR EQUIPE -->
+        <div id="calc-painel-equipe" class="nexo-aba-painel" hidden>
+          <div class="cfg-card nexo-toolbar-card">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+              <div>
+                <h3 style="margin:0;">🏆 Sugestão de Equipe Ideal & Lead de Farm</h3>
+                <small class="nota">Seleciona os 6 melhores Pokémon equilibrados por função e indica o melhor Lead para upar/farmar.</small>
+              </div>
+              <div class="calc-equipe-conta-seletor">
+                <label for="calc-equipe-select-conta">Conta:</label>
+                <select id="calc-equipe-select-conta" class="calc-select"></select>
+              </div>
+            </div>
+          </div>
+          <div id="calc-equipe-conteudo" class="calc-equipe-conteudo"></div>
         </div>
       </div>
     </section>
 
     <section id="vista-sniper" class="vista">
       <div class="sniper-layout-nexo" id="sniper-layout-root">
-        <!-- BARRA SUPERIOR DE COMANDO NEXO -->
         <header class="sniper-header-bar">
           <div class="sniper-header-esquerda">
             <h2>🎯 Sniper Central <span class="badge-nexo">NEXO</span></h2>
-            <details class="opcoes-globais-sniper sniper-opcoes-topo">
-              <summary>⚙️ Opções Gerais (Margem, Varredura e Multi-Conta)</summary>
-              <div class="campos-globais-sniper">
-                <label class="linha">Margem após liberar (ms)
-                  <input type="number" id="sn-margem" min="0" max="2500" step="50">
-                </label>
-                <label class="linha">Varredura do mercado (s)
-                  <input type="number" id="sn-varredura" min="5" max="120" step="5">
-                </label>
-                <label class="linha"><input type="checkbox" id="sn-mesmo" checked> Permitir todas as contas no mesmo sorteio (Recomendado)</label>
-                <label class="linha"><input type="checkbox" id="sn-notificacoes" checked> 🔔 Notificar na área de trabalho ao achar Pokémon</label>
-                <label class="linha"><input type="checkbox" id="sn-notificar-itens"> 🎒 Notificar itens das regras ativas</label>
-              </div>
-            </details>
           </div>
           <div class="sniper-header-direita">
+            <button type="button" id="btn-abrir-tetos-feed" class="discreto" title="Ver histórico de alterações de teto e feed de eventos do Sniper">📊 Tetos & Feed</button>
             <button type="button" id="btn-abrir-nova-regra" class="btn-nova-regra destaque">➕ Nova Regra</button>
             <select id="sn-conta" style="display: none;"></select>
           </div>
         </header>
 
-        <!-- ÁREA PRINCIPAL: REGRAS COMPACTAS (ESQUERDA) + OFERTAS/LOG GRANDES (DIREITA) -->
-        <div class="sniper-area-trabalho">
-          <!-- LADO ESQUERDO: PAINEL DE REGRAS COMPACTO -->
-          <aside class="painel sniper-coluna-regras" id="painel-regras-wrapper">
+        <nav class="cfg-subabas-nav sniper-abas-contas" id="sniper-abas-contas" aria-label="Abas do Sniper"></nav>
+
+        <div class="sniper-painel-aba" id="sniper-painel-resumo" data-sniper-painel="resumo">
+          <div id="sniper-resumo-grid" class="sniper-resumo-grid"></div>
+        </div>
+
+        <div class="sniper-painel-aba" id="sniper-painel-conta" data-sniper-painel="conta" hidden>
+          <aside class="painel sniper-coluna-regras sniper-painel-cheio" id="painel-regras-wrapper">
             <div class="cabecalho-coluna-regras">
               <div class="titulo-regras-conta">
                 <span class="icone-regras">🎯</span>
                 <div class="titulos-textos-regras">
-                  <h3 id="titulo-regras-conta">Regras — Conta 1</h3>
-                  <span id="contagem-regras-badge" class="badge-contagem-regras">0 regras</span>
+                  <div class="sniper-conta-titulo-linha">
+                    <h3 id="titulo-regras-conta">Regras — Conta 1</h3>
+                    <span id="contagem-regras-badge" class="badge-contagem-regras">0 regras</span>
+                  </div>
+                  <div id="sniper-conta-status-topo" class="sniper-conta-status-topo">⚪ Offline · 0 Coins · 0 Gemas</div>
                 </div>
               </div>
-              <label class="switch-sniper-ativo" title="Ligar/Desligar Sniper nesta conta">
-                <input type="checkbox" id="sn-ativo">
-                <span class="switch-rotulo">⚡ Sniper</span>
-              </label>
+              <div class="sniper-regras-acoes-topo">
+                <div class="sniper-copiar-regras-box">
+                  <select id="sn-copiar-destino" title="Escolher conta de destino para copiar as regras">
+                    <option value="0">Conta 1</option>
+                    <option value="1">Conta 2</option>
+                    <option value="2">Conta 3</option>
+                    <option value="3">Conta 4</option>
+                  </select>
+                  <button type="button" id="btn-copiar-regras" title="Copia todas as regras desta conta para a conta escolhida">📋 Copiar regras</button>
+                </div>
+                <label class="switch-sniper-ativo" title="Ligar/Desligar Sniper nesta conta">
+                  <input type="checkbox" id="sn-ativo">
+                  <span class="switch-rotulo">⚡ Sniper</span>
+                </label>
+                <button type="button" id="btn-toggle-regras-painel" class="discreto" title="Recolher ou expandir a lista de regras">▾ Recolher regras</button>
+              </div>
             </div>
-            <div id="lista-regras" class="lista-regras lista-regras-compacta"></div>
+
+            <div id="sniper-regras-corpo" class="sniper-regras-corpo">
+              <div class="sniper-regras-toolbar">
+                <div class="sniper-regras-filtros" id="sniper-regras-filtros">
+                  <button type="button" class="chip-filtro-sniper ativa" data-regra-filtro="todas">Todas</button>
+                  <button type="button" class="chip-filtro-sniper" data-regra-filtro="ativas">▶️ Ativas</button>
+                  <button type="button" class="chip-filtro-sniper" data-regra-filtro="pausadas">⏸️ Pausadas</button>
+                  <button type="button" class="chip-filtro-sniper" data-regra-filtro="pokemon">🐾 Pokémon</button>
+                  <button type="button" class="chip-filtro-sniper" data-regra-filtro="item">🎒 Itens</button>
+                </div>
+                <div class="sniper-regras-toolbar-dir">
+                  <div class="sniper-presets-1clique" id="sniper-presets-1clique" title="Atalhos rápidos para criar regras prontas">
+                    <button type="button" class="discreto" data-preset-regra="main">🌟 +Main 500+</button>
+                    <button type="button" class="discreto" data-preset-regra="shiny">✨ +Shiny</button>
+                    <button type="button" class="discreto" data-preset-regra="p5">⚡ +P5</button>
+                    <button type="button" class="discreto" data-preset-regra="nota">⭐ +Nota 3.5</button>
+                  </div>
+                  <input type="text" id="sniper-regras-busca" placeholder="🔍 Filtrar regras..." autocomplete="off">
+                  <button type="button" id="btn-ativar-pausar-lote" class="discreto" title="Pausar ou ativar todas as regras desta conta">⏸️ Pausar todas</button>
+                </div>
+              </div>
+              <div id="lista-regras" class="lista-regras"></div>
+            </div>
           </aside>
 
-          <!-- LADO DIREITO: ÁREA DE OFERTAS (MAIOR) + REGISTRO DE ATIVIDADES -->
-          <main class="painel sniper-coluna-ofertas" id="painel-monitor-wrapper">
+          <main class="painel sniper-coluna-ofertas sniper-painel-cheio" id="painel-monitor-wrapper">
             <div class="sniper-ofertas-topo-acoes">
-              <div id="filtro-conta" class="filtro-conta"></div>
-              <button id="limpar-sugestoes-sniper" class="discreto">Limpar Ofertas</button>
+              <div class="cabecalho-ofertas-titulo">
+                <h2>🎯 Mesa de Ofertas <small id="contagem-sugestoes-sniper" class="placar"></small></h2>
+              </div>
+              <div class="sniper-ofertas-controles">
+                <input type="text" id="sniper-busca-oferta" placeholder="🔍 Filtrar ofertas..." autocomplete="off">
+                <select id="sniper-ordem-oferta" title="Ordenar ofertas">
+                  <option value="recentes">🕒 Mais recentes</option>
+                  <option value="tempo">⏱️ Libera antes</option>
+                  <option value="nota">⭐ Maior nota</option>
+                  <option value="preco">💰 Menor preço</option>
+                </select>
+                <button type="button" id="limpar-sugestoes-sniper" class="discreto">🧹 Limpar Ofertas</button>
+              </div>
             </div>
 
-            <!-- SEÇÃO DE OFERTAS PARA COMPRA MANUAL -->
             <div class="secao-sugestoes-sniper" id="wrap-sugestoes-sniper">
-              <div class="cabecalho-ofertas-titulo">
-                <h2>🎯 Ofertas para Comprar <small id="contagem-sugestoes-sniper" class="placar"></small></h2>
-              </div>
-              <!-- Barra de Filtros Rápidos por Função e Busca -->
               <div class="sniper-filtros-ofertas-bar">
                 <div class="sniper-chips-funcoes" id="sniper-filtros-chips">
                   <button type="button" class="chip-filtro-sniper ativa" data-funcao="todas">Todas</button>
                   <button type="button" class="chip-filtro-sniper chip-destaque-item" data-funcao="fragmentos">🧩 Fragmentos</button>
-                  <button type="button" class="chip-filtro-sniper chip-destaque-item" data-funcao="tokens">🎫 Boss Tokens</button>
+                  <button type="button" class="chip-filtro-sniper chip-destaque-item" data-funcao="tokens">🎫 Tokens</button>
                   <button type="button" class="chip-filtro-sniper chip-destaque-item" data-funcao="pedras">🪨 Pedras</button>
                   <button type="button" class="chip-filtro-sniper chip-destaque-item" data-funcao="tm">💿 TMs</button>
                   <button type="button" class="chip-filtro-sniper chip-destaque-poke" data-funcao="pokemon">🐾 Pokémon</button>
@@ -707,10 +805,8 @@
                   <button type="button" class="chip-filtro-sniper" data-funcao="dano_atk">⚔️ Físicos</button>
                   <button type="button" class="chip-filtro-sniper" data-funcao="dano_spatk">🔮 Especiais</button>
                   <button type="button" class="chip-filtro-sniper" data-funcao="dano_misto">⚡ Mistos</button>
-                  <button type="button" class="chip-filtro-sniper" data-funcao="manter">🌟 Time</button>
                   <button type="button" class="chip-filtro-sniper" data-funcao="vender">💰 Flip</button>
                 </div>
-                <input type="text" id="sniper-busca-oferta" placeholder="🔍 Filtrar itens ou pokémon..." autocomplete="off">
               </div>
               <div id="sugestoes-sniper" class="sugestoes-sniper">
                 <p class="vazio">Nenhuma oferta manual aguardando aprovação.</p>
@@ -718,6 +814,7 @@
             </div>
 
             <div style="display: none;">
+              <div id="filtro-conta" class="filtro-conta"></div>
               <div id="log"></div>
               <div id="sorteios"></div>
               <button id="limpar-log"></button>
@@ -727,21 +824,40 @@
           </main>
         </div>
 
-        <!-- BASE / FINAL DA TELA: 4 CARDS FIXOS (DIVIDIDOS IGUALMENTE EM 4 COLUNAS, 100% DA LARGURA) -->
-        <footer class="sniper-dock-contas" id="sniper-dock-contas">
-          <!-- Injetado dinamicamente com os 4 cards das 4 contas -->
-        </footer>
+        <div class="sniper-painel-aba" id="sniper-painel-opcoes" data-sniper-painel="opcoes" hidden>
+          <div class="cfg-card sniper-opcoes-card">
+            <h3>⚙️ Opções Gerais do Sniper</h3>
+            <div class="cfg-grid-2">
+              <label class="cfg-campo">
+                <small>Margem após liberar (ms)</small>
+                <input type="number" id="sn-margem" min="0" max="2500" step="50">
+              </label>
+              <label class="cfg-campo">
+                <small>Varredura do mercado (segundos)</small>
+                <input type="number" id="sn-varredura" min="5" max="120" step="5">
+              </label>
+            </div>
+            <div class="cfg-grupo-box">
+              <small class="cfg-grupo-tit">Comportamento e Notificações</small>
+              <div class="cfg-checks-linha">
+                <label><input type="checkbox" id="sn-mesmo" checked> Permitir todas as contas no mesmo sorteio (Recomendado)</label>
+                <label><input type="checkbox" id="sn-notificacoes" checked> 🔔 Notificar na área de trabalho ao achar Pokémon</label>
+                <label><input type="checkbox" id="sn-notificar-itens"> 🎒 Notificar itens das regras ativas</label>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
     <section id="vista-captura" class="vista">
       <div class="captura">
         <div class="captura-topo">
-          <h2>Lançar bolas</h2>
-          <p>Uma bola em cada pokémon derrotado, enquanto ele está caído no chão, como se você clicasse. Funciona com o
-            app minimizado, em qualquer aba.</p>
+          <h2>🎯 Captura & Top Catch</h2>
+          <p>Uma bola em cada pokémon derrotado, enquanto ele está caído no chão, como se você clicasse. Funciona com o app minimizado, em qualquer aba.</p>
+          <nav class="cfg-subabas-nav captura-abas-contas" id="captura-abas-contas" aria-label="Contas da Captura"></nav>
         </div>
-        <div id="captura-grade" class="captura-grade"></div>
+        <div id="captura-grade" class="captura-grade captura-grade-aba"></div>
       </div>
     </section>
 
@@ -812,59 +928,114 @@
     </section>
 
     <section id="vista-hunts" class="vista">
-      <div class="painel painel-mercado">
-        <div class="cabecalho-log">
-          <h2>Onde caçar</h2>
-          <div class="acoes-mercado">
-            <select id="hunts-conta"></select>
-            <select id="hunts-pokemon"
-              title="O pokémon que vai caçar: a vantagem, o risco e a trilha de up são calculados para ele"></select>
-            <button id="hunts-atualizar">Atualizar</button>
+      <div class="painel-nexo-wrap">
+        <header class="sniper-header-bar">
+          <div class="sniper-header-esquerda">
+            <h2>🗺️ Onde Caçar (Hunts) <span class="badge-nexo">NEXO</span></h2>
           </div>
-        </div>
+          <div class="sniper-header-direita">
+            <select id="hunts-conta" style="display:none;"></select>
+            <label class="nexo-inline-field">Pokémon
+              <select id="hunts-pokemon" title="O pokémon que vai caçar: a vantagem, o risco e a trilha de up são calculados para ele"></select>
+            </label>
+            <button id="hunts-atualizar" type="button" class="destaque">🔄 Atualizar</button>
+          </div>
+        </header>
 
-        <!-- Barra de Atributos Reais do Pokémon Selecionado -->
+        <nav class="cfg-subabas-nav" id="hunts-abas-contas" aria-label="Contas das Hunts"></nav>
+
+        <!-- Barra de Atributos Reais do Pokémon Selecionado + Sazonal + Hunt Atual -->
         <div id="hunts-pokemon-stats-bar" class="hunts-pokemon-stats-bar"></div>
-
-        <!-- Card de Destaque do Tipo do Dia -->
         <div id="hunts-card-sazonal" class="card-sazonal"></div>
-
-        <!-- Card de Comparação da Hunt Atual -->
         <div id="hunts-card-atual" class="card-hunt-atual" style="display: none;"></div>
 
-        <!-- Sub-abas da tela Hunts: XP | Ouro | Outland -->
-        <div class="hunts-subabas-bar">
-          <div class="mercado-subabas-nav" id="hunts-subabas-nav" role="tablist">
-            <button type="button" class="mercado-subaba-btn ativa" data-hunts-aba="xp">🏆 XP & Trilha</button>
-            <button type="button" class="mercado-subaba-btn" data-hunts-aba="ouro">💰 Ouro</button>
-            <button type="button" class="mercado-subaba-btn" data-hunts-aba="outland">🏝️ Outland</button>
+        <!-- Sub-abas da tela Hunts -->
+        <nav class="cfg-subabas-nav" id="hunts-subabas-nav" role="tablist" aria-label="Modos de Hunt">
+          <button type="button" class="cfg-subaba-btn ativa" data-hunts-aba="ranking">🎯 Onde Caçar</button>
+          <button type="button" class="cfg-subaba-btn" data-hunts-aba="trilha">📈 Trilha de Up</button>
+          <button type="button" class="cfg-subaba-btn" data-hunts-aba="outland">🏝️ Outland Drops</button>
+          <button type="button" class="cfg-subaba-btn" data-hunts-aba="sessao">📡 Sessão ao Vivo</button>
+        </nav>
+
+        <!-- Painel Sub-aba Onde Caçar (Ranking Unificado) -->
+        <div id="hunts-painel-ranking" class="nexo-aba-painel hunts-subaba-painel">
+          <div class="cfg-card hunts-ctrl-card">
+            <div class="hunts-ctrl-top">
+              <div class="hunts-seg-bar" role="group" aria-label="Objetivo da hunt">
+                <button type="button" class="hunts-seg-btn ativa" data-hunts-modo="xp">⚡ XP/h</button>
+                <button type="button" class="hunts-seg-btn" data-hunts-modo="ouro">💰 Ouro/h</button>
+                <button type="button" class="hunts-seg-btn" data-hunts-modo="shiny">✨ Shiny/h</button>
+                <button type="button" class="hunts-seg-btn" data-hunts-modo="fragmento">🥚 Frag. Ovo/h</button>
+              </div>
+              <div class="hunts-ctrl-mods">
+                <label id="hunts-wrap-bola" class="hunts-inline-ctl" hidden title="Pokébola simulada em cada selvagem abatido no cálculo de Shiny/h">
+                  Bola
+                  <select id="hunts-bola">
+                    <option value="1">Poké Ball</option>
+                    <option value="2">Great Ball</option>
+                    <option value="3">Super Ball</option>
+                    <option value="4" selected>Ultra Ball</option>
+                    <option value="5">Beast Ball</option>
+                  </select>
+                </label>
+                <label class="hunts-check-pill" title="Simula disco de AoE acertando múltiplos alvos por golpe (≈)">
+                  <input type="checkbox" id="hunts-aoe">
+                  <span>💥 AoE</span>
+                </label>
+                <label class="hunts-check-pill" title="Abaixo da mediana do servidor: selvagens do Tipo do Dia não recebem bônus 2×/4× contra você">
+                  <input type="checkbox" id="hunts-escudo">
+                  <span>🛡️ Shield do Novato</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="hunts-ctrl-filtros">
+              <label class="hunts-filtro-lbl">Ordenar
+                <select id="hunts-ordem">
+                  <option value="modo">Ranking do modo ativo</option>
+                  <option value="vantagem">💥 Fraqueza 4× / Vantagem</option>
+                  <option value="ttk">⏱️ Menor TTK</option>
+                  <option value="nivel">📊 Maior Nível</option>
+                </select>
+              </label>
+              <label class="hunts-filtro-lbl">Nível
+                <input id="hunts-nivel-min" type="number" min="1" placeholder="mín" class="nivel-hunt"> –
+                <input id="hunts-nivel-max" type="number" min="1" placeholder="máx" class="nivel-hunt">
+              </label>
+              <label class="hunts-chk-lbl"><input type="checkbox" id="hunts-liberadas" checked> Só liberadas</label>
+              <label class="hunts-chk-lbl"><input type="checkbox" id="hunts-so-4x"> 💥 Só 4×</label>
+              <label class="hunts-chk-lbl"><input type="checkbox" id="hunts-sem-risco" checked> Sem risco (1-hit)</label>
+              <label class="hunts-chk-lbl"><input type="checkbox" id="hunts-evitar-sazonal" checked> Evitar Tipo do Dia</label>
+              <input id="hunts-busca" class="hunts-busca-input" placeholder="Buscar hunt ou espécie…" autocomplete="off">
+              <small id="hunts-info" class="nota"></small>
+            </div>
+
+            <div id="hunts-regioes" class="hunts-regioes-strip" role="group" aria-label="Regiões do mapa"></div>
+          </div>
+
+          <div id="hunts-melhor-card" class="hunts-melhor-card"></div>
+
+          <div class="cfg-card hunts-todas-card">
+            <div id="hunts-tabela" class="mercado-tabela hunts-ranking-tabela">
+              <p class="vazio">Escolha uma conta conectada e clique em Atualizar.</p>
+            </div>
+            <div id="hunts-paginacao" class="hunts-paginacao" hidden></div>
+            <p id="hunts-rodape-nota" class="hunts-rodape-nota"></p>
           </div>
         </div>
 
-        <!-- Painel Sub-aba XP -->
-        <div id="hunts-painel-xp" class="hunts-subaba-painel">
-          <div class="destaque-coluna" style="margin-bottom: 14px;">
-            <div class="destaque-topo">
-              <span class="destaque-badge badge-xp">🏆 TOP 3 MELHORES PARA XP</span>
-              <small class="destaque-sub">100% seguro · sem hitkill · velocidade máxima de up</small>
-            </div>
-            <div id="hunts-top-xp" class="destaque-cards"></div>
-          </div>
-
-          <!-- Trilha de Up Inteligente (Roadmap) -->
-          <div class="painel-trilha-box">
+        <!-- Painel Sub-aba Trilha de Up -->
+        <div id="hunts-painel-trilha" class="nexo-aba-painel hunts-subaba-painel" hidden>
+          <div class="cfg-card painel-trilha-box">
             <div class="trilha-cabecalho">
               <div class="trilha-titulo-wrap">
                 <h3>Trilha de Progressão de Nível</h3>
-                <small id="trilha-pokemon-info" class="nota">Defina sua meta para o pokémon escolhido e veja a escada de
-                  hunts seguras.</small>
+                <small id="trilha-pokemon-info" class="nota">Defina sua meta para o pokémon escolhido e veja a escada de hunts seguras.</small>
               </div>
               <div class="trilha-controles">
-                <label>Meta de Nível <input id="trilha-meta-input" type="number" min="10" max="100000"
-                    placeholder="Ex: 1000" class="input-meta"></label>
-                <button id="trilha-gerar-btn" class="botao-secundario">Gerar Trilha</button>
-                <label class="toggle-auto-trilha"
-                  title="Troca de hunt automaticamente ao atingir o nível da etapa, passando no Centro Pokémon para curar primeiro">
+                <label>Meta de Nível <input id="trilha-meta-input" type="number" min="10" max="100000" placeholder="Ex: 1000" class="input-meta"></label>
+                <button id="trilha-gerar-btn" type="button" class="botao-secundario">Gerar Trilha</button>
+                <label class="toggle-auto-trilha" title="Troca de hunt automaticamente ao atingir o nível da etapa, passando no Centro Pokémon para curar primeiro">
                   <input type="checkbox" id="trilha-auto-check">
                   <span>🤖 Auto-Avançar Trilha</span>
                 </label>
@@ -874,20 +1045,9 @@
           </div>
         </div>
 
-        <!-- Painel Sub-aba Ouro -->
-        <div id="hunts-painel-ouro" class="hunts-subaba-painel" hidden>
-          <div class="destaque-coluna" style="margin-bottom: 14px;">
-            <div class="destaque-topo">
-              <span class="destaque-badge badge-ouro">💰 TOP 3 MELHORES PARA OURO</span>
-              <small class="destaque-sub">Lucro líquido real · abates rápidos · sem queimar poções</small>
-            </div>
-            <div id="hunts-top-ouro" class="hunts-xp-grupo-lista"></div>
-          </div>
-        </div>
-
         <!-- Painel Sub-aba Outland -->
-        <div id="hunts-painel-outland" class="hunts-subaba-painel" hidden>
-          <div id="hunts-outland-box" class="destaque-coluna" style="margin-bottom: 14px;">
+        <div id="hunts-painel-outland" class="nexo-aba-painel hunts-subaba-painel" hidden>
+          <div id="hunts-outland-box" class="cfg-card destaque-coluna">
             <div class="destaque-topo">
               <span class="destaque-badge badge-outland">🏝️ TOP 3 OUTLAND PARA FARM</span>
               <small id="hunts-outland-sub" class="destaque-sub">Maior velocidade de abates/h (Tokens, Fragmentos de Bike/Chave/Shiny e Osso)</small>
@@ -896,122 +1056,80 @@
           </div>
         </div>
 
-        <!-- Seção Expansível para Ver Todas as Hunts -->
-        <div class="hunts-todas-container">
-          <button id="hunts-toggle-todas" class="hunts-toggle-todas" type="button">
-            <span>🔍 Explorar Todas as Hunts (Filtros, busca e fichas)</span>
-            <span class="seta-toggle">▼</span>
-          </button>
-          <div id="hunts-todas-conteudo" class="hunts-todas-conteudo" hidden>
-            <div class="barra-radar">
-              <label>Ordenar por <select id="hunts-ordem">
-                  <option value="xpPokemonH">XP do pokémon/h (Score/Real)</option>
-                  <option value="vantagem">💥 Fraqueza Dupla (4×) / Vantagem</option>
-                  <option value="ouroLiquidoH">Ouro Líquido/h (Lucro real)</option>
-                  <option value="ouroBrutoH">Ouro Bruto/h</option>
-                  <option value="ttk">Tempo de abate (Menor TTK)</option>
-                  <option value="nivel">Nível da Hunt</option>
-                </select></label>
-              <label>Nível <input id="hunts-nivel-min" type="number" min="1" placeholder="mín" class="nivel-hunt"> –
-                <input id="hunts-nivel-max" type="number" min="1" placeholder="máx" class="nivel-hunt"></label>
-              <label><input type="checkbox" id="hunts-liberadas" checked> Só liberadas</label>
-              <label><input type="checkbox" id="hunts-so-4x"> 💥 Só 4× (Fraqueza Dupla)</label>
-              <label><input type="checkbox" id="hunts-sem-risco" checked> Esconder hunts com risco (1-hit)</label>
-              <label><input type="checkbox" id="hunts-evitar-sazonal" checked> Evitar Tipo do Dia</label>
-              <input id="hunts-busca" placeholder="Buscar hunt…" autocomplete="off">
-              <small id="hunts-info" class="nota"></small>
-            </div>
-            <div id="hunts-regioes" class="mercado-cats regioes-hunt" role="group" aria-label="Regiões"></div>
-            <div id="hunts-tabela" class="mercado-tabela">
-              <p class="vazio">Escolha uma conta conectada e clique em Atualizar.</p>
-            </div>
+        <!-- Painel Sub-aba Sessão ao Vivo -->
+        <div id="hunts-painel-sessao" class="nexo-aba-painel hunts-subaba-painel" hidden>
+          <div id="hunts-sessao-box" class="cfg-card hunts-sessao-card">
+            <p class="vazio">Selecione uma conta conectada para acompanhar as estatísticas de farm ao vivo.</p>
           </div>
         </div>
       </div>
     </section>
 
     <section id="vista-mercado" class="vista">
-      <div class="mercado-layout-nexo" id="mercado-layout-root">
-        <!-- BARRA SUPERIOR DE COMANDO MERCADO NEXO (PADRÃO SNIPER) -->
-        <header class="mercado-header-bar">
-          <div class="mercado-header-esquerda">
+      <div class="painel-nexo-wrap" id="mercado-layout-root">
+        <header class="sniper-header-bar">
+          <div class="sniper-header-esquerda">
             <h2>🛒 Mercado Central <span class="badge-nexo">NEXO</span></h2>
-            <div class="mercado-subabas-nav" id="mercado-subabas-nav">
-              <button type="button" class="mercado-subaba-btn ativa" data-subaba="relatorio">📊 Dashboard & Resumo</button>
-              <button type="button" class="mercado-subaba-btn" data-subaba="precos">🏷️ Cotações RMT</button>
-              <button type="button" class="mercado-subaba-btn" data-subaba="radar">🎯 Radar de Ofertas</button>
-              <button type="button" class="mercado-subaba-btn" data-subaba="global">🌐 Mercado 24h</button>
-            </div>
           </div>
-          <div class="mercado-header-direita">
-            <div class="mercado-conta-wrap">
-              <label for="mercado-conta">Conta Leitora:</label>
+          <div class="sniper-header-direita">
+            <label class="nexo-inline-field" for="mercado-conta">Conta Leitora:
               <select id="mercado-conta"></select>
-            </div>
-            <button id="mercado-atualizar" class="btn-nova-regra destaque">🔄 Atualizar Mercado</button>
+            </label>
+            <button id="mercado-atualizar" type="button" class="destaque">🔄 Atualizar Mercado</button>
           </div>
         </header>
 
-        <!-- ÁREA PRINCIPAL: SIDEBAR ESQUERDA COM FILTROS E MÉTRICAS + CONTEÚDO À DIREITA -->
-        <div class="mercado-area-trabalho">
-          <!-- SIDEBAR ESQUERDA: RESUMO E FILTROS -->
-          <aside class="painel mercado-coluna-sidebar" id="mercado-sidebar-wrapper">
-            <!-- Resumo Rápido do Dia -->
-            <div class="mercado-sidebar-card">
-              <div class="mercado-card-topo">
-                <span class="icone-regras">📊</span>
-                <h4>Resumo de Hoje</h4>
+        <nav class="cfg-subabas-nav" id="mercado-subabas-nav" aria-label="Seções do Mercado">
+          <button type="button" class="cfg-subaba-btn ativa" data-subaba="relatorio">📊 Dashboard & Resumo</button>
+          <button type="button" class="cfg-subaba-btn" data-subaba="precos">🏷️ Cotações RMT</button>
+          <button type="button" class="cfg-subaba-btn" data-subaba="meus">💼 Meus Anúncios</button>
+          <button type="button" class="cfg-subaba-btn" data-subaba="radar">🎯 Radar de Ofertas</button>
+          <button type="button" class="cfg-subaba-btn" data-subaba="global">🌐 Mercado 24h</button>
+        </nav>
+
+        <!-- SUB-ABA 1: DASHBOARD & RESUMO DE OPERAÇÕES -->
+        <div id="subsecao-mercado-relatorio" class="nexo-aba-painel mercado-subsecao-conteudo">
+          <div class="cfg-card nexo-toolbar-card">
+            <div class="mercado-dash-header-wrap">
+              <div class="mercado-dash-titulos">
+                <h3 style="margin:0;">📊 Dashboard de Mercado <small id="relatorio-contagem" class="placar"></small></h3>
+                <p class="nota" style="margin:2px 0 0;">Compras, vendas, balanço líquido e taxa de conversão em sorteios.</p>
               </div>
-              <div class="mercado-metricas-mini">
-                <div class="mercado-metrica-item">
-                  <small>🛒 Compras:</small>
-                  <b id="mercado-resumo-compras">0</b>
-                </div>
-                <div class="mercado-metrica-item">
-                  <small>💰 Vendas:</small>
-                  <b id="mercado-resumo-vendas">0</b>
-                </div>
-                <div class="mercado-metrica-item">
-                  <small>🎲 Sorteios:</small>
-                  <b id="mercado-resumo-sorteios">0 (0🏆 / 0❌)</b>
-                </div>
-                <div class="mercado-metrica-item destaque">
-                  <small>🪙 Total Gasto:</small>
-                  <b id="mercado-resumo-gasto">0 Coins · 0 Gemas</b>
-                </div>
+              <div class="mercado-dash-chips-operacao" id="mercado-dash-chips-tipo">
+                <button type="button" class="dash-chip-btn ativa" data-tipo="todos">🌟 Ambos</button>
+                <button type="button" class="dash-chip-btn chip-compra" data-tipo="compras">🛒 Compras</button>
+                <button type="button" class="dash-chip-btn chip-venda" data-tipo="vendas">💰 Vendas</button>
+                <button type="button" class="dash-chip-btn chip-sorteio" data-tipo="sorteios">🎲 Sorteios</button>
               </div>
             </div>
 
-            <!-- Filtros Rápidos da Lateral -->
-            <div class="mercado-sidebar-card" id="mercado-filtros-card">
-              <div class="mercado-card-topo">
-                <span class="icone-regras">🔍</span>
-                <h4>Filtros Laterais</h4>
-              </div>
-              <div class="campo-grupo">
-                <label for="relatorio-filtro-periodo">Período:</label>
-                <select id="relatorio-filtro-periodo">
-                  <option value="hoje">📅 Apenas Hoje</option>
-                  <option value="ontem">📅 Ontem</option>
-                  <option value="7d">📅 Últimos 7 Dias</option>
-                  <option value="30d">📅 Últimos 30 Dias</option>
-                  <option value="todos">📅 Todo o Histórico</option>
+            <div class="mercado-dash-barra-filtros">
+              <div class="filtro-item-inline">
+                <label for="dash-filtro-periodo">📅 Período:</label>
+                <select id="dash-filtro-periodo" class="dash-select">
+                  <option value="hoje">Hoje</option>
+                  <option value="ontem">Ontem</option>
+                  <option value="7d">Últimos 7 Dias</option>
+                  <option value="30d">Últimos 30 Dias</option>
+                  <option value="todos">Todo o Histórico</option>
                 </select>
               </div>
-              <div class="campo-grupo">
-                <label for="relatorio-filtro-tipo">Tipo de Operação:</label>
-                <select id="relatorio-filtro-tipo">
-                  <option value="todos">🌟 Todas (Compras & Vendas)</option>
-                  <option value="compras">🛒 Apenas Compras</option>
-                  <option value="vendas">💰 Apenas Vendas</option>
-                  <option value="sorteios">🎲 Todos os Sorteios</option>
+
+              <div class="filtro-item-inline">
+                <label for="relatorio-filtro-tipo">🏷️ Detalhe:</label>
+                <select id="relatorio-filtro-tipo" class="dash-select">
+                  <option value="todos">Todas as Operações</option>
+                  <option value="compras">Apenas Compras</option>
+                  <option value="vendas">Apenas Vendas</option>
+                  <option value="sorteios">Todos os Sorteios</option>
                   <option value="sorteios_ganhos">🏆 Sorteios Vencidos</option>
                   <option value="sorteios_perdidos">❌ Sorteios Perdidos</option>
                 </select>
               </div>
-              <div class="campo-grupo">
-                <label for="relatorio-filtro-conta">Conta:</label>
-                <select id="relatorio-filtro-conta">
+
+              <div class="filtro-item-inline">
+                <label for="dash-filtro-conta">👤 Conta:</label>
+                <select id="dash-filtro-conta" class="dash-select">
                   <option value="todas">Todas as Contas</option>
                   <option value="0">Conta 1</option>
                   <option value="1">Conta 2</option>
@@ -1019,181 +1137,156 @@
                   <option value="3">Conta 4</option>
                 </select>
               </div>
-              <div class="campo-grupo">
-                <label for="relatorio-busca">Buscar Item/Pokémon:</label>
-                <input type="text" id="relatorio-busca" placeholder="🔍 Digite o nome..." autocomplete="off">
+
+              <div class="filtro-item-inline flex-busca">
+                <input type="text" id="dash-relatorio-busca" class="dash-input-busca" placeholder="🔍 Filtrar por item, pokémon ou motivo..." autocomplete="off">
               </div>
             </div>
-          </aside>
+          </div>
 
-          <!-- CONTEÚDO PRINCIPAL (DIREITA) -->
-          <main class="painel mercado-coluna-principal" id="mercado-principal-wrapper">
-            <!-- SUB-ABA 1: DASHBOARD & RESUMO DE OPERAÇÕES -->
-            <div id="subsecao-mercado-relatorio" class="mercado-subsecao-conteudo">
-              <!-- TOPO DO DASHBOARD COM CHIPS DE DECISÃO -->
-              <div class="mercado-dash-header-wrap">
-                <div class="mercado-dash-titulos">
-                  <h2>📊 Dashboard de Mercado & Decisões <small id="relatorio-contagem" class="placar"></small></h2>
-                  <p class="nota">Visão analítica de compras, vendas, lucro líquido e taxa de conversão em sorteios.</p>
-                </div>
-                <div class="mercado-dash-chips-operacao" id="mercado-dash-chips-tipo">
-                  <button type="button" class="dash-chip-btn ativa" data-tipo="todos">🌟 Ambos (Compras & Vendas)</button>
-                  <button type="button" class="dash-chip-btn chip-compra" data-tipo="compras">🛒 Só Compras</button>
-                  <button type="button" class="dash-chip-btn chip-venda" data-tipo="vendas">💰 Só Vendas</button>
-                  <button type="button" class="dash-chip-btn chip-sorteio" data-tipo="sorteios">🎲 Sorteios</button>
-                </div>
+          <div class="mercado-dash-kpis-grid" id="mercado-dash-kpis">
+            <div class="dash-kpi-card card-kpi-compras">
+              <div class="kpi-topo">
+                <span class="kpi-icone">🛒</span>
+                <span class="kpi-titulo">Total Compras</span>
               </div>
-
-              <!-- 4 GRANDES CARDS DE KPIS FINANCEIROS -->
-              <div class="mercado-dash-kpis-grid" id="mercado-dash-kpis">
-                <div class="dash-kpi-card card-kpi-compras">
-                  <div class="kpi-topo">
-                    <span class="kpi-icone">🛒</span>
-                    <span class="kpi-titulo">Total Compras</span>
-                  </div>
-                  <div class="kpi-valor-destaque" id="dash-kpi-compras-qtd">0 compras</div>
-                  <div class="kpi-subtexto" id="dash-kpi-compras-gasto">Gasto: 0 Coins · 0 Gemas</div>
-                </div>
-
-                <div class="dash-kpi-card card-kpi-vendas">
-                  <div class="kpi-topo">
-                    <span class="kpi-icone">💰</span>
-                    <span class="kpi-titulo">Total Vendas</span>
-                  </div>
-                  <div class="kpi-valor-destaque" id="dash-kpi-vendas-qtd">0 vendas</div>
-                  <div class="kpi-subtexto" id="dash-kpi-vendas-receita">Receita: 0 Coins · 0 Gemas</div>
-                </div>
-
-                <div class="dash-kpi-card card-kpi-balanco" id="dash-kpi-card-balanco">
-                  <div class="kpi-topo">
-                    <span class="kpi-icone">⚖️</span>
-                    <span class="kpi-titulo">Balanço Líquido</span>
-                    <span class="badge-balanco neutro" id="dash-kpi-balanco-badge">Equilibrado</span>
-                  </div>
-                  <div class="kpi-valor-destaque" id="dash-kpi-balanco-gold">0 Coins</div>
-                  <div class="kpi-subtexto" id="dash-kpi-balanco-orb">0 Gemas</div>
-                </div>
-
-                <div class="dash-kpi-card card-kpi-sorteios">
-                  <div class="kpi-topo">
-                    <span class="kpi-icone">🎲</span>
-                    <span class="kpi-titulo">Sorteios / Sniper</span>
-                  </div>
-                  <div class="kpi-valor-destaque" id="dash-kpi-sorteios-taxa">0% vitórias</div>
-                  <div class="kpi-subtexto" id="dash-kpi-sorteios-detalhe">0🏆 / 0❌ · 0 ativos</div>
-                </div>
-              </div>
-
-              <!-- BARRA DE FILTROS RÁPIDOS DO DASHBOARD -->
-              <div class="mercado-dash-barra-filtros">
-                <div class="filtro-item-inline">
-                  <label for="dash-filtro-periodo">📅 Período:</label>
-                  <select id="dash-filtro-periodo" class="dash-select">
-                    <option value="hoje">Hoje</option>
-                    <option value="ontem">Ontem</option>
-                    <option value="7d">Últimos 7 Dias</option>
-                    <option value="30d">Últimos 30 Dias</option>
-                    <option value="todos">Todo o Histórico</option>
-                  </select>
-                </div>
-
-                <div class="filtro-item-inline">
-                  <label for="dash-filtro-conta">👤 Conta:</label>
-                  <select id="dash-filtro-conta" class="dash-select">
-                    <option value="todas">Todas as Contas</option>
-                    <option value="0">Conta 1</option>
-                    <option value="1">Conta 2</option>
-                    <option value="2">Conta 3</option>
-                    <option value="3">Conta 4</option>
-                  </select>
-                </div>
-
-                <div class="filtro-item-inline flex-busca">
-                  <input type="text" id="dash-relatorio-busca" class="dash-input-busca" placeholder="🔍 Filtrar por item, pokémon ou motivo..." autocomplete="off">
-                </div>
-              </div>
-
-              <!-- FEED / TABELA DETALHADA DE OPERAÇÕES -->
-              <div id="mercado-relatorio-dias" class="mercado-relatorio-dias-container">
-                <p class="vazio">Carregando dados do dashboard...</p>
-              </div>
+              <div class="kpi-valor-destaque" id="dash-kpi-compras-qtd">0 compras</div>
+              <div class="kpi-subtexto" id="dash-kpi-compras-gasto">Gasto: 0 Coins · 0 Gemas</div>
             </div>
 
-            <!-- SUB-ABA 2: PREÇOS E COTAÇÕES RMT -->
-            <div id="subsecao-mercado-precos" class="mercado-subsecao-conteudo" hidden>
-              <div class="cabecalho-ofertas-titulo">
-                <h2>🏷️ Preços do RMT & Cotações</h2>
+            <div class="dash-kpi-card card-kpi-vendas">
+              <div class="kpi-topo">
+                <span class="kpi-icone">💰</span>
+                <span class="kpi-titulo">Total Vendas</span>
               </div>
-              <p class="nota">O menor anúncio de cada item em Coins e Gemas. As colunas da direita já descontam a comissão de 15% para arbitragem.</p>
-              <div class="mercado-filtros">
-                <div id="mercado-cats" class="mercado-cats" role="group" aria-label="Categorias"></div>
-                <label class="linha curta"><input type="checkbox" id="mercado-ambas"> Só itens à venda nas duas moedas</label>
-              </div>
-              <div id="mercado-tabela" class="mercado-tabela">
-                <p class="vazio">Clique em "Atualizar Mercado" com uma conta conectada.</p>
-              </div>
+              <div class="kpi-valor-destaque" id="dash-kpi-vendas-qtd">0 vendas</div>
+              <div class="kpi-subtexto" id="dash-kpi-vendas-receita">Receita: 0 Coins · 0 Gemas</div>
             </div>
 
-            <!-- SUB-ABA 3: RADAR DE OFERTAS -->
-            <div id="subsecao-mercado-radar" class="mercado-subsecao-conteudo" hidden>
-              <div class="cabecalho-ofertas-titulo">
-                <h2>🎯 Radar de Ofertas Abaixo da Média</h2>
+            <div class="dash-kpi-card card-kpi-balanco" id="dash-kpi-card-balanco">
+              <div class="kpi-topo">
+                <span class="kpi-icone">⚖️</span>
+                <span class="kpi-titulo">Balanço Líquido</span>
+                <span class="badge-balanco neutro" id="dash-kpi-balanco-badge">Equilibrado</span>
               </div>
-              <div class="barra-radar">
-                <label><input type="checkbox" id="radar-ativo"> <b>Radar ativo</b></label>
-                <label>Desconto mín <input id="radar-desconto" type="number" min="1" max="95"> %</label>
-                <label>Moeda <select id="radar-moeda">
-                    <option value="orb">Gemas</option>
-                    <option value="gold">Coins</option>
-                    <option value="ambas">As duas</option>
-                  </select></label>
-                <label>Mín. vendas/sem <input id="radar-vendas" type="number" min="0"></label>
-                <label><input type="checkbox" id="radar-auto"> Atualizar a cada <input id="radar-minutos" type="number" min="1" max="60"> min</label>
-                <small id="radar-status" class="nota"></small>
-              </div>
-              <div class="cabecalho-log" style="margin-top: 15px;">
-                <h3>Ofertas para aprovar <small id="contagem-sugestoes" class="placar"></small></h3>
-                <button id="limpar-sugestoes" class="discreto">Limpar</button>
-              </div>
-              <div id="sugestoes" class="sugestoes">
-                <p class="vazio">Nenhuma oferta manual aguardando aprovação no radar.</p>
-              </div>
+              <div class="kpi-valor-destaque" id="dash-kpi-balanco-gold">0 Coins</div>
+              <div class="kpi-subtexto" id="dash-kpi-balanco-orb">0 Gemas</div>
             </div>
 
-            <!-- SUB-ABA 4: MERCADO GLOBAL 24H -->
-            <div id="subsecao-mercado-global" class="mercado-subsecao-conteudo" hidden>
-              <div class="cabecalho-ofertas-titulo">
-                <h2>🌐 Mercado Global nas últimas 24h <small id="hg-status" class="placar"></small></h2>
+            <div class="dash-kpi-card card-kpi-sorteios">
+              <div class="kpi-topo">
+                <span class="kpi-icone">🎲</span>
+                <span class="kpi-titulo">Sorteios / Sniper</span>
               </div>
-              <p class="nota">Vendas globais do jogo lidas em tempo real. Identifique o que está sendo mais comprado.</p>
-              <div class="colunas-mercado">
-                <div>
-                  <h3>Vendas Recentes</h3>
-                  <div id="hg-recentes" class="hg-lista"></div>
-                </div>
-                <div>
-                  <h3>Mais Vendidos (24 h)</h3>
-                  <div id="hg-top" class="hg-lista"></div>
-                </div>
-              </div>
+              <div class="kpi-valor-destaque" id="dash-kpi-sorteios-taxa">0% vitórias</div>
+              <div class="kpi-subtexto" id="dash-kpi-sorteios-detalhe">0🏆 / 0❌ · 0 ativos</div>
             </div>
+          </div>
 
-            <!-- Elementos legados mantidos ocultos para compatibilidade -->
-            <div style="display: none;">
-              <div id="hist-contas"></div>
-              <div id="hist-periodo"></div>
-              <div id="hist-totais"></div>
-              <div id="hist-lista"></div>
-              <button id="hist-mais"></button>
-              <span id="hist-contagem"></span>
+          <div class="cfg-card">
+            <div id="mercado-relatorio-dias" class="mercado-relatorio-dias-container">
+              <p class="vazio">Carregando dados do dashboard...</p>
             </div>
-          </main>
+          </div>
         </div>
 
-        <!-- DOCK FIXO DE CONTAS NO RODAPÉ (PADRÃO SNIPER) -->
-        <footer class="mercado-dock-contas sniper-dock-contas" id="mercado-dock-contas">
-          <!-- Injetado dinamicamente com os 4 cards das 4 contas -->
-        </footer>
+        <!-- SUB-ABA 2: PREÇOS E COTAÇÕES RMT -->
+        <div id="subsecao-mercado-precos" class="nexo-aba-painel mercado-subsecao-conteudo" hidden>
+          <div class="cfg-card">
+            <div class="cabecalho-ofertas-titulo">
+              <h3>🏷️ Preços do RMT & Cotações</h3>
+              <p class="nota">O menor anúncio de cada item em Coins e Gemas. As colunas da direita já descontam a comissão de 15% para arbitragem.</p>
+            </div>
+            <div class="mercado-filtros">
+              <div id="mercado-cats" class="mercado-cats" role="group" aria-label="Categorias"></div>
+              <label class="linha curta"><input type="checkbox" id="mercado-ambas"> Só itens à venda nas duas moedas</label>
+            </div>
+            <div id="mercado-tabela" class="mercado-tabela">
+              <p class="vazio">Clique em "Atualizar Mercado" com uma conta conectada.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUB-ABA 2B: MEUS ANÚNCIOS À VENDA -->
+        <div id="subsecao-mercado-meus" class="nexo-aba-painel mercado-subsecao-conteudo" hidden>
+          <div class="cfg-card">
+            <div class="cabecalho-log" style="margin-bottom: 10px;">
+              <div>
+                <h3 style="margin:0;">💼 Meus Anúncios à Venda</h3>
+                <small class="nota">Itens e Pokémon atualmente anunciados nas suas 4 contas.</small>
+              </div>
+              <button type="button" id="mercado-meus-atualizar" class="destaque">🔄 Atualizar Anúncios</button>
+            </div>
+            <div id="mercado-meus-grid" class="mercado-meus-grid">
+              <p class="vazio">Clique em "Atualizar Anúncios" com uma ou mais contas conectadas.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUB-ABA 3: RADAR DE OFERTAS -->
+        <div id="subsecao-mercado-radar" class="nexo-aba-painel mercado-subsecao-conteudo" hidden>
+          <div class="cfg-card">
+            <div class="cabecalho-ofertas-titulo">
+              <h3>🎯 Radar de Ofertas Abaixo da Média</h3>
+            </div>
+            <div class="barra-radar">
+              <label><input type="checkbox" id="radar-ativo"> <b>Radar ativo</b></label>
+              <label>Desconto mín <input id="radar-desconto" type="number" min="1" max="95"> %</label>
+              <label>Moeda <select id="radar-moeda">
+                  <option value="orb">Gemas</option>
+                  <option value="gold">Coins</option>
+                  <option value="ambas">As duas</option>
+                </select></label>
+              <label>Mín. vendas/sem <input id="radar-vendas" type="number" min="0"></label>
+              <label><input type="checkbox" id="radar-auto"> Atualizar a cada <input id="radar-minutos" type="number" min="1" max="60"> min</label>
+              <small id="radar-status" class="nota"></small>
+            </div>
+            <div class="cabecalho-log" style="margin-top: 15px;">
+              <h3>Ofertas para aprovar <small id="contagem-sugestoes" class="placar"></small></h3>
+              <button id="limpar-sugestoes" type="button" class="discreto">Limpar</button>
+            </div>
+            <div id="sugestoes" class="sugestoes">
+              <p class="vazio">Nenhuma oferta manual aguardando aprovação no radar.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUB-ABA 4: MERCADO GLOBAL 24H -->
+        <div id="subsecao-mercado-global" class="nexo-aba-painel mercado-subsecao-conteudo" hidden>
+          <div class="cfg-card">
+            <div class="cabecalho-ofertas-titulo">
+              <h3>🌐 Mercado Global nas últimas 24h <small id="hg-status" class="placar"></small></h3>
+              <p class="nota">Vendas globais do jogo lidas em tempo real. Identifique o que está sendo mais comprado.</p>
+            </div>
+            <div class="colunas-mercado">
+              <div>
+                <h4>Vendas Recentes</h4>
+                <div id="hg-recentes" class="hg-lista"></div>
+              </div>
+              <div>
+                <h4>Mais Vendidos (24 h)</h4>
+                <div id="hg-top" class="hg-lista"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Elementos legados mantidos ocultos para compatibilidade -->
+        <div style="display: none;">
+          <span id="mercado-resumo-compras"></span>
+          <span id="mercado-resumo-vendas"></span>
+          <span id="mercado-resumo-sorteios"></span>
+          <span id="mercado-resumo-gasto"></span>
+          <select id="relatorio-filtro-periodo"></select>
+          <select id="relatorio-filtro-conta"></select>
+          <input id="relatorio-busca">
+          <div id="hist-contas"></div>
+          <div id="hist-periodo"></div>
+          <div id="hist-totais"></div>
+          <div id="hist-lista"></div>
+          <button id="hist-mais"></button>
+          <span id="hist-contagem"></span>
+        </div>
       </div>
     </section>
 
@@ -1215,17 +1308,27 @@
 
         <div class="cfg-painel-aba" data-cfg-painel="tela">
           <div class="cfg-card">
-            <h3>🖥️ Escala da Interface</h3>
-            <label class="linha">Escala da interface
-              <select id="escala-interface">
-                <option value="auto">Automático (a maior que cabe na tela)</option>
-                <option value="1">100%</option>
-                <option value="0.9">90%</option>
-                <option value="0.8">80%</option>
-                <option value="0.75">75%</option>
-              </select>
-            </label>
-            <p class="nota">Diminui a central inteira (as lives e o jogo das contas não mudam). O Automático escolhe a escala pelo tamanho do monitor onde a janela está.</p>
+            <h3>🖥️ Escala & Tema da Interface</h3>
+            <div class="cfg-grid-2">
+              <label class="cfg-campo">
+                <small>Escala da interface</small>
+                <select id="escala-interface">
+                  <option value="auto">Automático (a maior que cabe na tela)</option>
+                  <option value="1">100%</option>
+                  <option value="0.9">90%</option>
+                  <option value="0.8">80%</option>
+                  <option value="0.75">75%</option>
+                </select>
+              </label>
+              <label class="cfg-campo">
+                <small>Tema visual do aplicativo</small>
+                <select id="tema-interface">
+                  <option value="nexo">🌙 NEXO Escuro (Padrão)</option>
+                  <option value="pokeidle">🪵 PokéIdle Clássico (Madeira & Xadrez Azul)</option>
+                </select>
+              </label>
+            </div>
+            <p class="nota">A escala ajusta a central inteira (o jogo e as lives não mudam). O tema PokéIdle Clássico aplica o fundo xadrez azul e as molduras de madeira/roxo oficiais do jogo.</p>
           </div>
 
           <div class="config-celular">
@@ -1308,6 +1411,7 @@
                 <label><input type="checkbox" id="tg-drops"> 💎 Drops raros</label>
                 <label><input type="checkbox" id="tg-tc-marcos"> 🏆 Marcos do Top Catch</label>
                 <label><input type="checkbox" id="tg-sniper"> 🎯 Ofertas do Sniper</label>
+                <label><input type="checkbox" id="tg-aprovar-sniper"> ✋ Perguntar e aprovar Sniper no Telegram (sim/botões)</label>
               </div>
             </div>
 
@@ -1326,9 +1430,32 @@
               </label>
             </div>
 
+            <div class="cfg-grupo-box">
+              <small class="cfg-grupo-tit">📊 Relatório periódico de progresso</small>
+              <div class="cfg-grid-2" style="align-items: end;">
+                <label class="linha-chk" style="margin: 0;">
+                  <input type="checkbox" id="tg-relatorio-ativo">
+                  <span>Enviar resumo automático (rota, gold, XP, próximo nível e raros)</span>
+                </label>
+                <label class="cfg-campo">
+                  <small>Frequência do relatório</small>
+                  <select id="tg-relatorio-intervalo">
+                    <option value="30">A cada 30 minutos</option>
+                    <option value="60" selected>De 1 em 1 hora</option>
+                    <option value="120">De 2 em 2 horas</option>
+                    <option value="180">De 3 em 3 horas</option>
+                    <option value="240">De 4 em 4 horas</option>
+                    <option value="360">De 6 em 6 horas</option>
+                    <option value="720">De 12 em 12 horas</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+
             <div class="cfg-acoes-linha">
               <button id="tg-detectar" type="button">🔍 Detectar Chat ID</button>
               <button id="tg-testar" type="button">📨 Testar Envio</button>
+              <button id="tg-relatorio-agora" type="button">📊 Enviar Relatório Agora</button>
               <span id="tg-status" class="nota" role="status"></span>
             </div>
           </div>
@@ -1564,6 +1691,45 @@
                   </select>
                 </div>
 
+                <div class="campo-grupo">
+                  <label>🏷️ Tipo do Pokémon (Opcional — ex.: time de Ginásio):</label>
+                  <div class="chips-raridades-modernas chips-tipos-sniper" id="sn-tipos-pokemon">
+                    <label class="chip-raridade-check"><input type="checkbox" name="tiposPokemon" value="NORMAL"> <span>Normal</span></label>
+                    <label class="chip-raridade-check"><input type="checkbox" name="tiposPokemon" value="FIRE"> <span>Fogo</span></label>
+                    <label class="chip-raridade-check"><input type="checkbox" name="tiposPokemon" value="WATER"> <span>Água</span></label>
+                    <label class="chip-raridade-check"><input type="checkbox" name="tiposPokemon" value="GRASS"> <span>Planta</span></label>
+                    <label class="chip-raridade-check"><input type="checkbox" name="tiposPokemon" value="ELECTRIC"> <span>Elétrico</span></label>
+                    <label class="chip-raridade-check"><input type="checkbox" name="tiposPokemon" value="ICE"> <span>Gelo</span></label>
+                    <label class="chip-raridade-check"><input type="checkbox" name="tiposPokemon" value="FIGHTING"> <span>Lutador</span></label>
+                    <label class="chip-raridade-check"><input type="checkbox" name="tiposPokemon" value="POISON"> <span>Veneno</span></label>
+                    <label class="chip-raridade-check"><input type="checkbox" name="tiposPokemon" value="GROUND"> <span>Terra</span></label>
+                    <label class="chip-raridade-check"><input type="checkbox" name="tiposPokemon" value="FLYING"> <span>Voador</span></label>
+                    <label class="chip-raridade-check"><input type="checkbox" name="tiposPokemon" value="PSYCHIC"> <span>Psíquico</span></label>
+                    <label class="chip-raridade-check"><input type="checkbox" name="tiposPokemon" value="BUG"> <span>Inseto</span></label>
+                    <label class="chip-raridade-check"><input type="checkbox" name="tiposPokemon" value="ROCK"> <span>Pedra</span></label>
+                    <label class="chip-raridade-check"><input type="checkbox" name="tiposPokemon" value="GHOST"> <span>Fantasma</span></label>
+                    <label class="chip-raridade-check"><input type="checkbox" name="tiposPokemon" value="DRAGON"> <span>Dragão</span></label>
+                    <label class="chip-raridade-check"><input type="checkbox" name="tiposPokemon" value="DARK"> <span>Sombrio</span></label>
+                    <label class="chip-raridade-check"><input type="checkbox" name="tiposPokemon" value="STEEL"> <span>Aço</span></label>
+                    <label class="chip-raridade-check"><input type="checkbox" name="tiposPokemon" value="FAIRY"> <span>Fada</span></label>
+                  </div>
+                </div>
+
+                <div class="campo-grupo">
+                  <label for="sn-atk-nascimento-min">🌟 Filtro Main — ATK / SP.ATK de Nascimento Mínimo (Tabela do Calcular):</label>
+                  <select name="atkNascimentoMin" id="sn-atk-nascimento-min" class="select-funcao-competitiva">
+                    <option value="">Sem filtro de Main (aceita qualquer nível de ataque)</option>
+                    <option value="400">400+ · Ok ou superior (≤399 Ruim · 400–499 Ok)</option>
+                    <option value="500">500+ · 🌟 Main Recomendado (500–599 Muito Bom+)</option>
+                    <option value="600">600+ · Shiny Ruim+ (600–699 Shiny Ruim)</option>
+                    <option value="700">700+ · Shiny Ok+ (700–799 Shiny Ok)</option>
+                    <option value="800">800+ · Shiny Bom+ (800–899 Shiny Bom)</option>
+                    <option value="900">900+ · Shiny Muito Bom+ (900–999 Shiny Muito Bom)</option>
+                    <option value="1000">1000+ · 💎 Shiny Insano (≥ 1000)</option>
+                  </select>
+                  <span class="dica-campo">Usa o ATK de nascimento (se Físico) ou SP.ATK (se Especial) na evolução final.</span>
+                </div>
+
                 <div class="grid-dois-campos">
                   <div class="campo-grupo">
                     <label for="sn-nota-projetada">Nota Projetada Mínima:</label>
@@ -1720,18 +1886,21 @@
                 <div class="grid-tres-tetos">
                   <div class="campo-grupo teto-coins">
                     <label>🪙 Teto em Coins:</label>
-                    <input name="maxGold" type="number" min="0" placeholder="0 = não compra">
-                    <span class="dica-campo">0 = não compra</span>
+                    <input name="maxGold" id="sn-max-gold" type="number" min="0" placeholder="0 = não compra">
+                    <span class="dica-campo teto-dica" id="sn-dica-coins">0 = não compra</span>
                   </div>
                   <div class="campo-grupo teto-gemas">
                     <label>💎 Teto em Gemas:</label>
-                    <input name="maxGemas" type="number" min="0" placeholder="0 = não compra">
-                    <span class="dica-campo">0 = não compra</span>
+                    <input name="maxGemas" id="sn-max-gemas" type="number" min="0" placeholder="0 = não compra">
+                    <span class="dica-campo teto-dica" id="sn-dica-gemas">0 = não compra</span>
                   </div>
                   <div class="campo-grupo teto-qtd">
-                    <label>📦 Limite Unidades:</label>
-                    <input name="maxQtd" type="number" min="0" placeholder="0 = sem limite">
-                    <span class="dica-campo">0 = sem limite</span>
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+                      <label style="margin:0;">📦 Limite Unidades:</label>
+                      <button type="button" id="btn-toggle-infinite-sniper" class="btn-mini-inline" title="Alternar entre compra ilimitada (∞) e limite numérico">∞</button>
+                    </div>
+                    <input name="maxQtd" id="sn-max-qtd" type="number" min="0" placeholder="0 = sem limite">
+                    <span class="dica-campo" id="sn-dica-qtd">0 = sem limite</span>
                   </div>
                 </div>
               </div>
@@ -1751,9 +1920,22 @@
                       <strong>✋ Pedir Minha Aprovação (Compra Manual)</strong>
                       <span class="badge-modo-tag">Segurança</span>
                     </div>
-                    <small>Marcado: a oferta aparece na lista com botão [Comprar] para aprovar antes de gastar. Desmarcado: compra imediatamente no sniper!</small>
+                    <small>Marcado: sempre pede aprovação antes de gastar. Desmarcado: compra automaticamente (ou só pergunta a partir do valor mínimo abaixo).</small>
                   </div>
                 </label>
+
+                <div class="teto-inputs-grid" style="margin-top: 10px;">
+                  <div class="campo-grupo teto-coins">
+                    <label>✋ Perguntar só a partir de (Coins):</label>
+                    <input name="aprovarApartirGold" id="sn-aprovar-gold" type="number" min="0" placeholder="0 = usa chave acima">
+                    <span class="dica-campo teto-dica" id="sn-dica-aprovar-gold">0 = sempre automático (se chave desmarcada)</span>
+                  </div>
+                  <div class="campo-grupo teto-gemas">
+                    <label>✋ Perguntar só a partir de (Gemas):</label>
+                    <input name="aprovarApartirGemas" id="sn-aprovar-gemas" type="number" min="0" placeholder="0 = usa chave acima">
+                    <span class="dica-campo teto-dica" id="sn-dica-aprovar-gemas">0 = sempre automático (se chave desmarcada)</span>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -1838,43 +2020,56 @@
     </div>
   </div>
 
-  <!-- Modal de Comparador de Pokémon -->
-  <div id="calc-modal-comparador" class="modal" hidden>
-    <div class="modal-caixa calc-modal-comparador-caixa">
-      <div class="modal-topo">
-        <h2>⚖️ Comparador de Pokémon</h2>
-        <button id="calc-comparador-fechar" class="discreto">✕ Fechar</button>
-      </div>
-      <div class="calc-comp-seletores">
-        <div class="calc-comp-seletor-col">
-          <label for="calc-comp-select-1">1º Pokémon:</label>
-          <select id="calc-comp-select-1" class="calc-select-comparar"></select>
+  <!-- Modal de Vendedores / Ofertas de um Item (Cotações RMT) -->
+  <div id="modal-mercado-vendedores" class="modal modal-detalhes-pokemon-overlay" hidden>
+    <div class="modal-caixa modal-caixa-regra-sniper" style="max-width: 600px;">
+      <div class="modal-topo cabecalho-modal-regra">
+        <div class="titulos-modal-regra" style="display:flex; align-items:center; gap:10px;">
+          <img id="mv-item-icone" src="" alt="" style="width:28px; height:28px; object-fit:contain;" hidden>
+          <div>
+            <h2 id="mv-item-nome" style="margin:0;">Ofertas do Item</h2>
+            <p class="subtitulo-modal-regra" id="mv-item-sub">Vendedores ativos na comunidade</p>
+          </div>
         </div>
-        <div class="calc-comp-vs">VS</div>
-        <div class="calc-comp-seletor-col">
-          <label for="calc-comp-select-2">2º Pokémon:</label>
-          <select id="calc-comp-select-2" class="calc-select-comparar"></select>
-        </div>
+        <button type="button" id="fechar-modal-vendedores" class="btn-fechar-modal-x" title="Fechar (Esc)">✕</button>
       </div>
-      <div id="calc-comp-resultado" class="calc-comp-resultado">
-        <p class="vazio">Selecione dois Pokémon para comparar atributos, notas e evolução.</p>
+      <div style="padding: 12px 18px; display: flex; flex-direction: column; gap: 10px; max-height: 68vh;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+          <div class="cfg-subabas-nav" id="mv-moeda-nav">
+            <button type="button" class="cfg-subaba-btn ativa" data-mv-moeda="gold">🪙 Coins</button>
+            <button type="button" class="cfg-subaba-btn" data-mv-moeda="orb">💎 Gemas</button>
+          </div>
+          <button type="button" id="mv-criar-regra-btn" class="destaque">➕ Criar Regra Sniper</button>
+        </div>
+        <div id="mv-lista-ofertas" class="tf-lista-wrap" style="overflow-y:auto;"></div>
+      </div>
+      <div class="rodape-modal-regra" style="justify-content:flex-end;">
+        <button type="button" id="btn-fechar-vendedores-rodape" class="discreto">Fechar</button>
       </div>
     </div>
   </div>
 
-  <!-- Modal de Sugestão de Equipe & Lead de Farm -->
-  <div id="calc-modal-equipe" class="modal" hidden>
-    <div class="modal-caixa calc-modal-equipe-caixa">
-      <div class="modal-topo">
-        <h2>🏆 Sugestão de Equipe & Lead de Farm</h2>
-        <div class="calc-equipe-conta-seletor">
-          <label for="calc-equipe-select-conta">Conta:</label>
-          <select id="calc-equipe-select-conta" class="calc-select"></select>
+  <!-- Modal de Auditoria de Tetos & Feed de Eventos do Sniper -->
+  <div id="modal-tetos-feed-sniper" class="modal modal-detalhes-pokemon-overlay" hidden>
+    <div class="modal-caixa modal-caixa-regra-sniper" style="max-width: 780px;">
+      <div class="modal-topo cabecalho-modal-regra">
+        <div class="titulos-modal-regra">
+          <h2>📊 Auditoria de Tetos & Feed do Sniper</h2>
+          <p class="subtitulo-modal-regra" id="modal-tetos-sub">Histórico de alterações nos limites e eventos recentes de mercado.</p>
         </div>
-        <button id="calc-equipe-fechar" class="discreto">✕ Fechar</button>
+        <button type="button" id="fechar-modal-tetos-feed" class="btn-fechar-modal-x" title="Fechar (Esc)">✕</button>
       </div>
-      <div id="calc-equipe-conteudo" class="calc-equipe-conteudo">
-        <!-- Renderizado dinamicamente por desenharSugestaoEquipeUI() -->
+      <div style="padding: 14px 18px; display: flex; flex-direction: column; gap: 12px; max-height: 70vh; overflow-y: auto;">
+        <nav class="cfg-subabas-nav" id="tetos-feed-nav">
+          <button type="button" class="cfg-subaba-btn ativa" data-tf-aba="feed">📜 Feed de Eventos</button>
+          <button type="button" class="cfg-subaba-btn" data-tf-aba="tetos">🧾 Alterações de Teto</button>
+        </nav>
+        <div id="tf-painel-feed" class="tf-lista-wrap"></div>
+        <div id="tf-painel-tetos" class="tf-lista-wrap" hidden></div>
+      </div>
+      <div class="rodape-modal-regra" style="justify-content: space-between;">
+        <button type="button" id="btn-limpar-tetos-audit" class="discreto">🧹 Limpar histórico de tetos</button>
+        <button type="button" id="btn-fechar-tetos-feed-rodape" class="destaque">Fechar</button>
       </div>
     </div>
   </div>
@@ -1921,6 +2116,7 @@
   <script src="captura.js"></script>
   <script src="top-catch.js"></script>
   <script src="minigame.js"></script>
+  <script src="relatorio-telegram.js"></script>
   <script src="config.js"></script>
   <script src="app.js"></script>
 </body>

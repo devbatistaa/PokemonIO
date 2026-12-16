@@ -254,5 +254,123 @@ test('Top Catch: Persistência de tempoMaximoHuntMin e avancarAoCapturar', async
   });
 });
 
+test('Top Catch: regressão da Conta 4 muda de rota ao capturar e no loop sem ReferenceError', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const code = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'captura.js'), 'utf8');
+
+  const enviadas = [];
+  const semanaAtual = obterSemanaBRT();
+  let loopFn = null;
+
+  const fazerConta = (idx, slug) => ({
+    pronta: true,
+    estado: { conectado: true, huntSlug: slug, hunt: slug, captura: { ativo: true, modo: 'topCatch' } },
+    webview: {
+      send: (_canal, msg) => {
+        enviadas.push({ idx, msg });
+        if (msg.tipo === 'acaoJogo' && msg.pedido) {
+          setImmediate(() => {
+            sandbox.acoesJogoEmCurso.get(msg.pedido)?.({ ok: true });
+          });
+        }
+      }
+    }
+  });
+
+  const sandbox = {
+    window: {},
+    document: { querySelector: () => null, getElementById: () => null, body: { append: () => {} } },
+    $: () => null,
+    el: () => ({}),
+    console,
+    Date,
+    Math,
+    Number,
+    String,
+    Array,
+    Object,
+    Set,
+    Map,
+    Boolean,
+    Promise,
+    setTimeout,
+    clearTimeout,
+    setInterval: (fn) => { loopFn = fn; return 1; },
+    clearInterval: () => {},
+    NOMES_BOLA: { 1: 'Poké Ball', 4: 'Ultra Ball' },
+    REPOSICAO_PADRAO: () => ({ bola: { ativo: false, id: 1, abaixoDe: 20, qtd: 50, limite: 0 }, pocao: { ativo: false }, revive: { ativo: false } }),
+    acoesJogoEmCurso: new Map(),
+    celularSujo: { hunts: new Set(), registro: new Set(), mercado: false },
+    especies: { pronto: true, lista: [{ id: 10, nome: 'Caterpie' }, { id: 16, nome: 'Pidgey' }] },
+    contas: [fazerConta(0, 'rota_1'), fazerConta(1, 'rota_1'), fazerConta(2, 'rota_1'), fazerConta(3, 'rota_1')],
+    config: {
+      captura: {
+        contas: [0, 1, 2, 3].map(() => ({ ativo: true, modo: 'topCatch', ballId: 4 }))
+      },
+      topCatch: {
+        contas: [0, 1, 2, 3].map(() => ({
+          ativo: true,
+          semanaId: semanaAtual.semanaId,
+          regioes: ['kanto'],
+          capturados: {},
+          tempoMaximoHuntMin: 0,
+          avancarAoCapturar: 'huntCompleta',
+          huntsPularTemp: []
+        }))
+      }
+    },
+    salvar: async () => {},
+    adicionarLog: () => {},
+    desenharDashboard: () => {},
+    fmt: (n) => String(n),
+    curto: (n) => String(n),
+    curtoMoeda: (n) => String(n),
+    confirm: () => true
+  };
+  sandbox.window = sandbox;
+  vm.runInNewContext(code, sandbox);
+
+  const huntsExemplo = [
+    { slug: 'rota_1', nome: 'Rota 1', regiao: 'kanto', nivel: 1, liberada: true, especies: [{ pokeId: 10, nome: 'Caterpie' }] },
+    { slug: 'rota_2', nome: 'Rota 2', regiao: 'kanto', nivel: 5, liberada: true, especies: [{ pokeId: 16, nome: 'Pidgey' }] }
+  ];
+  for (let i = 0; i < 4; i++) {
+    sandbox.hunts.dados[i] = { hunts: huntsExemplo, pokemons: [] };
+  }
+
+  sandbox.montarCaptura();
+  assert.ok(typeof loopFn === 'function', 'montarCaptura deve registrar loop do Top Catch');
+
+  // Captura na Conta 4 (índice 3) deve disparar mudança de rota sem lançar ReferenceError
+  const nova = sandbox.aoCapturarPokemonTopCatch(3, { pokeId: 10, nome: 'Caterpie', huntSlug: 'rota_1' });
+  assert.equal(nova, true);
+  await new Promise((r) => setTimeout(r, 30));
+
+  const viagemCap = enviadas.find((x) => x.idx === 3 && x.msg.tipo === 'acaoJogo' && x.msg.acao === 'hunt');
+  assert.ok(viagemCap, 'Ao capturar o último Pokémon da rota, Conta 4 deve viajar para próxima rota');
+  assert.equal(viagemCap.msg.params.slug, 'rota_2');
+
+  // Loop rodando com Contas 1..3 em hunt incompleta NÃO pode travar nem impedir Conta 4 de avançar
+  enviadas.length = 0;
+  sandbox.contas[3].estado.huntSlug = 'rota_2';
+  sandbox.config.topCatch.contas[3].capturados[16] = { pokeId: 16, nome: 'Pidgey' };
+  sandbox.hunts.dados[3] = {
+    hunts: [
+      ...huntsExemplo,
+      { slug: 'rota_3', nome: 'Rota 3', regiao: 'kanto', nivel: 10, liberada: true, especies: [{ pokeId: 19, nome: 'Rattata' }] }
+    ],
+    pokemons: []
+  };
+
+  assert.doesNotThrow(() => loopFn());
+  await new Promise((r) => setTimeout(r, 30));
+  const viagemLoop = enviadas.find((x) => x.idx === 3 && x.msg.tipo === 'acaoJogo' && x.msg.acao === 'hunt');
+  assert.ok(viagemLoop, 'Loop do Top Catch deve alcançar Conta 4 mesmo com Contas 1..3 em rotas incompletas');
+  assert.equal(viagemLoop.msg.params.slug, 'rota_3');
+});
+
+
 
 

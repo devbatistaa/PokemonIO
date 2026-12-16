@@ -17,8 +17,8 @@
     minutosMin: 1, minutosMax: 60
   };
   // Campos que o celular pode mandar. Pokémon só tem os de teto e limite (criar pokémon fica no PC).
-  const CAMPOS_ITEM = ['id', 'tipo', 'alvo', 'itemId', 'itemIds', 'todosItens', 'modo', 'desconto', 'moedaMedia', 'minVendas', 'aprovar', 'maxGold', 'maxGemas', 'maxQtd'];
-  const CAMPOS_POKEMON = ['id', 'tipo', 'aprovar', 'maxGold', 'maxGemas', 'maxQtd'];
+  const CAMPOS_ITEM = ['id', 'tipo', 'alvo', 'itemId', 'itemIds', 'todosItens', 'modo', 'desconto', 'moedaMedia', 'minVendas', 'aprovar', 'aprovarApartirGold', 'aprovarApartirGemas', 'maxGold', 'maxGemas', 'maxQtd'];
+  const CAMPOS_POKEMON = ['id', 'tipo', 'aprovar', 'aprovarApartirGold', 'aprovarApartirGemas', 'maxGold', 'maxGemas', 'maxQtd'];
   const CAMPOS_CAPTURA = ['ativo', 'modo', 'ballId', 'reposicao'];
   const CAMPOS_REPOSICAO = ['ativo', 'id', 'abaixoDe', 'qtd', 'limite'];
 
@@ -107,6 +107,8 @@
     if (v.moedaMedia !== undefined && !MOEDAS_MEDIA.includes(v.moedaMedia)) return erro('Moeda inválida.');
     if (v.minVendas !== undefined && !inteiro(v.minVendas, 0, LIMITE.vendas)) return erro('Mín. de vendas inválido.');
     if (v.aprovar !== undefined && typeof v.aprovar !== 'boolean') return erro('Pedir aprovação deve ser sim ou não.');
+    if (v.aprovarApartirGold !== undefined && !inteiro(v.aprovarApartirGold, 0, LIMITE.teto)) return erro('Limiar de aprovação em Coins inválido.');
+    if (v.aprovarApartirGemas !== undefined && !inteiro(v.aprovarApartirGemas, 0, LIMITE.teto)) return erro('Limiar de aprovação em Gemas inválido.');
     if (v.maxGold !== undefined && !inteiro(v.maxGold, 0, LIMITE.teto)) return erro('Teto em Coins inválido.');
     if (v.maxGemas !== undefined && !inteiro(v.maxGemas, 0, LIMITE.teto)) return erro('Teto em Gemas inválido.');
     if (v.maxQtd !== undefined && !inteiro(v.maxQtd, 0, LIMITE.qtd)) return erro('Limite de unidades inválido.');

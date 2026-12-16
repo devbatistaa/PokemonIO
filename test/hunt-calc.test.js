@@ -815,4 +815,71 @@ describe('Cálculo de Hunts e Fraqueza Dupla (4×)', () => {
     assert.equal(res.topOuro4x[0].slug, 'nv100-4x');
     assert.equal(res.topOuro2x[0].slug, 'nv500-2x');
   });
+
+  test('simularHunt deve calcular shinyH, fragOvoH, respeitar Shield do Novato e aceleração com AoE', () => {
+    const pk = {
+      id: 1,
+      nome: 'Charizard',
+      nivel: 6000,
+      tipos: ['FIRE', 'FLYING'],
+      stats: { hp: 2200, atk: 2400, def: 1800, spAtk: 3000, spDef: 2000, speed: 2400, hpCombate: 26400 },
+      attacks: [{ name: 'Flamethrower', type: 'FIRE', power: 90, category: 'SPECIAL', cooldownMs: 1400 }]
+    };
+    const huntUnova = {
+      slug: 'unova-teste',
+      nome: 'Caverna Unova',
+      regiao: 'unova',
+      nivel: 5000,
+      liberada: true,
+      raros: [{ n: 'Fragmento de Ovo Shiny', chance: 1 / 150000 }],
+      especies: [
+        { pokeId: 600, nome: 'Ferrothorn', tipos: ['GRASS', 'STEEL'], pontos: 100, baseHp: 74, baseAtk: 94, baseDef: 131, baseSpAtk: 54, baseSpDef: 116, baseSpeed: 20 }
+      ]
+    };
+
+    const simUltra = huntCalc.simularHunt(pk, huntUnova, { nivelTreinador: 6000, ballId: 4 });
+    const simBeast = huntCalc.simularHunt(pk, huntUnova, { nivelTreinador: 6000, ballId: 5 });
+    assert.ok(simUltra.shinyH > 0, 'shinyH deve ser positivo');
+    assert.ok(simBeast.shinyH > simUltra.shinyH, 'Beast Ball deve gerar mais Shiny/h que Ultra Ball');
+    assert.ok(simUltra.fragOvoH > 0, 'fragOvoH deve ser positivo em Unova+');
+
+    // Teste AoE em luta multi-hit (monstro resistente, viável ~3-5 golpes)
+    const pkAoe = {
+      ...pk,
+      nivel: 1000,
+      stats: { hp: 3000, atk: 5000, def: 3000, spAtk: 8000, spDef: 3000, speed: 3000, hpCombate: 40000 },
+      attacks: [{ name: 'Flamethrower', type: 'FIRE', power: 95, category: 'SPECIAL', cooldownMs: 1200 }]
+    };
+    const huntDura = {
+      slug: 'luta-longa',
+      nome: 'Donphan Resistente',
+      regiao: 'sinnoh',
+      nivel: 500,
+      liberada: true,
+      especies: [
+        { pokeId: 232, nome: 'Donphan', tipos: ['GROUND'], pontos: 100, baseHp: 90, baseAtk: 100, baseDef: 90, baseSpAtk: 60, baseSpDef: 80, baseSpeed: 50 }
+      ]
+    };
+    const simSemAoe = huntCalc.simularHunt(pkAoe, huntDura, { usarAoe: false });
+    const simComAoe = huntCalc.simularHunt(pkAoe, huntDura, { usarAoe: true });
+    assert.equal(simComAoe.usouAoe, true);
+    assert.ok(simComAoe.kph > simSemAoe.kph, `AoE deve aumentar abates/h (${simComAoe.kph} vs ${simSemAoe.kph})`);
+
+    // Teste Shield do Novato no Tipo do Dia
+    const huntSazonal = {
+      slug: 'sazonal-agua',
+      nome: 'Hunt Água',
+      regiao: 'kanto',
+      nivel: 100,
+      liberada: true,
+      especies: [
+        { pokeId: 9, nome: 'Blastoise', tipos: ['WATER'], pontos: 100, baseHp: 80, baseAtk: 85, baseDef: 100, baseSpAtk: 85, baseSpDef: 105, baseSpeed: 78 }
+      ]
+    };
+    const semShield = huntCalc.simularHunt(pk, huntSazonal, { diaSazonal: { tipo: 'WATER' }, shieldNovato: false });
+    const comShield = huntCalc.simularHunt(pk, huntSazonal, { diaSazonal: { tipo: 'WATER' }, shieldNovato: true });
+    assert.equal(semShield.perigoSazonal, true);
+    assert.equal(comShield.perigoSazonal, false);
+    assert.ok(comShield.kph >= semShield.kph);
+  });
 });

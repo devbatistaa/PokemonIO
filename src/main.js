@@ -2,6 +2,7 @@
 const { app, BrowserWindow, ipcMain, shell, session, net, screen, safeStorage, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const { interpretarRespostaSniperTelegram } = require('./renderer/relatorio-telegram');
 
 process.on('uncaughtException', (err) => {
   console.error('[Main] Exceção não capturada:', err);
@@ -128,9 +129,12 @@ const DEFAULT_CONFIG = {
     notificarDropsRaros: true,
     notificarTopCatchMarcos: true,
     notificarSniper: false,
+    aprovarSniperTelegram: false,
     itensFiltro: '',
     tiposPokemonFiltro: '',
-    topCatchMarcosFiltro: '200, 300, 400, 500, 600'
+    topCatchMarcosFiltro: '200, 300, 400, 500, 600',
+    relatorioAtivo: false,
+    relatorioIntervaloMin: 60
   },
   // Sinais sonoros inteligentes e customizados da Central
   som: {
@@ -240,9 +244,38 @@ function loadConfig() {
   }
 }
 
-function saveConfig() {
-  fs.mkdirSync(path.dirname(configPath()), { recursive: true });
-  fs.writeFileSync(configPath(), JSON.stringify(config, null, 2));
+let timerSaveConfig = null;
+let dirConfigCriado = false;
+function flushConfigSync() {
+  if (!config) return;
+  if (timerSaveConfig) {
+    clearTimeout(timerSaveConfig);
+    timerSaveConfig = null;
+  }
+  try {
+    if (!dirConfigCriado) {
+      fs.mkdirSync(path.dirname(configPath()), { recursive: true });
+      dirConfigCriado = true;
+    }
+    fs.writeFileSync(configPath(), JSON.stringify(config, null, 2));
+  } catch { }
+}
+
+function saveConfig(imediato = false) {
+  if (imediato) return flushConfigSync();
+  if (timerSaveConfig) clearTimeout(timerSaveConfig);
+  timerSaveConfig = setTimeout(async () => {
+    timerSaveConfig = null;
+    if (!config) return;
+    try {
+      const p = configPath();
+      if (!dirConfigCriado) {
+        await fs.promises.mkdir(path.dirname(p), { recursive: true });
+        dirConfigCriado = true;
+      }
+      await fs.promises.writeFile(p, JSON.stringify(config, null, 2));
+    } catch { }
+  }, 350);
 }
 
 function escalaValida(v) {
@@ -379,7 +412,7 @@ function createWindow() {
   win.on('maximize', agendarSalvarJanela);
   win.on('unmaximize', agendarSalvarJanela);
   win.on('focus', () => { if (win && !win.isDestroyed()) win.flashFrame(false); });
-  win.on('close', () => { clearTimeout(timerJanela); salvarJanela(); });
+  win.on('close', () => { clearTimeout(timerJanela); salvarJanela(); flushConfigSync(); });
   win.on('closed', () => { win = null; });
 }
 
@@ -455,49 +488,45 @@ ipcMain.handle('twitch:logado', () => Promise.all(GAME_PARTITIONS.map(async (p) 
     return { logado: false, usuario: '' };
   }
 })));
-// Cópia do bloco de lives que o jogo manda, para conferir o formato quando a leitura falhar.
-// Nomes dos campos e exemplos de eventos que o jogo manda, para calibrar a telemetria.
+// Buffers em memória + escrita assíncrona com debounce para nunca bloquear o processo principal.
+const debugBuffers = new Map();
+const debugTimers = new Map();
+function agendarEscritaDebug(nomeArq, dados, ehLista = false, limite = 300) {
+  try {
+    if (ehLista) {
+      let lista = debugBuffers.get(nomeArq);
+      if (!Array.isArray(lista)) lista = [];
+      lista.push(dados);
+      if (lista.length > limite) lista.splice(0, lista.length - limite);
+      debugBuffers.set(nomeArq, lista);
+    } else {
+      debugBuffers.set(nomeArq, dados);
+    }
+    if (debugTimers.has(nomeArq)) return;
+    debugTimers.set(nomeArq, setTimeout(async () => {
+      debugTimers.delete(nomeArq);
+      const conteudo = debugBuffers.get(nomeArq);
+      if (conteudo === undefined) return;
+      try {
+        await fs.promises.writeFile(path.join(app.getPath('userData'), nomeArq), JSON.stringify(conteudo));
+      } catch { }
+    }, 3000));
+  } catch { }
+}
+
 ipcMain.handle('debug:telemetria', (_e, dados) => {
-  fs.writeFileSync(path.join(app.getPath('userData'), 'telemetria-debug.json'), JSON.stringify(dados, null, 2));
+  agendarEscritaDebug('telemetria-debug.json', dados, false);
 });
 ipcMain.handle('debug:lives', (_e, dados) => {
-  fs.writeFileSync(path.join(app.getPath('userData'), 'lives-debug.json'), JSON.stringify(dados, null, 2));
+  agendarEscritaDebug('lives-debug.json', dados, false);
 });
 ipcMain.handle('debug:mercado', (_e, dados) => {
-  try {
-    const arq = path.join(app.getPath('userData'), 'mercado-anuncios-debug.json');
-    let lista = [];
-    try { lista = JSON.parse(fs.readFileSync(arq, 'utf8')); } catch { }
-    if (!Array.isArray(lista)) lista = [];
-    lista.push(dados);
-    if (lista.length > 500) lista = lista.slice(-500);
-    fs.writeFileSync(arq, JSON.stringify(lista, null, 2));
-  } catch (err) {
-    console.error('Erro ao salvar mercado-anuncios-debug:', err);
-  }
+  agendarEscritaDebug('mercado-anuncios-debug.json', dados, true, 300);
 });
 ipcMain.handle('debug:minigame', (_e, dados) => {
-  try {
-    const arq = path.join(app.getPath('userData'), 'minigame-debug.json');
-    let lista = [];
-    try { lista = JSON.parse(fs.readFileSync(arq, 'utf8')); } catch { }
-    if (!Array.isArray(lista)) lista = [];
-    lista.push(dados);
-    if (lista.length > 500) lista = lista.slice(-500);
-    fs.writeFileSync(arq, JSON.stringify(lista, null, 2));
-
-    // Salva especificamente os pacotes do Mini Game (mg) em arquivo dedicado
-    if (dados && dados.pacote && dados.pacote.t === 'mg') {
-      const arqMg = path.join(app.getPath('userData'), 'minigame-mg.json');
-      let listaMg = [];
-      try { listaMg = JSON.parse(fs.readFileSync(arqMg, 'utf8')); } catch { }
-      if (!Array.isArray(listaMg)) listaMg = [];
-      listaMg.push(dados);
-      if (listaMg.length > 500) listaMg = listaMg.slice(-500);
-      fs.writeFileSync(arqMg, JSON.stringify(listaMg, null, 2));
-    }
-  } catch (err) {
-    console.error('Erro ao salvar minigame-debug:', err);
+  agendarEscritaDebug('minigame-debug.json', dados, true, 300);
+  if (dados && dados.pacote && dados.pacote.t === 'mg') {
+    agendarEscritaDebug('minigame-mg.json', dados, true, 300);
   }
 });
 ipcMain.handle('minigame:resolverVisual', async (_e, { tipo, img, candidatosIds }) => {
@@ -509,7 +538,7 @@ let cacheDownloads = null;
 ipcMain.handle('downloads:total', async () => {
   if (cacheDownloads && Date.now() - cacheDownloads.em < 6 * 3_600_000) return cacheDownloads;
   try {
-    const res = await net.fetch('https://api.github.com/repos/euhenrysm/pokeidlecentral/releases?per_page=100', { headers: { Accept: 'application/vnd.github+json' } });
+    const res = await net.fetch('https://api.github.com/repos/devbatistaa/PokemonIO/releases?per_page=100', { headers: { Accept: 'application/vnd.github+json' } });
     if (!res.ok) return cacheDownloads;
     let total = 0;
     for (const r of await res.json()) for (const a of r.assets || []) if (/\.(exe|AppImage|deb)$/i.test(a.name)) total += Number(a.download_count) || 0;
@@ -704,10 +733,12 @@ ipcMain.handle('cred:apagar', (_e, i, servico) => credenciais.apagar(i, servico)
 ipcMain.handle('cred:preencher', (_e, idWebContents, i, servico) => credenciais.preencher(idWebContents, i, servico));
 ipcMain.handle('config:set', (_e, parcial) => {
   const mudouEscala = Boolean(parcial) && 'escalaInterface' in parcial;
+  const mudouTelegram = Boolean(parcial) && 'telegram' in parcial;
   config = { ...config, ...parcial };
   if (mudouEscala) config.escalaInterface = escalaValida(config.escalaInterface);
   saveConfig();
   if (mudouEscala) aplicarEscala();
+  if (mudouTelegram) sincronizarPollingTelegram();
   return config;
 });
 
@@ -736,6 +767,7 @@ function manterLoginAoFechar(ses) {
 }
 
 app.on('before-quit', () => {
+  pararPollingTelegram();
   for (const p of GAME_PARTITIONS) session.fromPartition(p).cookies.flushStore().catch(() => { });
   if (historicoCompras) historicoCompras.fechar();
   if (historicoGlobal) historicoGlobal.fechar();
@@ -857,32 +889,249 @@ ipcMain.handle('notificacao:enviar', (_e, dados) => {
   }
 });
 
-async function enviarMensagemTelegramApi(token, chatId, texto) {
+async function chamarTelegramApi(token, metodo, body = null, { signal = null } = {}) {
+  const tk = String(token || '').trim();
+  if (!tk) return { ok: false, motivo: 'Token vazio.' };
+  try {
+    const opcoes = body != null
+      ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal }
+      : { method: 'GET', signal };
+    const res = await fetch(`https://api.telegram.org/bot${encodeURIComponent(tk)}/${metodo}`, opcoes);
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.ok) return { ok: false, status: res.status, motivo: json.description || `HTTP ${res.status}` };
+    return { ok: true, result: json.result };
+  } catch (err) {
+    if (err?.name === 'AbortError') return { ok: false, abortado: true, motivo: 'Abortado' };
+    return { ok: false, motivo: err.message || 'Erro de rede' };
+  }
+}
+
+async function enviarMensagemTelegramApi(token, chatId, texto, extras = {}) {
   const tk = String(token || '').trim();
   const cid = String(chatId || '').trim();
   if (!tk || !cid || !texto) return { ok: false, motivo: 'Token ou Chat ID vazio.' };
-  try {
-    const res = await fetch(`https://api.telegram.org/bot${encodeURIComponent(tk)}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: cid, text: String(texto).slice(0, 4000) })
+  const r = await chamarTelegramApi(tk, 'sendMessage', {
+    chat_id: cid,
+    text: String(texto).slice(0, 4000),
+    ...extras
+  });
+  if (!r.ok) return { ok: false, motivo: r.motivo };
+  return { ok: true, messageId: r.result?.message_id || null };
+}
+
+const tgEstadoPolling = {
+  ativo: false,
+  rodando: false,
+  pausadoDeteccao: false,
+  chave: '',
+  offset: 0,
+  abortController: null
+};
+const tgPerguntasPendentes = new Map(); // offerId -> { offerId, messageId, chatId, token, nome, precoStr, criadaEm, resolvida }
+const tgMsgParaOffer = new Map(); // String(messageId) -> offerId
+
+function limparPerguntasExpiradasTelegram() {
+  const agora = Date.now();
+  for (const [id, item] of tgPerguntasPendentes) {
+    const limite = item.resolvida ? 5 * 60_000 : 30 * 60_000;
+    if (agora - item.criadaEm > limite) {
+      tgPerguntasPendentes.delete(id);
+      if (item.messageId) tgMsgParaOffer.delete(String(item.messageId));
+    }
+  }
+}
+
+function removerBotoesPerguntaTelegram(token, chatId, messageId) {
+  if (!token || !chatId || !messageId) return;
+  chamarTelegramApi(token, 'editMessageReplyMarkup', {
+    chat_id: chatId,
+    message_id: Number(messageId),
+    reply_markup: { inline_keyboard: [] }
+  }).catch(() => {});
+}
+
+function emitirAcaoSniperParaRenderer(offerId, aprovar) {
+  if (win && !win.isDestroyed() && win.webContents && !win.webContents.isDestroyed()) {
+    win.webContents.send('telegram:acaoSniper', { offerId: String(offerId), aprovar: Boolean(aprovar) });
+  }
+}
+
+async function concluirPerguntaSniperViaTelegram({ offerId, aprovar, token, chatId, replyToMessageId = null }) {
+  const chaveId = String(offerId || '');
+  const item = tgPerguntasPendentes.get(chaveId);
+  if (!item || item.resolvida) return false;
+  item.resolvida = true;
+  item.criadaEm = Date.now();
+  removerBotoesPerguntaTelegram(item.token || token, item.chatId || chatId, item.messageId);
+  emitirAcaoSniperParaRenderer(chaveId, aprovar);
+  const label = item.nome ? `${item.nome}${item.precoStr ? ` (${item.precoStr})` : ''}` : `#${chaveId}`;
+  const msg = aprovar
+    ? `✅ Compra autorizada! Enviando ordem de ${label} para o jogo.`
+    : `❌ Oferta ignorada: ${label}.`;
+  await enviarMensagemTelegramApi(token, chatId, msg, replyToMessageId ? { reply_to_message_id: Number(replyToMessageId) } : {});
+  return true;
+}
+
+async function processarAtualizacaoTelegram(upd, token, chatId) {
+  if (!upd || typeof upd !== 'object') return;
+  limparPerguntasExpiradasTelegram();
+
+  if (upd.callback_query) {
+    const q = upd.callback_query;
+    const chatOrigem = q.message?.chat?.id;
+    const data = String(q.data || '');
+    if (chatOrigem != null && String(chatOrigem) !== String(chatId)) return;
+    if (!data.startsWith('sniper_ok:') && !data.startsWith('sniper_no:')) return;
+    const aprovar = data.startsWith('sniper_ok:');
+    const offerId = data.slice(aprovar ? 'sniper_ok:'.length : 'sniper_no:'.length);
+    const ok = await concluirPerguntaSniperViaTelegram({
+      offerId,
+      aprovar,
+      token,
+      chatId,
+      replyToMessageId: q.message?.message_id || null
     });
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok || !json.ok) return { ok: false, motivo: json.description || `HTTP ${res.status}` };
-    return { ok: true };
-  } catch (err) {
-    return { ok: false, motivo: err.message || 'Erro de rede' };
+    await chamarTelegramApi(token, 'answerCallbackQuery', {
+      callback_query_id: q.id,
+      text: ok ? (aprovar ? '✅ Comprando no jogo!' : '❌ Oferta ignorada.') : 'Esta oferta já foi finalizada.'
+    });
+    if (!ok && q.message?.message_id) {
+      removerBotoesPerguntaTelegram(token, chatId, q.message.message_id);
+    }
+    return;
+  }
+
+  const msg = upd.message;
+  if (!msg || !msg.text || msg.from?.is_bot) return;
+  if (String(msg.chat?.id) !== String(chatId)) return;
+
+  const comando = interpretarRespostaSniperTelegram(msg.text);
+  if (!comando) return;
+  const aprovar = comando === 'comprar';
+
+  let offerIdAlvo = null;
+  if (msg.reply_to_message?.message_id != null) {
+    offerIdAlvo = tgMsgParaOffer.get(String(msg.reply_to_message.message_id)) || null;
+  }
+  if (!offerIdAlvo) {
+    const agora = Date.now();
+    for (const item of [...tgPerguntasPendentes.values()].reverse()) {
+      if (!item.resolvida && agora - item.criadaEm <= 15 * 60_000) {
+        offerIdAlvo = item.offerId;
+        break;
+      }
+    }
+  }
+
+  if (!offerIdAlvo) {
+    await enviarMensagemTelegramApi(token, chatId, 'ℹ️ Nenhuma oferta do Sniper aguardando aprovação no momento.', {
+      reply_to_message_id: msg.message_id
+    });
+    return;
+  }
+
+  const ok = await concluirPerguntaSniperViaTelegram({
+    offerId: offerIdAlvo,
+    aprovar,
+    token,
+    chatId,
+    replyToMessageId: msg.message_id
+  });
+  if (!ok) {
+    await enviarMensagemTelegramApi(token, chatId, 'ℹ️ Esta oferta já foi finalizada ou removida.', {
+      reply_to_message_id: msg.message_id
+    });
+  }
+}
+
+async function executarLoopPollingTelegram(minhaChave, token, chatId) {
+  tgEstadoPolling.rodando = true;
+  let backoffMs = 2500;
+  try {
+    // Descarta fila antiga ao ligar para evitar que "sim" antigo dispare compra acidental
+    const acInicial = new AbortController();
+    tgEstadoPolling.abortController = acInicial;
+    const dreno = await chamarTelegramApi(token, `getUpdates?timeout=0&limit=100&offset=${tgEstadoPolling.offset || 0}`, null, {
+      signal: acInicial.signal
+    });
+    if (dreno.ok && Array.isArray(dreno.result) && dreno.result.length) {
+      const ultimoId = dreno.result[dreno.result.length - 1]?.update_id;
+      if (Number.isFinite(Number(ultimoId))) tgEstadoPolling.offset = Number(ultimoId) + 1;
+    }
+
+    while (tgEstadoPolling.ativo && !tgEstadoPolling.pausadoDeteccao && tgEstadoPolling.chave === minhaChave) {
+      const ac = new AbortController();
+      tgEstadoPolling.abortController = ac;
+      const allowed = encodeURIComponent(JSON.stringify(['message', 'callback_query']));
+      const r = await chamarTelegramApi(
+        token,
+        `getUpdates?timeout=25&limit=20&offset=${tgEstadoPolling.offset}&allowed_updates=${allowed}`,
+        null,
+        { signal: ac.signal }
+      );
+      if (r.abortado || !tgEstadoPolling.ativo || tgEstadoPolling.chave !== minhaChave) break;
+      if (!r.ok) {
+        const espera = r.status === 409 ? 6000 : backoffMs;
+        backoffMs = Math.min(15000, Math.round(backoffMs * 1.5));
+        await new Promise((res) => setTimeout(res, espera));
+        continue;
+      }
+      backoffMs = 2500;
+      const lista = Array.isArray(r.result) ? r.result : [];
+      for (const upd of lista) {
+        if (Number.isFinite(Number(upd?.update_id))) {
+          tgEstadoPolling.offset = Math.max(tgEstadoPolling.offset, Number(upd.update_id) + 1);
+        }
+        await processarAtualizacaoTelegram(upd, token, chatId);
+      }
+    }
+  } finally {
+    tgEstadoPolling.abortController = null;
+    tgEstadoPolling.rodando = false;
+  }
+}
+
+function pararPollingTelegram() {
+  tgEstadoPolling.ativo = false;
+  tgEstadoPolling.chave = '';
+  try { tgEstadoPolling.abortController?.abort(); } catch {}
+  tgEstadoPolling.abortController = null;
+}
+
+function sincronizarPollingTelegram() {
+  const tg = config?.telegram || {};
+  const token = String(tg.token || '').trim();
+  const chatId = String(tg.chatId || '').trim();
+  const deveRodar = Boolean(tg.ativo && tg.aprovarSniperTelegram && token && chatId && !tgEstadoPolling.pausadoDeteccao);
+  if (!deveRodar) {
+    pararPollingTelegram();
+    return;
+  }
+  const novaChave = `${token}|${chatId}`;
+  if (tgEstadoPolling.ativo && tgEstadoPolling.chave === novaChave && tgEstadoPolling.rodando) return;
+  if (tgEstadoPolling.chave !== novaChave) {
+    pararPollingTelegram();
+    tgEstadoPolling.offset = 0;
+  }
+  tgEstadoPolling.ativo = true;
+  tgEstadoPolling.chave = novaChave;
+  if (!tgEstadoPolling.rodando) {
+    executarLoopPollingTelegram(novaChave, token, chatId).catch((err) => {
+      console.warn('[Telegram] Erro no polling do bot:', err?.message || err);
+    });
   }
 }
 
 ipcMain.handle('telegram:detectarChat', async (_e, token) => {
   const tk = String(token || '').trim();
   if (!tk) return { ok: false, motivo: 'Cole o Token do Bot antes de detectar.' };
+  tgEstadoPolling.pausadoDeteccao = true;
+  try { tgEstadoPolling.abortController?.abort(); } catch {}
+  await new Promise((res) => setTimeout(res, 150));
   try {
-    const res = await fetch(`https://api.telegram.org/bot${encodeURIComponent(tk)}/getUpdates?limit=15`);
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok || !json.ok) return { ok: false, motivo: json.description || `HTTP ${res.status}` };
-    const lista = Array.isArray(json.result) ? json.result : [];
+    const r = await chamarTelegramApi(tk, 'getUpdates?limit=15');
+    if (!r.ok) return { ok: false, motivo: r.motivo };
+    const lista = Array.isArray(r.result) ? r.result : [];
     for (let k = lista.length - 1; k >= 0; k--) {
       const msg = lista[k]?.message || lista[k]?.channel_post || lista[k]?.my_chat_member;
       const chat = msg?.chat;
@@ -894,6 +1143,9 @@ ipcMain.handle('telegram:detectarChat', async (_e, token) => {
     return { ok: false, motivo: 'Nenhuma mensagem encontrada. Mande /start para o bot (ou escreva no grupo com o bot) e tente de novo.' };
   } catch (err) {
     return { ok: false, motivo: err.message || 'Erro ao consultar Telegram' };
+  } finally {
+    tgEstadoPolling.pausadoDeteccao = false;
+    sincronizarPollingTelegram();
   }
 });
 
@@ -902,6 +1154,47 @@ ipcMain.handle('telegram:enviar', async (_e, dados = {}) => {
   const token = dados.token != null ? dados.token : tg.token;
   const chatId = dados.chatId != null ? dados.chatId : tg.chatId;
   return enviarMensagemTelegramApi(token, chatId, dados.texto || '');
+});
+
+ipcMain.handle('telegram:perguntarSniper', async (_e, dados = {}) => {
+  const tg = config?.telegram || {};
+  const token = String(dados.token != null ? dados.token : tg.token || '').trim();
+  const chatId = String(dados.chatId != null ? dados.chatId : tg.chatId || '').trim();
+  const offerId = String(dados.offerId || '').trim();
+  if (!token || !chatId || !offerId || !dados.texto) return { ok: false, motivo: 'Dados incompletos.' };
+  limparPerguntasExpiradasTelegram();
+  const r = await enviarMensagemTelegramApi(token, chatId, dados.texto, {
+    reply_markup: {
+      inline_keyboard: [[
+        { text: '✅ Comprar', callback_data: `sniper_ok:${offerId}` },
+        { text: '❌ Ignorar', callback_data: `sniper_no:${offerId}` }
+      ]]
+    }
+  });
+  if (!r.ok) return r;
+  tgPerguntasPendentes.set(offerId, {
+    offerId,
+    messageId: r.messageId,
+    chatId,
+    token,
+    nome: String(dados.nome || ''),
+    precoStr: String(dados.precoStr || ''),
+    criadaEm: Date.now(),
+    resolvida: false
+  });
+  if (r.messageId) tgMsgParaOffer.set(String(r.messageId), offerId);
+  sincronizarPollingTelegram();
+  return { ok: true, messageId: r.messageId };
+});
+
+ipcMain.handle('telegram:atualizarPerguntaSniper', async (_e, dados = {}) => {
+  const offerId = String(dados.offerId || '').trim();
+  const item = tgPerguntasPendentes.get(offerId);
+  if (!item || item.resolvida) return { ok: false };
+  item.resolvida = true;
+  item.criadaEm = Date.now();
+  removerBotoesPerguntaTelegram(item.token, item.chatId, item.messageId);
+  return { ok: true };
 });
 
 async function limparCacheParticao(particao) {
@@ -948,6 +1241,7 @@ async function iniciarApp() {
   if (config.painelCelular && config.painelCelular.ativo) {
     painelCelular.ligar().then((r) => { if (!r.ligado) gravarPainelCelular(false); });
   }
+  sincronizarPollingTelegram();
 }
 
 app.whenReady().then(() => {

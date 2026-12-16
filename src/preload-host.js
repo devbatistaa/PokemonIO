@@ -48,5 +48,8 @@ contextBridge.exposeInMainWorld('central', {
   onNotificacaoClicada: (cb) => ipcRenderer.on('notificacao:clicada', (_e, dados) => cb(dados)),
   limparCacheConta: (i) => ipcRenderer.invoke('conta:limparCache', i),
   detectarChatTelegram: (token) => ipcRenderer.invoke('telegram:detectarChat', token),
-  enviarTelegram: (dados) => ipcRenderer.invoke('telegram:enviar', dados)
+  enviarTelegram: (dados) => ipcRenderer.invoke('telegram:enviar', dados),
+  perguntarSniperTelegram: (dados) => ipcRenderer.invoke('telegram:perguntarSniper', dados),
+  atualizarPerguntaSniperTelegram: (dados) => ipcRenderer.invoke('telegram:atualizarPerguntaSniper', dados),
+  onAcaoTelegramSniper: (cb) => ipcRenderer.on('telegram:acaoSniper', (_e, d) => cb(d))
 });

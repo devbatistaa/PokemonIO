@@ -85,12 +85,101 @@ function notificarTelegramEvento(i, tipo, dados) {
   }
 
   if (tipo === 'sugestao') {
+    if (tg.aprovarSniperTelegram) return; // Pergunta completa com botões é enviada em receberSugestao()
     if (!tg.notificarSniper || dados?.regraId === 'radar') return;
     const precoStr = `${Number(dados?.preco || 0).toLocaleString('pt-BR')} ${dados?.moeda === 'orb' ? 'Gemas' : 'Coins'}`;
     window.central.enviarTelegram({ texto: `${contaNome} - 🎯 Sniper: ${dados?.nome || 'Oferta'} por ${precoStr}` });
   }
 }
 window.notificarTelegramEvento = notificarTelegramEvento;
+
+const relatorioTgEstado = {
+  timer: null,
+  snapshots: [null, null, null, null]
+};
+
+function garantirSnapshotRelatorio(i, tel) {
+  if (!tel || !window.RelatorioTelegram) return;
+  const atual = relatorioTgEstado.snapshots[i];
+  const inicioTel = Number(tel.inicio) || 0;
+  if (!atual || (atual.inicioSessao && inicioTel && atual.inicioSessao !== inicioTel)) {
+    relatorioTgEstado.snapshots[i] = window.RelatorioTelegram.criarSnapshot(tel);
+  }
+}
+
+function registrarDropNoRelatorio(i, nome, qtd = 1) {
+  if (!nome || !(Number(qtd) > 0)) return;
+  const tel = window.contas?.[i]?.estado?.tel;
+  if (!relatorioTgEstado.snapshots[i]) {
+    relatorioTgEstado.snapshots[i] = window.RelatorioTelegram
+      ? window.RelatorioTelegram.criarSnapshot(tel)
+      : { em: Date.now(), inicioSessao: Number(tel?.inicio) || 0, drops: {}, extras: {} };
+  }
+  const ex = relatorioTgEstado.snapshots[i].extras || (relatorioTgEstado.snapshots[i].extras = {});
+  ex[nome] = (Number(ex[nome]) || 0) + (Number(qtd) || 1);
+}
+
+async function enviarRelatorioTelegram({ manual = false, token = null, chatId = null } = {}) {
+  const tg = window.config?.telegram || {};
+  const tk = token != null ? token : tg.token;
+  const cid = chatId != null ? chatId : tg.chatId;
+  if (!tk || !cid || !window.central?.enviarTelegram || !window.RelatorioTelegram) {
+    return { ok: false, motivo: 'Configure o Token e o Chat ID do Telegram primeiro.' };
+  }
+  if (!manual && (!tg.ativo || !tg.relatorioAtivo)) {
+    return { ok: false, motivo: 'Relatório periódico desativado.' };
+  }
+
+  const agora = Date.now();
+  const intervaloMin = Math.max(15, Number(tg.relatorioIntervaloMin) || 60);
+  const contasInfo = [0, 1, 2, 3].map((idx) => {
+    const c = window.contas?.[idx];
+    const e = c?.estado || {};
+    const tel = e.tel || null;
+    const nomeCfg = window.config?.contas?.[idx]?.nome;
+    const nome = (nomeCfg && !/^Conta \d+$/i.test(nomeCfg)) ? nomeCfg : (tel?.nick || nomeCfg || `Conta ${idx + 1}`);
+    const habilitada = !Array.isArray(tg.contas) || tg.contas[idx] !== false;
+    return {
+      idx,
+      nome,
+      habilitada,
+      conectado: Boolean(e.conectado),
+      tel,
+      snapshot: relatorioTgEstado.snapshots[idx]
+    };
+  });
+
+  const texto = window.RelatorioTelegram.formatarRelatorioTelegram({ contasInfo, intervaloMin, agora });
+  const r = await window.central.enviarTelegram({ token: tk, chatId: cid, texto });
+  if (r?.ok && !manual) {
+    for (const item of contasInfo) {
+      if (item.conectado && item.tel) {
+        relatorioTgEstado.snapshots[item.idx] = window.RelatorioTelegram.criarSnapshot(item.tel, agora);
+      }
+    }
+  }
+  return r;
+}
+
+function reiniciarRelatorioTelegram() {
+  if (relatorioTgEstado.timer) {
+    clearInterval(relatorioTgEstado.timer);
+    relatorioTgEstado.timer = null;
+  }
+  const tg = window.config?.telegram;
+  if (!tg || !tg.ativo || !tg.relatorioAtivo || !tg.token || !tg.chatId) return;
+  const intervaloMs = Math.max(15, Number(tg.relatorioIntervaloMin) || 60) * 60_000;
+  for (let i = 0; i < 4; i++) {
+    const tel = window.contas?.[i]?.estado?.tel;
+    if (tel) garantirSnapshotRelatorio(i, tel);
+  }
+  relatorioTgEstado.timer = setInterval(() => {
+    enviarRelatorioTelegram({ manual: false });
+  }, intervaloMs);
+}
+
+window.reiniciarRelatorioTelegram = reiniciarRelatorioTelegram;
+window.enviarRelatorioTelegramAgora = (opts = {}) => enviarRelatorioTelegram({ ...opts, manual: true });
 
 function aoMotor(i, tipo, dados) {
   const conta = window.contas?.[i];
@@ -110,6 +199,7 @@ function aoMotor(i, tipo, dados) {
     const prevBuffs = conta.estado?.tel?.buffs;
     const prevAtivoNivel = Number(conta.estado?.tel?.ativo?.nivel) || 0;
     conta.estado = { ...dados, recebidoEm: Date.now() };
+    if (dados.conectado && dados.tel) garantirSnapshotRelatorio(i, dados.tel);
     if (conta.info) {
       conta.info.textContent = dados.conectado
         ? `${window.fmt(dados.gold)} Coins · ${window.fmt(dados.gemas)} Gemas · ${window.fmt(dados.diamantes)} 💎` +
@@ -151,6 +241,8 @@ function aoMotor(i, tipo, dados) {
         }
       }
       if (typeof window.desenharHunts === 'function') window.desenharHunts();
+    } else if (document.querySelector('#vista-hunts.ativa') && !document.querySelector('#hunts-painel-sessao')?.hidden && Number(document.querySelector('#hunts-conta')?.value) === i) {
+      if (typeof window.desenharSessaoAoVivoHunts === 'function') window.desenharSessaoAoVivoHunts(i);
     }
   } else if (tipo === 'captura') {
     if (dados.desligou && window.config?.captura?.contas?.[i]) {
@@ -192,6 +284,7 @@ function aoMotor(i, tipo, dados) {
       });
     }
   } else if (tipo === 'dropRaro') {
+    registrarDropNoRelatorio(i, dados?.nome || dados?.categoria || 'Item Raro', dados?.qtd || 1);
     notificarTelegramEvento(i, tipo, dados);
     const contaNome = window.config?.contas?.[i]?.nome || `Conta ${i + 1}`;
     window.Sons?.tocarSom('dropRaro');
@@ -285,20 +378,18 @@ function aoMotor(i, tipo, dados) {
     if (typeof window.receberLives === 'function') window.receberLives(i, dados);
   } else if (tipo === 'pacoteMercadoEnviado') {
     window.central?.salvarDebugMercado?.({ conta: i, ...dados });
-    if (typeof window.adicionarLog === 'function') {
-      window.adicionarLog(i, {
-        nivel: 'info',
-        msg: `📦 [Mercado] Pacote enviado: ${dados.pacote?.t || 'anúncio'}`
-      });
-    }
   } else if (tipo === 'vagasLoja') {
     if (!conta.mercado) conta.mercado = {};
     conta.mercado.vagasAtivas = Number(dados.ativas) || 0;
     conta.mercado.limiteVagas = Number(dados.limite) || 3;
     conta.mercado.anuncios = Array.isArray(dados.anuncios) ? dados.anuncios : [];
     if (typeof window.desenharDockContas === 'function') window.desenharDockContas();
+    if (typeof window.desenharMeusAnuncios === 'function') window.desenharMeusAnuncios();
+  } else if (tipo === 'ofertasItem') {
+    if (typeof window.receberOfertasItem === 'function') window.receberOfertasItem(i, dados);
   } else if (tipo === 'log') {
     if (typeof window.adicionarLog === 'function') window.adicionarLog(i, dados);
+    if (typeof window.notificarLogTelegramCompra === 'function') window.notificarLogTelegramCompra(i, dados);
     if (['disparo', 'comprado', 'recusado', 'agendado'].includes(dados.nivel)) {
       conta.ultimoSniper = dados;
       if (typeof window.pedirDashboard === 'function') window.pedirDashboard();
@@ -386,6 +477,9 @@ function atualizarResumo() {
     if (window.Sons && window.config?.som?.volume != null) {
       window.Sons.aplicarVolume(window.config.som.volume ?? 0.7);
     }
+    if (typeof window.aplicarTemaInterface === 'function') {
+      window.aplicarTemaInterface(window.config?.tema || 'nexo');
+    }
 
     window.central?.onNotificacaoClicada?.(({ focar }) => {
       if (focar && typeof window.irPara === 'function') window.irPara(focar);
@@ -407,6 +501,7 @@ function atualizarResumo() {
     if (typeof window.enviarSniper === 'function') window.enviarSniper();
     if (typeof window.montarConfig === 'function') window.montarConfig();
     if (typeof window.montarEscala === 'function') window.montarEscala();
+    if (typeof window.montarTema === 'function') window.montarTema();
     if (typeof window.montarConfigSom === 'function') window.montarConfigSom();
     if (typeof window.montarCaptura === 'function') window.montarCaptura();
     if (typeof window.montarTopCatch === 'function') window.montarTopCatch();
@@ -434,10 +529,20 @@ function atualizarResumo() {
 
     if (typeof window.desenharDashboard === 'function') {
       window.desenharDashboard();
-      setInterval(window.desenharDashboard, 1000);
+      setInterval(() => {
+        if (typeof window.atualizarRelogioDashboard === 'function') window.atualizarRelogioDashboard();
+      }, 1000);
     }
 
     if (typeof window.mostrarNovidades === 'function') window.mostrarNovidades();
+    reiniciarRelatorioTelegram();
+
+    window.central?.onAcaoTelegramSniper?.((acao) => {
+      if (!acao || !acao.offerId) return;
+      if (typeof window.resolverSugestaoTelegram === 'function') {
+        window.resolverSugestaoTelegram(acao.offerId, Boolean(acao.aprovar));
+      }
+    });
 
     // Botões de controle da janela (minimizar, maximizar, fechar)
     for (const b of document.querySelectorAll('.janela-botoes button')) {

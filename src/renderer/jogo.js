@@ -73,15 +73,17 @@ function montarContas() {
     });
 
     webview.addEventListener('did-fail-load', (ev) => {
-      if (ev.errorCode === -3) return; // ERR_ABORTED normal em redirecionamento
+      if (ev.isMainFrame === false || ev.errorCode === -3 || ev.errorCode === -30) return;
       if (typeof window.adicionarLog === 'function') {
         window.adicionarLog(i, { nivel: 'erro', msg: `[Jogo] Falha ao carregar página (${ev.errorCode}): ${ev.errorDescription || ''}` });
       }
     });
 
     webview.addEventListener('console-message', (ev) => {
+      const msg = String(ev.message || '');
+      if (/Content Security Policy|facebook\.com/i.test(msg)) return;
       if (ev.level >= 3 && typeof window.adicionarLog === 'function') {
-        window.adicionarLog(i, { nivel: 'aviso', msg: `[Jogo Console] ${String(ev.message || '').slice(0, 220)}` });
+        window.adicionarLog(i, { nivel: 'aviso', msg: `[Jogo Console] ${msg.slice(0, 220)}` });
       }
     });
 

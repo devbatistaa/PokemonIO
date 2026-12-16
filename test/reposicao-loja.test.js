@@ -158,5 +158,21 @@ describe('Reposição na loja: revive', () => {
     assert.equal(registro.total, 50 * PRECO_REVIVE);
     assert.equal(registro.moeda, 'gold');
   });
+
+  test('protege reservaCoins e não compra se saldo restante ficar abaixo da reserva', async () => {
+    const m = await criarMotor();
+    m.pacote({ t: 'estado', gold: 100_000, items: { [REVIVE]: 5 } });
+    m.comando({
+      tipo: 'captura',
+      ativo: false,
+      modo: 'capturar',
+      ballId: 1,
+      reservaCoins: 80_000,
+      reposicao: { revive: { ativo: true, id: REVIVE, abaixoDe: 20, qtd: 50, limite: 0 } }
+    });
+    m.avancar(3000);
+    assert.deepEqual(compras(m), []);
+    assert.match(reposicaoRevive(m).aviso, /Reserva de 80\.000 Coins ativa/);
+  });
 });
 

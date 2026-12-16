@@ -492,6 +492,16 @@ function criarBarraContasSugestao(s, aoTrocar) {
   );
 }
 
+let _sugestoesPendenteRaf = false;
+function agendarDesenharSugestoes() {
+  if (_sugestoesPendenteRaf) return;
+  _sugestoesPendenteRaf = true;
+  requestAnimationFrame(() => {
+    _sugestoesPendenteRaf = false;
+    desenharSugestoes();
+  });
+}
+
 function receberSugestao(i, s) {
   const existente = sugestoesPendentes.find((x) => x.id === s.id);
   if (existente) {
@@ -500,7 +510,7 @@ function receberSugestao(i, s) {
     existente.contas.push(i);
     existente.contas.sort((a, b) => a - b);
     celularSujo.mercado = true;
-    desenharSugestoes();
+    agendarDesenharSugestoes();
     return;
   }
   sugestoesPendentes.unshift({
@@ -511,7 +521,7 @@ function receberSugestao(i, s) {
     offset: Date.now() - (s.agoraServidor || Date.now())
   });
   celularSujo.mercado = true;
-  desenharSugestoes();
+  agendarDesenharSugestoes();
 
   if (s.regraId === 'radar') return;
 
@@ -528,9 +538,69 @@ function receberSugestao(i, s) {
     tag: `sugestao_${s.id}`,
     focar: 'sniper'
   });
+
+  const tg = config?.telegram;
+  if (tg && tg.ativo && tg.aprovarSniperTelegram && tg.token && tg.chatId && window.central?.perguntarSniperTelegram) {
+    const contaTgAtiva = !Array.isArray(tg.contas) || tg.contas[i] !== false;
+    if (contaTgAtiva) {
+      let sParaTg = s;
+      if (ehPokemon) {
+        const avaliado = window.PokemonCalc?.avaliarPokemon ? window.PokemonCalc.avaliarPokemon(s) : null;
+        const notaFinal = avaliado ? avaliado.notaFinal : (Number(s.notaFinal) || Number(s.nota) || 0);
+        const estMercado = window.PokemonCalc?.estimarValorMercado ? window.PokemonCalc.estimarValorMercado(avaliado || s, 0) : null;
+        const linhasHist = window.historicoGlobal instanceof Map ? [...window.historicoGlobal.values()] : [];
+        const mediaMercadoPokemon = window.RelatorioTelegram?.resumirMediaPokemonHistorico
+          ? window.RelatorioTelegram.resumirMediaPokemonHistorico(linhasHist, s.nome)
+          : null;
+        const esp = window.PokemonCalc?.ESPECIES?.[Number(s.speciesId)] || null;
+        const tipos = Array.isArray(esp?.tipos) && esp.tipos.length
+          ? esp.tipos
+          : (Array.isArray(avaliado?.melhorFormaFinal?.tipos) && avaliado.melhorFormaFinal.tipos.length ? avaliado.melhorFormaFinal.tipos : (s.tipos || []));
+        const tiposFinais = Array.isArray(avaliado?.melhorFormaFinal?.tipos) ? avaliado.melhorFormaFinal.tipos : [];
+        const funcao = s.funcao || avaliado?.funcao || null;
+        const tierMain = window.PokemonCalc?.classificarTierMainNascimento
+          ? window.PokemonCalc.classificarTierMainNascimento({ ...s, melhorFormaFinal: avaliado?.melhorFormaFinal, funcao })
+          : null;
+        sParaTg = { ...s, notaFinal, estMercado, mediaMercadoPokemon, tipos, tiposFinais, funcao, tierMain };
+      }
+      const textoTg = window.RelatorioTelegram?.formatarPerguntaSniperTelegram
+        ? window.RelatorioTelegram.formatarPerguntaSniperTelegram(sParaTg, contaNome)
+        : `🎯 ${contaNome} — Sniper achou ${s.nome} por ${precoStr}. Deseja comprar?`;
+      window.central.perguntarSniperTelegram({
+        offerId: String(s.id),
+        nome: s.nome || 'Oferta',
+        precoStr,
+        texto: textoTg
+      });
+    }
+  }
 }
 
-function resolverSugestao(s, aprovar) {
+const comprasAprovadasTelegram = new Map();
+
+function enviarRetornoCompraTelegram(texto) {
+  const tg = config?.telegram;
+  if (!texto || !tg || !tg.ativo || !tg.token || !tg.chatId || !window.central?.enviarTelegram) return;
+  window.central.enviarTelegram({ texto });
+}
+
+function limparComprasAprovadasTelegramExpiradas() {
+  const corte = Date.now() - 15 * 60_000;
+  for (const [id, reg] of comprasAprovadasTelegram) {
+    if (reg.criadaEm < corte) comprasAprovadasTelegram.delete(id);
+  }
+}
+
+function notificarLogTelegramCompra(i, dados) {
+  if (!dados || dados.id == null) return;
+  if (dados.nivel !== 'aviso' && dados.nivel !== 'erro') return;
+  const reg = comprasAprovadasTelegram.get(String(dados.id));
+  if (!reg || reg.finalizado) return;
+  reg.finalizado = true;
+  enviarRetornoCompraTelegram(`⚠️ ${nomeContaSniper(i)} — ${dados.msg || `Falha na compra de ${reg.nome}.`}`);
+}
+
+function resolverSugestao(s, aprovar, origem = 'pc') {
   const contasLista = contasDaSugestao(s);
   if (aprovar) {
     if (s.ambos && contasLista.length > 1) {
@@ -555,8 +625,50 @@ function resolverSugestao(s, aprovar) {
   }
   const k = sugestoesPendentes.indexOf(s);
   if (k >= 0) sugestoesPendentes.splice(k, 1);
+  if (origem !== 'telegram') {
+    window.central?.atualizarPerguntaSniperTelegram?.({ offerId: String(s.id) });
+  }
   celularSujo.mercado = true;
   desenharSugestoes();
+}
+
+function resolverSugestaoTelegram(offerId, aprovar) {
+  const chaveId = String(offerId);
+  const s = sugestoesPendentes.find((x) => String(x.id) === chaveId);
+  if (!s) {
+    if (aprovar) {
+      enviarRetornoCompraTelegram(`⚠️ A oferta #${chaveId} já expirou ou foi removida antes da compra.`);
+    }
+    return false;
+  }
+  if (aprovar) {
+    const contasLista = contasDaSugestao(s);
+    const temPronta = (s.ambos && contasLista.length > 1)
+      ? contasLista.some((idx) => contas[idx]?.pronta)
+      : Boolean(contas[s.conta]?.pronta);
+    if (!temPronta) {
+      enviarRetornoCompraTelegram(`⚠️ ${nomeContaSniper(s.conta)} está desconectada; não foi possível comprar ${s.nome}.`);
+      return false;
+    }
+    const contasAlvo = (s.ambos && contasLista.length > 1) ? contasLista.filter((idx) => contas[idx]?.pronta) : [s.conta];
+    limparComprasAprovadasTelegramExpiradas();
+    comprasAprovadasTelegram.set(chaveId, {
+      offerId: chaveId,
+      nome: s.nome,
+      conta: s.conta,
+      contasPendentes: new Set(contasAlvo),
+      criadaEm: Date.now(),
+      entrouSorteioEnviado: false,
+      finalizado: false
+    });
+  }
+  adicionarLog(s.conta, {
+    em: Date.now(),
+    nivel: aprovar ? 'agendado' : 'aviso',
+    msg: `📱 [Telegram] ${aprovar ? 'Compra aprovada' : 'Oferta ignorada'}: ${s.nome}`
+  });
+  resolverSugestao(s, Boolean(aprovar), 'telegram');
+  return true;
 }
 
 function abrirDetalhesPokemon(s) {
@@ -668,12 +780,18 @@ function abrirDetalhesPokemon(s) {
     const fatias = window.PokemonCalc?.fatiasNascimentoPorStat
       ? window.PokemonCalc.fatiasNascimentoPorStat({ ...s, ivs: ivs || s.ivs })
       : [];
+    const tierMainDet = window.PokemonCalc?.classificarTierMainNascimento
+      ? window.PokemonCalc.classificarTierMainNascimento({ ...s, ivs: ivs || s.ivs, melhorFormaFinal: avaliado?.melhorFormaFinal, funcao })
+      : null;
     let pesosEl = null;
     if (fatias.length > 0) {
       const top = fatias[0];
       const maxPct = Math.max(0.01, top.pct);
       pesosEl = el('div', { class: 'det-secao-bloco det-bloco-pesos' },
         el('div', { class: 'det-subtitulo-secao' }, '⚖️ Peso de cada stat na nota'),
+        tierMainDet ? el('div', { class: 'det-pesos-chamada', style: `color: ${tierMainDet.cor}; font-weight: 700; margin-bottom: 4px;` },
+          `🌟 Tier Main (${tierMainDet.statChave} de Nascimento na Evolução Final): ${tierMainDet.valor} — ${tierMainDet.rotulo} (${tierMainDet.faixa})`
+        ) : null,
         el('div', { class: 'det-pesos-chamada' },
           `${ROTULO_STAT_CURTO[top.key] || top.key} pesa mais nesta espécie (${Math.round(top.pct * 100)}% da soma de nascimento).`
         ),
@@ -906,10 +1024,12 @@ function ofertaBateFiltros(s, filtros) {
     if (f === 'tm' && categoriaDoItemOferta(s) === 'tm') return true;
     if (f === 'item' && (!Number(s.speciesId) || s.itemId || s.tipoRegra === 'item')) return true;
     if (f === 'pokemon' && Number(s.speciesId) > 0) return true;
+    if (f === 'vender' && s.tipoRegra === 'flip') return true;
     if (['tank', 'dano_atk', 'dano_spatk', 'dano_misto'].includes(f)) {
       if (Number(s.speciesId)) {
         const avaliado = window.PokemonCalc?.avaliarPokemon ? window.PokemonCalc.avaliarPokemon(s) : null;
-        if ((s.funcao || avaliado?.funcao) === f) return true;
+        const fnId = (typeof s.funcao === 'object' ? s.funcao?.id : s.funcao) || avaliado?.funcao?.id || avaliado?.funcao;
+        if (fnId === f) return true;
       }
     }
   }
@@ -937,9 +1057,29 @@ function desenharCardSugestao(s) {
     const fatiasCard = window.PokemonCalc?.fatiasNascimentoPorStat
       ? window.PokemonCalc.fatiasNascimentoPorStat({ ...s, ivs: s.ivs || avaliado?.ivs })
       : [];
-    const resumoPesos = fatiasCard.length
-      ? `⚖️ Peso: ${fatiasCard.slice(0, 3).map((f) => `${ROTULO_STAT_CURTO[f.key] || f.key} ${Math.round(f.pct * 100)}%`).join(' · ')}`
+    const tierMainCard = window.PokemonCalc?.classificarTierMainNascimento
+      ? window.PokemonCalc.classificarTierMainNascimento({ ...s, ivs: s.ivs || avaliado?.ivs, melhorFormaFinal: avaliado?.melhorFormaFinal, funcao })
+      : null;
+    const pesoPrincipalStr = fatiasCard.length
+      ? `⚖️ ${fatiasCard.slice(0, 3).map((f) => `${ROTULO_STAT_CURTO[f.key] || f.key} ${Math.round(f.pct * 100)}%`).join(' · ')}`
       : '';
+    const resumoPesos = [
+      tierMainCard ? `🌟 ${tierMainCard.statChave} ${tierMainCard.valor} (${tierMainCard.rotulo})` : '',
+      pesoPrincipalStr
+    ].filter(Boolean).join(' · ');
+    const precoCoins = s.moeda === 'gold' ? Number(s.preco) : Number(s.preco) * (window.PokemonCalc?.COTACAO_COINS_POR_GEMA || 2_400_000);
+    const estCard = window.PokemonCalc?.estimarValorMercado ? window.PokemonCalc.estimarValorMercado(avaliado || s, precoCoins) : null;
+    const eqCard = contas[s.conta]?.controle?.equipe || [];
+    const destCard = window.PokemonCalc?.analisarDestinoPokemon
+      ? window.PokemonCalc.analisarDestinoPokemon({ pokemon: avaliado || s, equipe: eqCard, margemPct: 15, taxaMercadoPct: window.PokemonCalc?.TAXA_MERCADO_PADRAO || 15, precoCompra: precoCoins, corteTime: 5 })
+      : null;
+    let seloOportunidade = null;
+    if (destCard?.acao === 'manter') {
+      seloOportunidade = el('span', { class: 'sug-revisao-tag-decisao manter' }, '🌟 Melhora o Time');
+    } else if (estCard && precoCoins > 0 && estCard.minCoins > precoCoins) {
+      const pctLucro = Math.round(((estCard.minCoins - precoCoins) / precoCoins) * 100);
+      if (pctLucro >= 10) seloOportunidade = el('span', { class: 'sug-revisao-tag-decisao vender' }, `💰 Flip +${pctLucro}%`);
+    }
 
     return el('div', {
       class: 'sugestao-revisao card-sugestao-compacto',
@@ -957,7 +1097,8 @@ function desenharCardSugestao(s) {
           el('div', { class: 'sug-revisao-badges' },
             funcao ? el('span', { class: `calc-badge-funcao funcao-${funcao.id}`, style: 'font-size: 10px; padding: 1px 6px;' }, funcao.rotulo) : null,
             avaliado?.temMega ? el('span', { class: 'det-badge-mega-mini' }, '🔮 Mega') : null,
-            (avaliado?.formasFinais?.length || 0) > 1 ? el('span', { class: 'det-badge-formas-mini' }, `🔀 ${avaliado.formasFinais.length} Formas`) : null
+            (avaliado?.formasFinais?.length || 0) > 1 ? el('span', { class: 'det-badge-formas-mini' }, `🔀 ${avaliado.formasFinais.length} Formas`) : null,
+            seloOportunidade
           )
         )
       ),
@@ -974,7 +1115,11 @@ function desenharCardSugestao(s) {
       el('div', { class: 'sug-dica-clique' }, '🔍 Clique no card para ver detalhes completos'),
       el('div', { class: 'sug-revisao-rodape' },
         el('div', { class: 'sug-revisao-preco-box' },
-          el('small', { class: 'sug-revisao-preco-label' }, quando),
+          el('small', {
+            class: 'sug-revisao-preco-label',
+            'data-sniper-timer': s.compravelEm ? String(s.compravelEm) : '',
+            'data-sniper-offset': String(s.offset || 0)
+          }, quando),
           el('b', { class: 'sug-revisao-preco-val' }, `${Number(s.preco).toLocaleString('pt-BR')} ${s.moeda === 'orb' ? 'Gemas' : 'Coins'}`)
         ),
         el('div', { class: 'sug-revisao-botoes' },
@@ -1030,6 +1175,9 @@ function desenharSugestoes() {
   }
   const listaTodas = sugestoesPendentes;
   let listaSniper = listaTodas.filter((x) => x.regraId !== 'radar');
+  if (typeof abaSniperAtual === 'number') {
+    listaSniper = listaSniper.filter((s) => contasDaSugestao(s).includes(abaSniperAtual));
+  }
 
   if (!filtrosFuncaoSniper.has('todas')) {
     listaSniper = listaSniper.filter((s) => ofertaBateFiltros(s, filtrosFuncaoSniper));
@@ -1046,9 +1194,28 @@ function desenharSugestoes() {
 
   const contagemSniperEl = $('#contagem-sugestoes-sniper');
   if (contagemSniperEl) contagemSniperEl.textContent = listaSniper.length ? `(${listaSniper.length})` : '';
+  const badgeAbaOfertas = $('#sniper-badge-ofertas-aba');
+  if (badgeAbaOfertas) {
+    badgeAbaOfertas.textContent = String(listaSniper.length);
+    badgeAbaOfertas.hidden = !listaSniper.length;
+  }
+
+  const ordem = $('#sniper-ordem-oferta')?.value || 'recentes';
+  if (ordem === 'tempo') {
+    listaSniper = [...listaSniper].sort((a, b) => {
+      const fa = a.compravelEm ? Math.max(0, a.compravelEm - (Date.now() - (a.offset || 0))) : 0;
+      const fb = b.compravelEm ? Math.max(0, b.compravelEm - (Date.now() - (b.offset || 0))) : 0;
+      return fa - fb;
+    });
+  } else if (ordem === 'nota') {
+    listaSniper = [...listaSniper].sort((a, b) => (Number(b.notaFinal || b.nota) || 0) - (Number(a.notaFinal || a.nota) || 0));
+  } else if (ordem === 'preco') {
+    const emCoins = (x) => (x.moeda === 'gold' ? Number(x.preco) : Number(x.preco) * 2_400_000) || 0;
+    listaSniper = [...listaSniper].sort((a, b) => emCoins(a) - emCoins(b));
+  }
 
   const containerSniper = $('#sugestoes-sniper');
-  if (containerSniper) {
+  if (containerSniper && $('#vista-sniper')?.classList.contains('ativa')) {
     if (!listaSniper.length) {
       containerSniper.replaceChildren(el('div', { class: 'vazio-ofertas-card' },
         el('span', { class: 'ico-vazio' }, '🎯'),
@@ -1061,7 +1228,7 @@ function desenharSugestoes() {
   }
 
   const containerMercado = $('#sugestoes');
-  if (containerMercado) {
+  if (containerMercado && $('#vista-mercado')?.classList.contains('ativa')) {
     if (!listaTodas.length) {
       containerMercado.replaceChildren(el('div', { class: 'vazio-ofertas-card' },
         el('span', { class: 'ico-vazio' }, '🎯'),
@@ -1080,15 +1247,33 @@ let abrirModalRegra = () => { };
 let fecharModalRegra = () => { };
 let tabLogAtual = 'tudo';
 
+const ROTULO_TIPO_POKE = {
+  NORMAL: 'Normal', FIRE: 'Fogo', WATER: 'Água', GRASS: 'Planta',
+  ELECTRIC: 'Elétrico', ICE: 'Gelo', FIGHTING: 'Lutador', POISON: 'Veneno',
+  GROUND: 'Terra', FLYING: 'Voador', PSYCHIC: 'Psíquico', BUG: 'Inseto',
+  ROCK: 'Pedra', GHOST: 'Fantasma', DRAGON: 'Dragão', DARK: 'Sombrio',
+  STEEL: 'Aço', FAIRY: 'Fada'
+};
+
 function descreverRegra(r) {
   const partes = [];
   if (r.tipo === 'pokemon') {
+    const tiposSel = Array.isArray(r.tiposPokemon) && r.tiposPokemon.length
+      ? r.tiposPokemon
+      : (r.tipoPokemon ? [r.tipoPokemon] : []);
+    if (tiposSel.length) {
+      partes.push(`tipo: ${tiposSel.map((t) => ROTULO_TIPO_POKE[String(t).toUpperCase()] || t).join('/')}`);
+    }
     if (r.soShiny) partes.push('shiny');
     if (r.soP5) partes.push('P5');
     else if (r.soP4) partes.push('P4+');
     if (r.soMega) partes.push('Mega');
     if (r.soLendario) partes.push('lendário');
     if (r.funcaoDesejada) partes.push(`função: ${r.funcaoDesejada}`);
+    if (r.atkNascimentoMin) {
+      const tInfo = window.PokemonCalc?.classificarValorTierMain?.(r.atkNascimentoMin);
+      partes.push(`Main ${r.atkNascimentoMin}+ (${tInfo?.rotulo || 'Muito Bom+'})`);
+    }
     if (r.notaProjetadaMin) partes.push(`nota final ≥ ${r.notaProjetadaMin}`);
     if (r.ivChaveMin) partes.push(`IV chave ≥ ${r.ivChaveMin}`);
     for (const [rotulo, a, b] of FAIXAS_REGRA) {
@@ -1104,7 +1289,16 @@ function descreverRegra(r) {
     const moeda = { orb: 'Gemas', gold: 'Coins', ambas: 'Coins e Gemas' }[r.moedaMedia || 'orb'];
     partes.push(`≥ ${r.desconto}% abaixo da média em ${moeda}`);
   }
-  partes.push(r.aprovar ? '✋ manual' : '⚡ automático');
+  if (r.aprovar) {
+    partes.push('✋ manual');
+  } else if (r.aprovarApartirGold || r.aprovarApartirGemas) {
+    const lims = [];
+    if (r.aprovarApartirGold) lims.push(`${numBR(r.aprovarApartirGold)} C`);
+    if (r.aprovarApartirGemas) lims.push(`${numBR(r.aprovarApartirGemas)} G`);
+    partes.push(`⚡ auto / ✋ ≥ ${lims.join(' · ')}`);
+  } else {
+    partes.push('⚡ automático');
+  }
   if (r.maxGold) partes.push(`≤ ${numBR(r.maxGold)} C`);
   if (r.maxGemas) partes.push(`≤ ${numBR(r.maxGemas)} G`);
   partes.push(`${r.compradas || 0} compradas`);
@@ -1129,14 +1323,52 @@ function alternarTabLog(tab) {
   }
 }
 
+let filtroRegrasSniper = 'todas';
+let buscaRegrasSniper = '';
+let regrasRecolhidas = false;
+
+function atualizarStatusContaTopo(idx = editando) {
+  const statusEl = $('#sniper-conta-status-topo');
+  if (!statusEl) return;
+  const c = (window.contas || contas)?.[idx];
+  const online = Boolean(c?.estado?.conectado);
+  const gold = typeof c?.estado?.gold === 'number' ? numBR(c.estado.gold) : '0';
+  const gemas = typeof c?.estado?.orbs === 'number' ? numBR(c.estado.orbs) : '0';
+  statusEl.textContent = `${online ? '🟢 Online' : '⚪ Offline'} · 💰 ${gold} Coins · 💎 ${gemas} Gemas`;
+}
+
+function tituloDaRegra(r) {
+  const ehItem = r.tipo === 'item';
+  if (r.nomeRegra && r.nomeRegra.trim()) return r.nomeRegra.trim();
+  if (ehItem) {
+    if (r.todosItens) return '⭐ Todos os Itens do RMT';
+    if (Array.isArray(r.itemIds) && r.itemIds.length > 1) return `🎒 ${r.itemIds.length} Itens Selecionados`;
+    return r.alvo || (r.itemId ? `Item #${r.itemId}` : 'qualquer item do RMT');
+  }
+  if (!r.alvo && !r.especieId && Array.isArray(r.tiposPokemon) && r.tiposPokemon.length) {
+    return `🏷️ ${r.tiposPokemon.map((t) => ROTULO_TIPO_POKE[String(t).toUpperCase()] || t).join(' / ')}`;
+  }
+  if (!r.alvo && !r.especieId && r.atkNascimentoMin) {
+    return `🌟 Main (${r.atkNascimentoMin}+ Nasc.)`;
+  }
+  return r.alvo || (r.especieId ? `Pokémon #${r.especieId}` : 'qualquer espécie');
+}
+
 function desenharRegras() {
   const lista = $('#lista-regras');
   if (!lista) return;
   const badge = $('#contagem-regras-badge');
+  const btnLote = $('#btn-ativar-pausar-lote');
   const i = editando;
   const regras = config?.sniper?.contas?.[i]?.regras || [];
+  const ativas = regras.filter((r) => r.ativa).length;
 
-  if (badge) badge.textContent = `${regras.length} ${regras.length === 1 ? 'regra' : 'regras'}`;
+  atualizarStatusContaTopo(i);
+  if (badge) badge.textContent = `${ativas}/${regras.length} ${regras.length === 1 ? 'ativa' : 'ativas'}`;
+  if (btnLote) {
+    btnLote.disabled = !regras.length;
+    btnLote.textContent = ativas > 0 ? '⏸️ Pausar todas' : '▶️ Ativar todas';
+  }
 
   if (!regras.length) {
     return lista.replaceChildren(el('div', { class: 'vazio-card-regras' },
@@ -1144,6 +1376,41 @@ function desenharRegras() {
       el('strong', {}, 'Nenhuma regra nesta conta'),
       el('p', {}, 'Crie regras para comprar itens ou pokémons automaticamente no mercado.'),
       el('button', { type: 'button', class: 'btn-criar-primeira-regra', onclick: () => abrirModalRegra(null) }, '➕ Criar Primeira Regra')
+    ));
+  }
+
+  const termo = buscaRegrasSniper.trim().toLowerCase();
+  const filtradas = regras.filter((r) => {
+    if (filtroRegrasSniper === 'ativas' && !r.ativa) return false;
+    if (filtroRegrasSniper === 'pausadas' && r.ativa) return false;
+    if (filtroRegrasSniper === 'pokemon' && r.tipo === 'item') return false;
+    if (filtroRegrasSniper === 'item' && r.tipo !== 'item') return false;
+    if (termo) {
+      const texto = `${tituloDaRegra(r)} ${descreverRegra(r)}`.toLowerCase();
+      if (!texto.includes(termo)) return false;
+    }
+    return true;
+  });
+
+  if (!filtradas.length) {
+    return lista.replaceChildren(el('div', { class: 'vazio-card-regras' },
+      el('span', { class: 'ico-vazio' }, '🔍'),
+      el('strong', {}, 'Nenhuma regra encontrada nesse filtro'),
+      el('p', {}, 'Limpe a busca ou mude o filtro para visualizar todas as regras desta conta.'),
+      el('button', {
+        type: 'button',
+        class: 'discreto',
+        onclick: () => {
+          filtroRegrasSniper = 'todas';
+          buscaRegrasSniper = '';
+          const inp = $('#sniper-regras-busca');
+          if (inp) inp.value = '';
+          document.querySelectorAll('#sniper-regras-filtros [data-regra-filtro]').forEach((b) => {
+            b.classList.toggle('ativa', b.dataset.regraFiltro === 'todas');
+          });
+          desenharRegras();
+        }
+      }, 'Limpar filtros')
     ));
   }
 
@@ -1155,43 +1422,64 @@ function desenharRegras() {
     desenharDockContas();
   };
 
-  lista.replaceChildren(...regras.map((r) => {
+  lista.replaceChildren(...filtradas.map((r) => {
     const ehItem = r.tipo === 'item';
     const icone = ehItem ? iconeDaRegra(r) : null;
     const sprite = (!ehItem && r.especieId) ? spriteDaEspecie(r.especieId, 'ico-regra') : null;
-
-    let tituloAlvo = '';
-    if (r.nomeRegra && r.nomeRegra.trim()) tituloAlvo = r.nomeRegra.trim();
-    else if (ehItem) {
-      if (r.todosItens) tituloAlvo = '⭐ Todos os Itens do RMT';
-      else if (Array.isArray(r.itemIds) && r.itemIds.length > 1) tituloAlvo = `🎒 ${r.itemIds.length} Itens Selecionados`;
-      else tituloAlvo = r.alvo || (r.itemId ? `Item #${r.itemId}` : 'qualquer item do RMT');
-    } else {
-      tituloAlvo = r.alvo || (r.especieId ? `Pokémon #${r.especieId}` : 'qualquer espécie');
-    }
+    const tituloAlvo = tituloDaRegra(r);
+    const mostraZerar = (Number(r.compradas) || 0) > 0 || (Number(r.limite) || 0) > 0 || (Number(r.maxQtd) || 0) > 0;
+    const compradas = Number(r.compradas) || 0;
+    const maxQtd = Number(r.maxQtd) || 0;
+    const pctProgresso = maxQtd > 0 ? Math.min(100, Math.round((compradas / maxQtd) * 100)) : 0;
 
     return el('div', { class: 'regra' + (r.ativa ? '' : ' pausada') + (r.id === regraEmEdicao ? ' em-edicao' : '') },
       el('div', { class: 'regra-topo-linha' },
         icone ? el('img', { class: 'ico-regra', src: icone, alt: '' }) : null,
         sprite,
         el('div', { class: 'desc' },
-          el('span', { class: 'alvo-titulo' }, `${ehItem ? '🎒' : '🐾'} ${tituloAlvo}`),
+          el('span', { class: 'alvo-titulo', title: tituloAlvo }, `${ehItem ? '🎒' : '🐾'} ${tituloAlvo}`),
           el('small', {}, descreverRegra(r))
         ),
-        el('span', { class: 'regra-status-badge' }, r.ativa ? 'Ativa' : 'Pausada')
+        el('button', {
+          type: 'button',
+          class: 'regra-status-badge',
+          title: r.ativa ? 'Clique para pausar' : 'Clique para ativar',
+          onclick: () => mudar(r.id, (rs, id) => rs.map((x) => (x.id === id ? { ...x, ativa: !x.ativa } : x)))
+        }, r.ativa ? 'Ativa' : 'Pausada')
       ),
+      el('div', { class: 'regra-progresso-linha' },
+        el('div', { class: 'regra-progresso-trilho', title: maxQtd > 0 ? `${compradas} de ${maxQtd} unidades compradas` : `${compradas} compradas (sem limite)` },
+          el('div', { class: `regra-progresso-fill${maxQtd > 0 && compradas >= maxQtd ? ' concluida' : ''}`, style: `width: ${maxQtd > 0 ? pctProgresso : (compradas > 0 ? 100 : 0)}%;` })),
+        el('span', { class: 'regra-progresso-texto' }, maxQtd > 0 ? `${compradas} / ${maxQtd}` : `${compradas} / ∞`)),
       el('div', { class: 'regra-acoes-linha' },
         el('button', { type: 'button', class: 'btn-editar-regra', onclick: () => editarRegra(r) }, '✏️ Editar'),
         el('button', {
-          type: 'button', class: 'btn-toggle-regra',
-          onclick: () => mudar(r.id, (rs, id) => rs.map((x) => (x.id === id ? { ...x, ativa: !x.ativa } : x)))
-        }, r.ativa ? '⏸️ Pausar' : '▶️ Ativar'),
-        el('button', {
-          type: 'button', class: 'btn-zerar-regra',
+          type: 'button',
+          class: 'btn-duplicar-regra',
+          title: 'Criar cópia desta regra',
+          onclick: () => mudar(r.id, (rs, id) => {
+            const orig = rs.find((x) => x.id === id);
+            if (!orig) return rs;
+            const copia = {
+              ...structuredClone(orig),
+              id: `regra_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              compradas: 0,
+              nomeRegra: orig.nomeRegra ? `${orig.nomeRegra} (cópia)` : ''
+            };
+            const pos = rs.indexOf(orig);
+            rs.splice(pos + 1, 0, copia);
+            return rs;
+          })
+        }, '📄 Duplicar'),
+        mostraZerar ? el('button', {
+          type: 'button',
+          class: 'btn-zerar-regra',
+          title: 'Zerar contador de compras',
           onclick: () => mudar(r.id, (rs, id) => rs.map((x) => (x.id === id ? { ...x, compradas: 0 } : x)))
-        }, '🔄 0'),
+        }, '🔄 0') : null,
         el('button', {
           type: 'button', class: 'btn-remover-regra',
+          title: 'Remover regra',
           onclick: () => {
             if (confirm(`Remover a regra de ${tituloAlvo}?`)) {
               mudar(r.id, (rs, id) => rs.filter((x) => x.id !== id));
@@ -1203,11 +1491,191 @@ function desenharRegras() {
   }));
 }
 
-function selecionarContaSniper(j) {
-  if (regraEmEdicao) $('#cancelar-edicao')?.click();
-  editando = j;
+let abaSniperAtual = 'resumo'; // 'resumo' | 0 | 1 | 2 | 3 | 'opcoes'
+
+function definirAbaSniper(aba) {
+  abaSniperAtual = aba;
+  if (typeof aba === 'number') {
+    if (regraEmEdicao) $('#cancelar-edicao')?.click();
+    editando = aba;
+  }
+  const pResumo = $('#sniper-painel-resumo');
+  const pConta = $('#sniper-painel-conta');
+  const pOpcoes = $('#sniper-painel-opcoes');
+  if (pResumo) pResumo.hidden = aba !== 'resumo';
+  if (pConta) pConta.hidden = typeof aba !== 'number';
+  if (pOpcoes) pOpcoes.hidden = aba !== 'opcoes';
   atualizarSeletorConta();
-  desenharRegras();
+  if (aba === 'resumo') desenharResumoSniper();
+  else if (typeof aba === 'number') {
+    desenharRegras();
+    desenharSugestoes();
+  }
+}
+
+function selecionarContaSniper(j) {
+  definirAbaSniper(j);
+}
+
+function metricasSniperConta(j) {
+  const todosRegistros = (window.compras || compras || []).filter((c) => c && Number(c.conta) === j);
+  const abertos = [...(window.sorteiosAbertos || sorteiosAbertos || new Map()).values()].filter((s) => s && Number(s.conta) === j);
+
+  // Só conta como sorteio o que realmente veio de sorteio (exclui reposição automática na loja e compras comuns do mercado)
+  const ehSorteio = (c) => c.origem !== 'reposição na loja' && (c.tipo === 'sorteio' || c.origem === 'sorteio');
+  const listaSorteios = todosRegistros.filter(ehSorteio);
+  const ganhos = listaSorteios.filter((c) => c.resultado === 'ganhou').length;
+  const perdidos = listaSorteios.filter((c) => c.resultado === 'perdeu').length;
+  const semRetorno = Math.max(0, listaSorteios.length - ganhos - perdidos);
+  const disputados = ganhos + perdidos + abertos.length;
+  const finalizadosValidos = ganhos + perdidos;
+  const taxaVitoria = finalizadosValidos > 0 ? Math.round((ganhos / finalizadosValidos) * 100) : null;
+
+  const agora = new Date();
+  const inicioHoje = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate()).getTime();
+
+  let gastoCoins = 0;
+  let gastoGemas = 0;
+  let gastoHojeCoins = 0;
+  let gastoHojeGemas = 0;
+  let comprasSniper = 0;
+
+  for (const c of todosRegistros) {
+    if (c.origem === 'reposição na loja') continue;
+    if (c.tipo !== 'sorteio' && c.origem !== 'sniper' && c.origem !== 'aprovada' && c.origem !== 'sorteio') continue;
+    if (c.resultado === 'perdeu' || c.resultado === 'recusado' || c.resultado === 'cancelado' || c.resultado === 'sem resposta') continue;
+    const val = Number(c.total || (Number(c.preco) || 0) * (Number(c.qtd) || 1)) || 0;
+    if (val <= 0 && c.resultado !== 'ganhou' && c.resultado !== 'comprado') continue;
+    comprasSniper++;
+    if (c.moeda === 'orb') {
+      gastoGemas += val;
+      if ((Number(c.em) || 0) >= inicioHoje) gastoHojeGemas += val;
+    } else {
+      gastoCoins += val;
+      if ((Number(c.em) || 0) >= inicioHoje) gastoHojeCoins += val;
+    }
+  }
+
+  const ultimoSorteio = [...abertos, ...listaSorteios].sort((a, b) => (Number(b.em) || 0) - (Number(a.em) || 0))[0] || null;
+  const ultimaVitoria = listaSorteios.find((c) => c.resultado === 'ganhou') || null;
+  const pendentes = sugestoesPendentes.filter((x) => x.regraId !== 'radar' && contasDaSugestao(x).includes(j)).length;
+
+  return {
+    ganhos,
+    perdidos,
+    semRetorno,
+    disputados,
+    abertos: abertos.length,
+    taxaVitoria,
+    gastoCoins,
+    gastoGemas,
+    gastoHojeCoins,
+    gastoHojeGemas,
+    comprasSniper,
+    ultimoSorteio,
+    ultimaVitoria,
+    pendentes
+  };
+}
+
+function desenharResumoSniper() {
+  const grid = $('#sniper-resumo-grid');
+  if (!grid) return;
+  const cfg = config || window.config || {};
+  const contasCfg = cfg.contas || [];
+  grid.replaceChildren(...[0, 1, 2, 3].map((j) => {
+    const c = (window.contas || contas)?.[j];
+    const snC = cfg?.sniper?.contas?.[j] || { ativo: false, regras: [] };
+    const regras = snC.regras || [];
+    const nomeC = (c?.estado?.tel?.nick) || contasCfg[j]?.nome || `Conta ${j + 1}`;
+    const online = Boolean(c?.estado?.conectado);
+    const gold = typeof c?.estado?.gold === 'number' ? numBR(c.estado.gold) : '0';
+    const gemas = typeof c?.estado?.orbs === 'number' ? numBR(c.estado.orbs) : '0';
+    const m = metricasSniperConta(j);
+    const regrasTotal = regras.length;
+    const regrasAtivas = regras.filter((r) => r.ativa).length;
+    const regrasPoke = regras.filter((r) => r.ativa && r.alvo === 'pokemon').length;
+    const regrasItem = regras.filter((r) => r.ativa && r.alvo !== 'pokemon').length;
+
+    const formatarDataHora = (ts) => {
+      if (!ts) return '—';
+      const d = new Date(Number(ts));
+      if (Number.isNaN(d.getTime())) return '—';
+      return `${d.toLocaleDateString('pt-BR')} às ${horaMinSec(ts)}`;
+    };
+    const nomeMoeda = (moeda) => (moeda === 'orb' ? 'Gemas' : 'Coins');
+    const textoUltima = m.ultimaVitoria
+      ? `🏆 Última vitória: ${m.ultimaVitoria.nome} · ${numBR(m.ultimaVitoria.total || m.ultimaVitoria.preco || 0)} ${nomeMoeda(m.ultimaVitoria.moeda)} · ${formatarDataHora(m.ultimaVitoria.em)}`
+      : m.ultimoSorteio
+        ? `🎲 Último sorteio: ${m.ultimoSorteio.nome} (${ROTULO_RESULTADO[m.ultimoSorteio.resultado] || m.ultimoSorteio.resultado || 'aguardando'}) · ${formatarDataHora(m.ultimoSorteio.em)}`
+        : 'Nenhum sorteio registrado ainda.';
+
+    return el('div', { class: `sniper-resumo-card${snC.ativo ? ' ativo' : ''}` },
+      el('div', { class: 'sniper-resumo-topo' },
+        el('div', { style: 'display:flex; align-items:center; gap:10px;' },
+          el('span', { class: 'badge-num-conta', style: `background: ${CORES_CONTAS[j] || '#8B3DFF'}` }, `C${j + 1}`),
+          el('div', {},
+            el('b', { class: 'sniper-resumo-nome' }, nomeC),
+            el('div', { class: 'sniper-resumo-sub' }, `${online ? '🟢 Online' : '⚪ Offline'} · 💰 ${gold} C · 💎 ${gemas} G`))),
+        el('label', { class: `dock-switch-sniper ${snC.ativo ? 'ativo' : ''}`, onclick: (e) => e.stopPropagation() },
+          el('input', {
+            type: 'checkbox',
+            checked: Boolean(snC.ativo),
+            onchange: async (e) => {
+              await salvarConta(j, { ativo: e.target.checked });
+              enviarSniper();
+              atualizarSeletorConta();
+              desenharResumoSniper();
+            }
+          }),
+          el('span', { class: 'dock-switch-rotulo' }, snC.ativo ? '⚡ Ligado' : '⚪ Desligado'))),
+
+      el('div', { class: 'sniper-resumo-kpis' },
+        el('div', { class: 'sniper-kpi-box' },
+          el('div', { class: 'sniper-kpi-titulo' },
+            el('small', {}, '🎲 Sorteios'),
+            el('div', { style: 'display:flex; gap:6px; align-items:center;' },
+              m.semRetorno > 0 ? el('span', { class: 'sniper-kpi-tag', title: 'Tentativas recusadas pelo servidor ou que expiraram sem resposta (não entram em Disputados)' }, `${m.semRetorno} s/ retorno`) : null,
+              m.taxaVitoria != null ? el('span', { class: 'sniper-kpi-tag' }, `🎯 ${m.taxaVitoria}% win`) : null)),
+          (() => {
+            const base = Math.max(m.disputados, m.ganhos, m.perdidos, 1);
+            const pctGanhos = m.ganhos > 0 ? Math.max(4, Math.round((m.ganhos / base) * 100)) : 0;
+            const pctPerdidos = m.perdidos > 0 ? Math.max(4, Math.round((m.perdidos / base) * 100)) : 0;
+            const pctDisputados = m.disputados > 0 ? 100 : 0;
+            const linhaBarra = (rotulo, valor, pct, cor) =>
+              el('div', { class: 'sniper-barra-item' },
+                el('span', { class: 'sniper-barra-rotulo' }, rotulo),
+                el('div', { class: 'sniper-barra-trilho' },
+                  el('div', { class: 'sniper-barra-preenchimento', style: `width: ${pct}%; background: ${cor};` })),
+                el('b', { class: 'sniper-barra-valor', style: `color: ${cor};` }, String(valor)));
+            return el('div', { class: 'sniper-barra-grafico' },
+              linhaBarra('Ganhos', m.ganhos, pctGanhos, '#4ade80'),
+              linhaBarra('Perdidos', m.perdidos, pctPerdidos, '#f87171'),
+              linhaBarra(m.abertos ? `Disput. (${m.abertos})` : 'Disputados', m.disputados, pctDisputados, '#a78bfa'));
+          })()),
+
+        el('div', { class: 'sniper-kpi-box' },
+          el('div', { class: 'sniper-kpi-titulo' },
+            el('small', {}, '💰 Valor Gasto (Sniper)'),
+            el('span', { class: 'sniper-kpi-tag' }, `${m.comprasSniper} compra(s)`)),
+          el('div', { class: 'sniper-kpi-valores' },
+            el('div', { class: 'sniper-kpi-moeda' },
+              el('b', { class: 'sniper-kpi-moeda-val' }, `${numBR(m.gastoCoins)} Coins`),
+              el('small', { class: 'nota' }, `Hoje: ${numBR(m.gastoHojeCoins)} C`)),
+            el('div', { class: 'sniper-kpi-moeda' },
+              el('b', { class: 'sniper-kpi-moeda-val', style: 'color:#c084fc;' }, `${numBR(m.gastoGemas)} Gemas`),
+              el('small', { class: 'nota' }, `Hoje: ${numBR(m.gastoHojeGemas)} G`))))),
+
+      el('div', { class: 'sniper-resumo-extras' },
+        el('div', { class: 'sniper-extra-chip' }, `📋 Regras: ${regrasAtivas}/${regrasTotal} ativas (${regrasPoke} Pokémon · ${regrasItem} Itens)`),
+        el('div', { class: 'sniper-extra-chip' }, `🎯 Mesa: ${m.pendentes} oferta(s)`)),
+
+      el('div', { class: 'sniper-resumo-ultimo' }, textoUltima),
+
+      el('div', { class: 'sniper-resumo-rodape' },
+        el('span', { class: 'nota' }, m.abertos ? `⏳ ${m.abertos} sorteio(s) em andamento` : '✅ Sem sorteio pendente agora'),
+        el('button', { type: 'button', class: 'destaque', onclick: () => definirAbaSniper(j) }, `Abrir ${nomeC} →`)));
+  }));
 }
 
 function atualizarSeletorConta() {
@@ -1223,15 +1691,169 @@ function atualizarSeletorConta() {
   if (snAtivo) snAtivo.checked = Boolean(cfg?.sniper?.contas?.[editando]?.ativo);
   const tit = $('#titulo-regras-conta');
   if (tit) tit.textContent = `Regras — ${contasCfg[editando]?.nome || `Conta ${editando + 1}`}`;
+  atualizarStatusContaTopo(editando);
+  const selDest = $('#sn-copiar-destino');
+  if (selDest) {
+    const valAnt = selDest.value;
+    selDest.replaceChildren(...contasCfg.map((c, i) =>
+      el('option', { value: String(i), disabled: i === editando }, c.nome || `Conta ${i + 1}`)));
+    const prox = contasCfg.findIndex((_, i) => i !== editando);
+    selDest.value = (valAnt !== String(editando) && contasCfg[Number(valAnt)]) ? valAnt : String(prox >= 0 ? prox : 0);
+  }
+  const navContas = $('#sniper-abas-contas');
+  if (navContas) {
+    const totalOfertas = sugestoesPendentes.filter((x) => x.regraId !== 'radar').length;
+    const botoes = [
+      el('button', {
+        type: 'button',
+        class: `cfg-subaba-btn${abaSniperAtual === 'resumo' ? ' ativa' : ''}`,
+        onclick: () => definirAbaSniper('resumo')
+      }, `📊 Resumo${totalOfertas ? ` (${totalOfertas})` : ''}`)
+    ];
+    for (let idx = 0; idx < 4; idx++) {
+      const c = contasCfg[idx] || {};
+      const snC = cfg?.sniper?.contas?.[idx] || {};
+      const nomeC = (window.contas?.[idx]?.estado?.tel?.nick) || c.nome || `Conta ${idx + 1}`;
+      const m = metricasSniperConta(idx);
+      const ativa = abaSniperAtual === idx;
+      const badge = snC.ativo ? '⚡' : '⚪';
+      botoes.push(el('button', {
+        type: 'button',
+        class: `cfg-subaba-btn${ativa ? ' ativa' : ''}`,
+        onclick: () => definirAbaSniper(idx)
+      }, `${badge} ${nomeC}${m.pendentes ? ` (${m.pendentes})` : ''}`));
+    }
+    botoes.push(el('button', {
+      type: 'button',
+      class: `cfg-subaba-btn${abaSniperAtual === 'opcoes' ? ' ativa' : ''}`,
+      onclick: () => definirAbaSniper('opcoes')
+    }, '⚙️ Opções'));
+    navContas.replaceChildren(...botoes);
+  }
   if (typeof window.atualizarSeloSniper === 'function') window.atualizarSeloSniper();
   desenharDockContas();
 }
 
 function montarSniper() {
   atualizarSeletorConta();
+  desenharResumoSniper();
   desenharDockContas();
   carregarCatalogo();
   carregarEspecies();
+
+  $('#sniper-ordem-oferta')?.addEventListener('change', desenharSugestoes);
+
+  $('#btn-toggle-regras-painel')?.addEventListener('click', () => {
+    regrasRecolhidas = !regrasRecolhidas;
+    const corpo = $('#sniper-regras-corpo');
+    const btn = $('#btn-toggle-regras-painel');
+    if (corpo) corpo.hidden = regrasRecolhidas;
+    if (btn) btn.textContent = regrasRecolhidas ? '▸ Mostrar regras' : '▾ Recolher regras';
+  });
+
+  $('#sniper-regras-filtros')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-regra-filtro]');
+    if (!btn) return;
+    filtroRegrasSniper = btn.dataset.regraFiltro || 'todas';
+    document.querySelectorAll('#sniper-regras-filtros [data-regra-filtro]').forEach((b) => {
+      b.classList.toggle('ativa', b === btn);
+    });
+    desenharRegras();
+  });
+
+  $('#sniper-regras-busca')?.addEventListener('input', (e) => {
+    buscaRegrasSniper = e.target.value || '';
+    desenharRegras();
+  });
+
+  $('#btn-ativar-pausar-lote')?.addEventListener('click', async () => {
+    const regras = config?.sniper?.contas?.[editando]?.regras || [];
+    if (!regras.length) return;
+    const algumAtivo = regras.some((r) => r.ativa);
+    const novas = regras.map((r) => ({ ...r, ativa: !algumAtivo }));
+    await salvarConta(editando, { regras: novas });
+    enviarSniper();
+    desenharRegras();
+    desenharDockContas();
+  });
+
+  $('#sniper-filtros-chips')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-funcao]');
+    if (!btn) return;
+    const f = btn.dataset.funcao || 'todas';
+    if (f === 'todas') {
+      filtrosFuncaoSniper.clear();
+      filtrosFuncaoSniper.add('todas');
+    } else {
+      filtrosFuncaoSniper.delete('todas');
+      if (filtrosFuncaoSniper.has(f)) filtrosFuncaoSniper.delete(f);
+      else filtrosFuncaoSniper.add(f);
+      if (filtrosFuncaoSniper.size === 0) filtrosFuncaoSniper.add('todas');
+    }
+    document.querySelectorAll('#sniper-filtros-chips [data-funcao]').forEach((b) => {
+      b.classList.toggle('ativa', filtrosFuncaoSniper.has(b.dataset.funcao));
+    });
+    desenharSugestoes();
+  });
+
+  $('#sniper-busca-oferta')?.addEventListener('input', (e) => {
+    termoBuscaSniper = e.target.value || '';
+    desenharSugestoes();
+  });
+
+  $('#limpar-sugestoes-sniper')?.addEventListener('click', () => {
+    for (let k = sugestoesPendentes.length - 1; k >= 0; k--) {
+      const s = sugestoesPendentes[k];
+      if (!s || s.regraId === 'radar') continue;
+      if (typeof abaSniperAtual === 'number' && !contasDaSugestao(s).includes(abaSniperAtual)) continue;
+      for (const idx of contasDaSugestao(s)) {
+        const c = contas[idx];
+        if (c && c.pronta) c.webview.send('central', { tipo: 'ignorarSugestao', id: s.id });
+      }
+      sugestoesPendentes.splice(k, 1);
+    }
+    celularSujo.mercado = true;
+    desenharSugestoes();
+  });
+
+  $('#btn-copiar-regras')?.addEventListener('click', async () => {
+    const destino = Number($('#sn-copiar-destino')?.value);
+    if (Number.isNaN(destino) || destino === editando) return;
+    const origemRegras = config?.sniper?.contas?.[editando]?.regras || [];
+    const nomeOrig = config?.contas?.[editando]?.nome || `Conta ${editando + 1}`;
+    const nomeDest = config?.contas?.[destino]?.nome || `Conta ${destino + 1}`;
+    if (!origemRegras.length) {
+      alert(`${nomeOrig} não tem regras para copiar.`);
+      return;
+    }
+    if (!confirm(`Copiar ${origemRegras.length} regra(s) de ${nomeOrig} para ${nomeDest}? (As regras existentes de ${nomeDest} serão substituídas)`)) {
+      return;
+    }
+    const clonadas = origemRegras.map((r, idx) => ({
+      ...structuredClone(r),
+      id: `regra_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+      compradas: 0
+    }));
+    await salvarConta(destino, { regras: clonadas });
+    enviarSniper();
+    desenharDockContas();
+    adicionarLog(destino, { nivel: 'info', msg: `📋 [Sniper] ${clonadas.length} regra(s) copiada(s) de ${nomeOrig}.` });
+  });
+
+  if (!window.__sniperTimerCountdown) {
+    window.__sniperTimerCountdown = setInterval(() => {
+      if (!$('#vista-sniper')?.classList.contains('ativa')) return;
+      document.querySelectorAll('#sugestoes-sniper [data-sniper-timer]').forEach((elTimer) => {
+        const compravelEm = Number(elTimer.dataset.sniperTimer);
+        if (!compravelEm) return;
+        const offset = Number(elTimer.dataset.sniperOffset) || 0;
+        const falta = compravelEm - (Date.now() - offset);
+        elTimer.textContent = falta > 0
+          ? `⏱️ libera em ${Math.ceil(falta / 1000)} s (sorteio)`
+          : '⚡ liberado: compra na hora';
+      });
+    }, 1000);
+  }
 
   const sn = config?.sniper || {};
   if ($('#sn-margem')) $('#sn-margem').value = sn.margemMs || 800;
@@ -1279,6 +1901,176 @@ function montarSniper() {
 
   const form = $('#form-regra');
   if (!form) return;
+
+  const CHAVE_AUDIT_TETOS = 'pc_sniper_tetos_audit';
+  const lerAuditoriaTetos = () => {
+    try { return JSON.parse(localStorage.getItem(CHAVE_AUDIT_TETOS) || '[]') || []; } catch { return []; }
+  };
+  const registrarAuditoriaTeto = (contaIdx, ant, nova) => {
+    const gAnt = Number(ant?.maxGold) || 0;
+    const oAnt = Number(ant?.maxGemas) || 0;
+    const gNov = Number(nova?.maxGold) || 0;
+    const oNov = Number(nova?.maxGemas) || 0;
+    if (ant && gAnt === gNov && oAnt === oNov) return;
+    const lista = lerAuditoriaTetos();
+    lista.unshift({
+      em: Date.now(),
+      conta: contaIdx,
+      contaNome: nomeContaSniper(contaIdx),
+      alvo: tituloDaRegra(nova),
+      acao: ant ? 'editou' : 'criou',
+      gAnt, gNov, oAnt, oNov
+    });
+    if (lista.length > 150) lista.length = 150;
+    try { localStorage.setItem(CHAVE_AUDIT_TETOS, JSON.stringify(lista)); } catch {}
+  };
+
+  function atualizarDicasTetoModal() {
+    const cotacao = window.PokemonCalc?.COTACAO_COINS_POR_GEMA || 2_400_000;
+    const coins = Number(form.maxGold?.value) || 0;
+    const gemas = Number(form.maxGemas?.value) || 0;
+    const qtd = Number(form.maxQtd?.value) || 0;
+    const apGold = Number(form.aprovarApartirGold?.value) || 0;
+    const apGemas = Number(form.aprovarApartirGemas?.value) || 0;
+    const dicaCoins = $('#sn-dica-coins');
+    const dicaGemas = $('#sn-dica-gemas');
+    const dicaQtd = $('#sn-dica-qtd');
+    const dicaApGold = $('#sn-dica-aprovar-gold');
+    const dicaApGemas = $('#sn-dica-aprovar-gemas');
+    const btnInf = $('#btn-toggle-infinite-sniper');
+    if (dicaCoins) {
+      dicaCoins.textContent = coins > 0
+        ? `= ${numBR(coins)} Coins (~${Math.max(1, Math.round(coins / cotacao))} Gemas)`
+        : '0 = não compra';
+    }
+    if (dicaGemas) {
+      dicaGemas.textContent = gemas > 0
+        ? `= ${numBR(gemas)} Gemas (~${numBR(gemas * cotacao)} Coins)`
+        : '0 = não compra';
+    }
+    if (dicaApGold) {
+      dicaApGold.textContent = apGold > 0
+        ? `< ${numBR(apGold)} C compra auto · ≥ ${numBR(apGold)} C pergunta`
+        : '0 = segue a chave acima';
+    }
+    if (dicaApGemas) {
+      dicaApGemas.textContent = apGemas > 0
+        ? `< ${numBR(apGemas)} G compra auto · ≥ ${numBR(apGemas)} G pergunta`
+        : '0 = segue a chave acima';
+    }
+    if (dicaQtd) {
+      dicaQtd.textContent = qtd > 0 ? `Compra até ${qtd} unidade(s)` : '∞ Sem limite de unidades';
+    }
+    if (btnInf) {
+      btnInf.classList.toggle('ativa', qtd <= 0);
+      btnInf.textContent = qtd <= 0 ? '∞ Ilimitado' : '🔒 Limitar ∞';
+    }
+  }
+
+  form.maxGold?.addEventListener('input', atualizarDicasTetoModal);
+  form.maxGemas?.addEventListener('input', atualizarDicasTetoModal);
+  form.maxQtd?.addEventListener('input', atualizarDicasTetoModal);
+  form.aprovarApartirGold?.addEventListener('input', atualizarDicasTetoModal);
+  form.aprovarApartirGemas?.addEventListener('input', atualizarDicasTetoModal);
+  $('#btn-toggle-infinite-sniper')?.addEventListener('click', () => {
+    if (!form.maxQtd) return;
+    form.maxQtd.value = (Number(form.maxQtd.value) || 0) > 0 ? '' : '1';
+    atualizarDicasTetoModal();
+  });
+
+  function renderizarTetosEFeed() {
+    const pFeed = $('#tf-painel-feed');
+    const pTetos = $('#tf-painel-tetos');
+    const sub = $('#modal-tetos-sub');
+    const contaAtual = typeof abaSniperAtual === 'number' ? abaSniperAtual : editando;
+    if (sub) sub.textContent = `Histórico de alterações de teto e feed recente de ${nomeContaSniper(contaAtual)}.`;
+    if (pFeed) {
+      const logsConta = (window.historicoContas?.[contaAtual] || []).filter((l) => typeof window.ehLogDeCompra !== 'function' || window.ehLogDeCompra(l)).slice(0, 80);
+      pFeed.replaceChildren(...(logsConta.length ? logsConta.map((l) => {
+        const clsTag = l.nivel === 'comprado' ? 'sucesso' : (l.nivel === 'disparo' ? 'disparado' : (l.nivel === 'recusado' ? 'erro' : 'aviso'));
+        return el('div', { class: 'tf-item-row' },
+          el('span', { class: 'hora' }, horaMinSec(l.em)),
+          el('span', { class: `tf-tag ${clsTag}` }, String(l.nivel || 'info').toUpperCase()),
+          el('span', { class: 'tf-msg' }, l.msg || '')
+        );
+      }) : [el('p', { class: 'vazio' }, 'Nenhum evento de compra/Sniper registrado nesta sessão ainda.')]));
+    }
+    if (pTetos) {
+      const audits = lerAuditoriaTetos().slice(0, 80);
+      pTetos.replaceChildren(...(audits.length ? audits.map((a) => {
+        const d = new Date(a.em);
+        const dtStr = `${d.toLocaleDateString('pt-BR')} ${horaMinSec(a.em)}`;
+        const fmtTeto = (g, o) => [g > 0 ? `${numBR(g)} C` : null, o > 0 ? `${numBR(o)} G` : null].filter(Boolean).join(' / ') || 'sem teto';
+        return el('div', { class: 'tf-item-row' },
+          el('span', { class: 'hora' }, dtStr),
+          el('span', { class: 'tf-tag' }, a.contaNome || `C${(a.conta || 0) + 1}`),
+          el('span', { class: 'tf-msg' }, a.acao === 'criou'
+            ? `Criou "${a.alvo}" com teto ${fmtTeto(a.gNov, a.oNov)}`
+            : `Alterou "${a.alvo}": ${fmtTeto(a.gAnt, a.oAnt)} → ${fmtTeto(a.gNov, a.oNov)}`)
+        );
+      }) : [el('p', { class: 'vazio' }, 'Nenhuma alteração de teto registrada ainda.')]));
+    }
+  }
+
+  $('#btn-abrir-tetos-feed')?.addEventListener('click', () => {
+    renderizarTetosEFeed();
+    const m = $('#modal-tetos-feed-sniper');
+    if (m) m.hidden = false;
+  });
+  const fecharTetosFeed = () => { const m = $('#modal-tetos-feed-sniper'); if (m) m.hidden = true; };
+  $('#fechar-modal-tetos-feed')?.addEventListener('click', fecharTetosFeed);
+  $('#btn-fechar-tetos-feed-rodape')?.addEventListener('click', fecharTetosFeed);
+  $('#btn-limpar-tetos-audit')?.addEventListener('click', () => {
+    try { localStorage.removeItem(CHAVE_AUDIT_TETOS); } catch {}
+    renderizarTetosEFeed();
+  });
+  $('#tetos-feed-nav')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-tf-aba]');
+    if (!btn) return;
+    const alvo = btn.dataset.tfAba;
+    document.querySelectorAll('#tetos-feed-nav [data-tf-aba]').forEach((b) => b.classList.toggle('ativa', b === btn));
+    if ($('#tf-painel-feed')) $('#tf-painel-feed').hidden = alvo !== 'feed';
+    if ($('#tf-painel-tetos')) $('#tf-painel-tetos').hidden = alvo !== 'tetos';
+  });
+
+  $('#sniper-presets-1clique')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-preset-regra]');
+    if (!btn) return;
+    const p = btn.dataset.presetRegra;
+    abrirModalRegra(null);
+    form.tipo.value = 'pokemon';
+    sincronizarTipo();
+    if (form.semOutland) form.semOutland.checked = true;
+    if (p === 'main') {
+      if (form.nomeRegra) form.nomeRegra.value = 'Main (500+ ATK/SP.ATK)';
+      if (form.atkNascimentoMin) form.atkNascimentoMin.value = '500';
+    } else if (p === 'shiny') {
+      if (form.nomeRegra) form.nomeRegra.value = 'Qualquer Shiny';
+      if (form.soShiny) form.soShiny.checked = true;
+    } else if (p === 'p5') {
+      if (form.nomeRegra) form.nomeRegra.value = 'Qualquer P5';
+      if (form.soP5) form.soP5.checked = true;
+    } else if (p === 'nota') {
+      if (form.nomeRegra) form.nomeRegra.value = 'Nota ≥ 3.5';
+      if (form.notaMin) form.notaMin.value = '3.5';
+    }
+    atualizarDicasTetoModal();
+    form.maxGold?.focus();
+  });
+
+  window.abrirModalRegraParaItem = (item) => {
+    if (!item) return;
+    if (typeof irPara === 'function') irPara('sniper');
+    if (typeof abaSniperAtual !== 'number') definirAbaSniper(editando || 0);
+    abrirModalRegra(null);
+    form.tipo.value = 'item';
+    sincronizarTipo();
+    const itemNorm = { id: Number(item.id || item.itemId), name: item.name || item.nome || `Item #${item.id || item.itemId}`, icone: item.icone || null };
+    atualizarItensEscolhidosNoForm(false, itemNorm.id ? [itemNorm] : []);
+    if (form.nomeRegra && itemNorm.name) form.nomeRegra.value = itemNorm.name;
+    atualizarDicasTetoModal();
+    form.maxGold?.focus();
+  };
 
   function atualizarItensEscolhidosNoForm(todos, itens = []) {
     const container = $('#item-escolhido');
@@ -1541,11 +2333,21 @@ function montarSniper() {
       if (form.moedaMedia) form.moedaMedia.value = r.moedaMedia || 'orb';
       if (form.minVendas) form.minVendas.value = r.minVendas || 5;
       if (form.aprovar) form.aprovar.checked = Boolean(r.aprovar);
+      if (form.aprovarApartirGold) form.aprovarApartirGold.value = r.aprovarApartirGold || '';
+      if (form.aprovarApartirGemas) form.aprovarApartirGemas.value = r.aprovarApartirGemas || '';
       if (form.maxGold) form.maxGold.value = r.maxGold || '';
       if (form.maxGemas) form.maxGemas.value = r.maxGemas || '';
       if (form.maxQtd) form.maxQtd.value = r.maxQtd || '';
 
       if (form.funcaoDesejada) form.funcaoDesejada.value = r.funcaoDesejada || '';
+      const tiposSalvos = new Set(
+        (Array.isArray(r.tiposPokemon) ? r.tiposPokemon : (r.tipoPokemon ? [r.tipoPokemon] : []))
+          .map((t) => String(t).trim().toUpperCase())
+      );
+      form.querySelectorAll('input[name="tiposPokemon"]').forEach((chk) => {
+        chk.checked = tiposSalvos.has(String(chk.value).toUpperCase());
+      });
+      if (form.atkNascimentoMin) form.atkNascimentoMin.value = r.atkNascimentoMin || '';
       if (form.notaProjetadaMin) form.notaProjetadaMin.value = r.notaProjetadaMin || '';
       if (form.ivChaveMin) form.ivChaveMin.value = r.ivChaveMin || '';
       if (form.ivAtkMin) form.ivAtkMin.value = r.ivAtkMin || '';
@@ -1591,6 +2393,7 @@ function montarSniper() {
 
       sincronizarTipo();
     }
+    atualizarDicasTetoModal();
     modal.hidden = false;
   };
 
@@ -1627,6 +2430,8 @@ function montarSniper() {
       especieId: Number(f.get('especieId')) || 0,
       modo: f.get('modo') || 'fixo',
       aprovar: f.get('aprovar') === 'on',
+      aprovarApartirGold: Number(f.get('aprovarApartirGold')) || 0,
+      aprovarApartirGemas: Number(f.get('aprovarApartirGemas')) || 0,
       maxGold: Number(f.get('maxGold')) || 0,
       maxGemas: Number(f.get('maxGemas')) || 0,
       maxQtd: Number(f.get('maxQtd')) || 0,
@@ -1660,6 +2465,11 @@ function montarSniper() {
     } else if (tipo === 'pokemon') {
       const funcaoDesejada = f.get('funcaoDesejada');
       if (funcaoDesejada) regra.funcaoDesejada = funcaoDesejada;
+      const tiposSel = f.getAll('tiposPokemon')
+        .map((t) => String(t).trim().toUpperCase())
+        .filter(Boolean);
+      if (tiposSel.length) regra.tiposPokemon = [...new Set(tiposSel)];
+      if (f.get('atkNascimentoMin')) regra.atkNascimentoMin = Number(f.get('atkNascimentoMin'));
       if (f.get('notaProjetadaMin')) regra.notaProjetadaMin = Number(f.get('notaProjetadaMin'));
       if (f.get('ivChaveMin')) regra.ivChaveMin = Number(f.get('ivChaveMin'));
       if (f.get('ivAtkMin')) regra.ivAtkMin = Number(f.get('ivAtkMin'));
@@ -1693,6 +2503,7 @@ function montarSniper() {
       : [...regrasConta, regra];
 
     await salvarConta(editando, { regras: novasRegras });
+    registrarAuditoriaTeto(editando, anterior, regra);
     enviarSniper();
     fecharModalRegra();
     desenharRegras();
@@ -1705,9 +2516,23 @@ function montarSniper() {
 // ------------------------------------------------------------------ Sorteios
 function registrarSorteio(i, s) {
   const chave = `${i}:${s.id}:${s.em}`;
+  const regTg = s?.id != null ? comprasAprovadasTelegram.get(String(s.id)) : null;
   if (s.resultado === 'aguardando') {
     sorteiosAbertos.set(chave, { ...s, conta: i, uid: chave });
     adicionarLog(i, { em: s.em, nivel: 'agendado', msg: `🎲 [Sorteio] Entrou no sorteio: ${s.nome}` });
+    if (regTg && !regTg.finalizado && s.tipo === 'sorteio' && !regTg.entrouSorteioEnviado) {
+      regTg.entrouSorteioEnviado = true;
+      const msgEntrou = window.RelatorioTelegram?.formatarResultadoCompraTelegram?.({
+        contaNome: nomeContaSniper(i),
+        nome: s.nome,
+        tipo: s.tipo,
+        resultado: 'aguardando',
+        preco: s.preco,
+        total: s.total,
+        moeda: s.moeda
+      });
+      if (msgEntrou) enviarRetornoCompraTelegram(msgEntrou);
+    }
     return desenharSorteios();
   }
   sorteiosAbertos.delete(chave);
@@ -1718,6 +2543,26 @@ function registrarSorteio(i, s) {
   const rotuloRes = ROTULO_RESULTADO[s.resultado] || s.resultado;
   const nivel = s.resultado === 'ganhou' ? 'comprado' : 'aviso';
   adicionarLog(i, { em: s.em, nivel, msg: `🎲 [Sorteio] ${s.nome} → ${rotuloRes}` });
+
+  if (regTg && !regTg.finalizado && regTg.contasPendentes?.has(i)) {
+    if (s.resultado === 'ganhou') {
+      regTg.finalizado = true;
+    } else {
+      regTg.contasPendentes.delete(i);
+      if (regTg.contasPendentes.size === 0) regTg.finalizado = true;
+    }
+    const msgRes = window.RelatorioTelegram?.formatarResultadoCompraTelegram?.({
+      contaNome: nomeContaSniper(i),
+      nome: s.nome,
+      tipo: s.tipo,
+      resultado: s.resultado,
+      preco: s.preco,
+      total: s.total,
+      moeda: s.moeda,
+      motivo: s.motivo
+    });
+    if (msgRes) enviarRetornoCompraTelegram(msgRes);
+  }
 
   if (s.resultado === 'ganhou') {
     window.Sons?.tocarSom('sniper');
@@ -1771,6 +2616,8 @@ window.obterGolpesFortes = obterGolpesFortes;
 window.itemCasouComRegras = itemCasouComRegras;
 window.receberSugestao = receberSugestao;
 window.resolverSugestao = resolverSugestao;
+window.resolverSugestaoTelegram = resolverSugestaoTelegram;
+window.notificarLogTelegramCompra = notificarLogTelegramCompra;
 window.desenharSugestoes = desenharSugestoes;
 window.abrirDetalhesPokemon = abrirDetalhesPokemon;
 window.fecharDetalhesPokemon = fecharDetalhesPokemon;

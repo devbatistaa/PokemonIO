@@ -28,203 +28,157 @@ function aoAbrirCalculadora() {
   }
 }
 
+const _calcCachePorConta = new Map();
+
 function obterTodosPokemonsCapturados() {
   if (!window.PokemonCalc) return [];
   const lista = [];
   contas.forEach((c, idx) => {
-    let pks = [];
-    if (c.controle?.todosPokemons && Array.isArray(c.controle.todosPokemons)) {
-      pks = c.controle.todosPokemons;
-    } else if (c.controle) {
-      const eq = Array.isArray(c.controle.equipe) ? c.controle.equipe : [];
-      const dp = Array.isArray(c.controle.deposito) ? c.controle.deposito : [];
-      pks = [...eq, ...dp];
-    } else if (c.estado?.pokemons && Array.isArray(c.estado.pokemons)) {
-      pks = c.estado.pokemons;
+    const refCtrl = c.controle || null;
+    const refEst = c.estado || null;
+    const nomeConta = config?.contas?.[idx]?.nome || `Conta ${idx + 1}`;
+    const cache = _calcCachePorConta.get(idx);
+    if (cache && cache.refCtrl === refCtrl && cache.refEst === refEst && cache.nomeConta === nomeConta) {
+      lista.push(...cache.itens);
+      return;
     }
 
+    let pks = [];
+    if (refCtrl?.todosPokemons && Array.isArray(refCtrl.todosPokemons)) {
+      pks = refCtrl.todosPokemons;
+    } else if (refCtrl) {
+      const eq = Array.isArray(refCtrl.equipe) ? refCtrl.equipe : [];
+      const dp = Array.isArray(refCtrl.deposito) ? refCtrl.deposito : [];
+      pks = [...eq, ...dp];
+    } else if (refEst?.pokemons && Array.isArray(refEst.pokemons)) {
+      pks = refEst.pokemons;
+    }
+
+    const itensConta = [];
     pks.forEach((pk, pkIdx) => {
       if (!pk || pk.id == null) return;
       const avaliado = window.PokemonCalc.avaliarPokemon({
         ...pk,
         contaIndex: idx,
-        contaNome: config?.contas?.[idx]?.nome || `Conta ${idx + 1}`
+        contaNome: nomeConta
       });
       if (avaliado) {
         avaliado.uid = `${idx}_${pk.id}_${pkIdx}`;
+        itensConta.push(avaliado);
         lista.push(avaliado);
       }
     });
+    _calcCachePorConta.set(idx, { refCtrl, refEst, nomeConta, itens: itensConta });
   });
   return lista;
 }
 
 function montarCardPokemon(p) {
-  const card = el('div', { class: `calc-poke-card ${p.valeAPena ? 'aprovado' : 'reprovado'}` });
-
-  const spriteBox = el('div', { class: 'calc-card-sprite-wrap' },
-    spriteDaEspecie(p.speciesId, 'calc-sprite'),
-    p.shiny ? el('span', { class: 'calc-shiny-icone', title: 'Shiny (×3 Stats)' }, '✨') : null
-  );
-
+  const finalForma = p.melhorFormaFinal;
   const corConta = CORES_CONTAS[p.contaIndex % CORES_CONTAS.length];
   const contaNome = config?.contas?.[p.contaIndex]?.nome || `Conta ${p.contaIndex + 1}`;
   const slotTexto = p.naEquipe ? `Time #${p.slot + 1}` : 'Depósito';
 
-  const infoBox = el('div', { class: 'calc-card-ident' },
-    el('div', { class: 'calc-card-linha-nome' },
-      el('h4', { class: 'calc-card-nome' }, `${p.nome} #${p.speciesId}`),
-      el('span', { class: 'calc-card-nivel' }, `Nv. ${p.nivel || 1}`)
-    ),
-    el('div', { class: 'calc-card-tags' },
-      el('span', { class: 'calc-tag-conta', style: `background: ${corConta}; color: #fff;` }, contaNome),
-      el('span', { class: `calc-tag-slot ${p.naEquipe ? 'equipe' : ''}` }, slotTexto),
-      el('span', { class: `calc-tag-funcao funcao-${p.funcao?.id || 'dano_misto'}` }, p.funcao?.rotulo || '⚡ Dano Misto')
-    ),
-    el('div', { class: 'calc-card-poder-linha' },
-      el('span', { class: 'calc-badge-dano-atual', title: 'Maior Ataque no Nível Atual' }, `⚔️ Dano: ${p.danoAtual || 0}`),
-      el('span', { class: 'calc-badge-vel-atual', title: 'Velocidade no Nível Atual' }, `⚡ Vel: ${p.speedAtual || 0}`),
-      el('span', { class: 'calc-badge-poder-atual', title: 'Poder de Combate Geral' }, `💥 Poder: ${p.poderCombateAtual || 0}`)
-    ),
-    el('div', { class: 'calc-card-qual-pot' },
-      el('span', { class: 'calc-badge-q', title: 'Qualidade do Pokémon' }, `Q: ${p.qualidade.toFixed(3)}`),
-      el('span', { class: 'calc-badge-p', title: 'Potência' }, `P${p.potencia}`),
-      el('span', { class: 'calc-badge-iv-tot', title: 'Total de IVs' }, `IV: ${p.ivTotal || 0}/192`)
-    )
+  const spriteBox = el('div', { class: 'calc-v2-sprite-wrap' },
+    spriteDaEspecie(p.speciesId, 'calc-v2-sprite', p.shiny),
+    p.shiny ? el('span', { class: 'calc-v2-shiny', title: 'Shiny (×3 Stats)' }, '✨') : null
   );
 
-  const topo = el('div', { class: 'calc-card-topo' }, spriteBox, infoBox);
+  const notaPill = el('div', {
+    class: `calc-v2-nota-pill ${p.valeAPena ? 'aprovado' : 'reprovado'}`,
+    title: p.ehFormaFinal ? 'Nota na forma final' : `Projeção em ${finalForma.nome}`
+  },
+    el('b', {}, finalForma.notaFinal.toFixed(2)),
+    el('small', {}, p.valeAPena ? 'Vale' : 'Baixa')
+  );
+
+  const topo = el('div', { class: 'calc-v2-topo' },
+    spriteBox,
+    el('div', { class: 'calc-v2-ident' },
+      el('div', { class: 'calc-v2-nome-linha' },
+        el('h4', {}, `${p.nome} #${p.speciesId}`),
+        el('span', { class: 'calc-v2-nivel' }, `Nv. ${p.nivel || 1}`)
+      ),
+      el('div', { class: 'calc-v2-tags' },
+        el('span', { class: 'calc-tag-conta', style: `background: ${corConta}; color: #fff;` }, contaNome),
+        el('span', { class: `calc-tag-slot ${p.naEquipe ? 'equipe' : ''}` }, slotTexto),
+        el('span', { class: `calc-tag-funcao funcao-${p.funcao?.id || 'dano_misto'}` }, p.funcao?.rotulo || '⚡ Misto'),
+        el('span', { class: 'calc-badge-p' }, `P${p.potencia}`),
+        el('span', { class: 'calc-badge-q' }, `Q ${p.qualidade.toFixed(3)}`)
+      )
+    ),
+    notaPill
+  );
+
+  const resumoLinha = el('div', { class: 'calc-v2-resumo-linha' },
+    el('span', {}, p.ehFormaFinal
+      ? `Forma final · Nota ${p.notaAtual.toFixed(2)}`
+      : `Atual ${p.notaAtual.toFixed(2)} ➔ ${finalForma.nome} ${finalForma.notaFinal.toFixed(2)}`),
+    el('span', { class: 'calc-v2-combate' }, `⚔️ ${p.danoAtual || 0} · ⚡ ${p.speedAtual || 0}`),
+    (p.temMega && p.megas?.length)
+      ? (() => {
+          const m0 = p.megas[0];
+          const alerta = p.megas.find((m) => m.alertaPegadinha);
+          return el('span', {
+            class: `calc-v2-mega-pill ${alerta ? 'alerta' : ''}`,
+            title: alerta ? alerta.alertaPegadinha : `${m0.nome} (${m0.pedra})`
+          }, alerta ? `⚠️ ${m0.nome}: ${m0.notaMega.toFixed(2)}` : `🔮 ${m0.nome}: ${m0.notaMega.toFixed(2)}`);
+        })()
+      : null
+  );
 
   const ivs = p.ivs || {};
   const keys = ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed'];
   const rotulos = { hp: 'HP', atk: 'ATK', def: 'DEF', spAtk: 'SPA', spDef: 'SPD', speed: 'SPE' };
-  const ivsBox = el('div', { class: 'calc-ivs-chips' },
+  const ivsBox = el('div', { class: 'calc-v2-ivs' },
     ...keys.map((k) => {
       const val = Number(ivs[k]) || 1;
-      return el('div', { class: `calc-iv-chip ${val >= 28 ? 'top' : ''}` },
+      return el('div', { class: `calc-v2-iv ${val >= 28 ? 'top' : ''}` },
         el('span', {}, rotulos[k]),
         el('b', {}, String(val))
       );
     })
   );
 
-  const finalForma = p.melhorFormaFinal;
-  const finalSprite = spriteDaEspecie(finalForma.speciesId, 'calc-final-sprite');
-
-  const projecaoBox = el('div', { class: 'calc-card-projecao' },
-    el('div', { class: 'calc-proj-col' },
-      el('small', {}, 'Nota Atual'),
-      el('b', {}, p.notaAtual.toFixed(3))
+  const est = window.PokemonCalc?.estimarValorMercado ? window.PokemonCalc.estimarValorMercado(p) : null;
+  const rodape = el('div', { class: 'calc-v2-rodape' },
+    el('div', { class: 'calc-v2-valor' },
+      est
+        ? el('span', { title: 'Valor estimado de mercado (1 Gema ≈ 2.4M Coins)' }, `🏷️ ${est.textoCoins} · ${est.textoGemas}`)
+        : el('span', { class: 'nota' }, p.vocacao?.titulo || '⚔️ Versátil')
     ),
-    el('span', { class: 'calc-proj-seta' }, '➔'),
-    el('div', { class: 'calc-proj-col' },
-      el('small', {}, p.ehFormaFinal ? 'Forma Final' : `Evolução (${finalForma.nome})`),
-      el('div', { class: 'calc-proj-final-destaque' },
-        finalSprite,
-        el('b', { class: `calc-nota-destaque ${finalForma.notaFinal >= 3.5 ? '' : 'reprovada'}` },
-          finalForma.notaFinal.toFixed(3)
-        )
-      )
+    el('div', { class: 'calc-v2-acoes' },
+      el('button', {
+        type: 'button',
+        class: 'discreto',
+        title: 'Comparar este Pokémon no Comparador',
+        onclick: () => abrirComparador(p)
+      }, '⚖️ Comparar'),
+      el('button', {
+        type: 'button',
+        class: 'destaque',
+        onclick: () => {
+          calculadora.simulador.speciesId = p.speciesId;
+          calculadora.simulador.qualidade = p.qualidade;
+          calculadora.simulador.potencia = p.potencia;
+          calculadora.simulador.shiny = p.shiny;
+          calculadora.simulador.ivs = { ...(p.ivs || { hp: 16, atk: 16, def: 16, spAtk: 16, spDef: 16, speed: 16 }) };
+          ativarAbaCalculadora('simulador');
+        }
+      }, '🧪 Simular')
     )
   );
 
-  let megaBox = null;
-  if (p.temMega && p.megas.length > 0) {
-    megaBox = el('div', { class: 'calc-card-mega-box' },
-      el('div', { class: 'calc-mega-header' },
-        el('span', { class: 'calc-mega-icone' }, '🔮'),
-        el('span', { class: 'calc-mega-titulo' }, 'Mega Evolução:')
-      ),
-      el('div', { class: 'calc-mega-itens' },
-        ...p.megas.map((m) => {
-          const trapBox = m.alertaPegadinha
-            ? el('div', { class: 'calc-mega-alerta-trap' },
-                el('span', { class: 'calc-trap-ico' }, '⚠️'),
-                el('span', { class: 'calc-trap-msg' }, m.alertaPegadinha)
-              )
-            : null;
-
-          return el('div', { class: `calc-mega-item ${m.alertaPegadinha ? 'trap' : ''}` },
-            el('div', { class: 'calc-mega-item-linha' },
-              el('b', {}, m.nome),
-              el('span', { class: 'calc-mega-pedra' }, `(${m.pedra})`),
-              el('span', { class: `calc-mega-nota-badge ${m.alertaPegadinha ? 'reprovada' : ''}` }, `Nota: ${m.notaMega.toFixed(3)}`)
-            ),
-            trapBox
-          );
-        })
-      )
-    );
-  }
-
-  const vocacaoBox = el('div', { class: `calc-card-vocacao vocacao-${p.vocacao?.tag || 'versatil'}` },
-    el('div', { class: 'calc-vocacao-topo' },
-      el('b', {}, p.vocacao?.titulo || '⚔️ Versátil')
-    ),
-    el('span', { class: 'calc-vocacao-desc' }, p.vocacao?.desc || '')
+  return el('div', { class: `calc-card-v2 ${p.valeAPena ? 'aprovado' : 'reprovado'}` },
+    topo,
+    resumoLinha,
+    ivsBox,
+    rodape
   );
-
-  const veredictoTexto = p.valeAPena
-    ? `✅ VALE A PENA TREINAR (${finalForma.notaFinal.toFixed(2)})`
-    : `❌ NÃO COMPENSA (${finalForma.notaFinal.toFixed(2)} < 3.5)`;
-
-  const btnComparar = el('button', {
-    class: 'calc-btn-comparar-card',
-    title: 'Comparar este Pokémon com outro',
-    onclick: (e) => {
-      e.stopPropagation();
-      abrirComparador(p);
-    }
-  }, '⚖️ Comparar');
-
-  const btnSimular = el('button', {
-    class: 'calc-btn-simular-card',
-    onclick: () => {
-      calculadora.simulador.speciesId = p.speciesId;
-      calculadora.simulador.qualidade = p.qualidade;
-      calculadora.simulador.potencia = p.potencia;
-      calculadora.simulador.shiny = p.shiny;
-      calculadora.simulador.ivs = { ...(p.ivs || { hp: 16, atk: 16, def: 16, spAtk: 16, spDef: 16, speed: 16 }) };
-      ativarAbaCalculadora('simulador');
-    }
-  }, 'Simular');
-
-  const veredictoBox = el('div', { class: `calc-card-veredicto ${p.valeAPena ? 'aprovado' : 'reprovado'}` },
-    el('span', {}, veredictoTexto),
-    el('div', { style: 'display: flex; gap: 6px; align-items: center;' },
-      btnComparar,
-      btnSimular
-    )
-  );
-
-  let valorMercadoBox = null;
-  if (window.PokemonCalc?.estimarValorMercado) {
-    const est = window.PokemonCalc.estimarValorMercado(p);
-    if (est) {
-      valorMercadoBox = el('div', { class: 'calc-card-valor-mercado' },
-        el('div', { class: 'calc-valor-mercado-topo' },
-          el('span', {}, '🏷️ Valor Estimado de Venda:'),
-          el('span', { class: 'calc-valor-cotacao' }, '1 Gema ≈ 2.4M Coins')
-        ),
-        el('div', { class: 'calc-valor-mercado-linha' },
-          el('b', { class: 'calc-valor-coins' }, est.textoCoins),
-          el('span', { class: 'calc-valor-divisor' }, 'ou'),
-          el('b', { class: 'calc-valor-gemas' }, est.textoGemas)
-        )
-      );
-    }
-  }
-
-  const filhosCard = [topo, ivsBox, projecaoBox];
-  if (megaBox) filhosCard.push(megaBox);
-  if (valorMercadoBox) filhosCard.push(valorMercadoBox);
-  filhosCard.push(vocacaoBox, veredictoBox);
-
-  card.append(...filhosCard);
-  return card;
 }
 
 function desenharCalculadora() {
+  if (!$('#vista-calculadora')?.classList.contains('ativa')) return;
   const container = $('#calc-grade-pokemons');
   if (!container) return;
 
@@ -234,11 +188,11 @@ function desenharCalculadora() {
   const reprovados = total - aprovados;
 
   const elTotal = $('#calc-resumo-total');
-  if (elTotal) elTotal.textContent = `Total: ${total} Pokémon`;
+  if (elTotal) elTotal.textContent = `${total} Pokémon`;
   const elAp = $('#calc-resumo-aprovados');
-  if (elAp) elAp.textContent = `✅ ${aprovados} Valem a pena (≥ 3.5)`;
+  if (elAp) elAp.textContent = String(aprovados);
   const elRep = $('#calc-resumo-reprovados');
-  if (elRep) elRep.textContent = `❌ ${reprovados} Abaixo de 3.5`;
+  if (elRep) elRep.textContent = String(reprovados);
 
   const equipe = todos.filter((p) => p.naEquipe);
   const baseComposicao = equipe.length ? equipe : todos;
@@ -248,14 +202,14 @@ function desenharCalculadora() {
   const mistos = baseComposicao.filter((p) => p.funcao?.id === 'dano_misto').length;
   const elFuncoes = $('#calc-resumo-funcoes');
   if (elFuncoes) {
-    const rotuloOrigem = equipe.length ? 'Time' : 'Total';
-    elFuncoes.textContent = `${rotuloOrigem}: 🛡️ ${tanks} Tank${tanks !== 1 ? 's' : ''} · ⚔️ ${fisicos} Físico${fisicos !== 1 ? 's' : ''} · 🔮 ${especiais} Especial${especiais !== 1 ? 'is' : ''} · ⚡ ${mistos} Misto${mistos !== 1 ? 's' : ''}`;
+    elFuncoes.textContent = `🛡️ ${tanks} · ⚔️ ${fisicos} · 🔮 ${especiais} · ⚡ ${mistos}`;
   }
 
   const wrapContas = $('#calc-filtros-contas');
   if (wrapContas) {
     const btnTodas = el('button', {
-      class: `calc-filtro-conta ${calculadora.filtros.conta === -1 ? 'ativa' : ''}`,
+      type: 'button',
+      class: `cfg-subaba-btn ${calculadora.filtros.conta === -1 ? 'ativa' : ''}`,
       'data-conta': '-1',
       onclick: () => {
         calculadora.filtros.conta = -1;
@@ -268,7 +222,8 @@ function desenharCalculadora() {
       const pksConta = todos.filter((p) => p.contaIndex === idx);
       const cor = CORES_CONTAS[idx % CORES_CONTAS.length];
       return el('button', {
-        class: `calc-filtro-conta ${calculadora.filtros.conta === idx ? 'ativa' : ''}`,
+        type: 'button',
+        class: `cfg-subaba-btn ${calculadora.filtros.conta === idx ? 'ativa' : ''}`,
         'data-conta': String(idx),
         onclick: () => {
           calculadora.filtros.conta = idx;
@@ -329,57 +284,37 @@ function desenharCalculadora() {
     return;
   }
 
-  if (calculadora.filtros.conta === -1) {
-    const secoes = [];
-    contas.forEach((c, idx) => {
-      const pksConta = lista.filter((p) => p.contaIndex === idx);
-      if (!pksConta.length) return;
-      const nomeConta = config?.contas?.[idx]?.nome || `Conta ${idx + 1}`;
-      const cor = CORES_CONTAS[idx % CORES_CONTAS.length];
-      const bonsConta = pksConta.filter((p) => p.valeAPena).length;
+  container.replaceChildren(...lista.map(montarCardPokemon));
+}
 
-      const header = el('div', { class: 'calc-secao-conta-header', style: `border-left-color: ${cor};` },
-        el('div', { class: 'calc-secao-conta-titulo' },
-          el('span', { class: 'calc-dot-conta grande', style: `background: ${cor};` }),
-          el('h3', {}, nomeConta),
-          el('span', { class: 'calc-secao-meta' }, `${pksConta.length} exibidos · ${bonsConta} valem a pena (≥ 3.5)`)
-        ),
-        el('button', {
-          class: 'calc-btn-focar-conta',
-          onclick: () => {
-            calculadora.filtros.conta = idx;
-            desenharCalculadora();
-          }
-        }, 'Ver só esta conta')
-      );
-
-      const grade = el('div', { class: 'calc-grade-pokemons-inner' }, ...pksConta.map(montarCardPokemon));
-      secoes.push(el('div', { class: 'calc-secao-conta' }, header, grade));
-    });
-
-    container.replaceChildren(...secoes);
-  } else {
-    const idxConta = calculadora.filtros.conta;
-    const nomeConta = config?.contas?.[idxConta]?.nome || `Conta ${idxConta + 1}`;
-    const cor = CORES_CONTAS[idxConta % CORES_CONTAS.length];
-
-    const avisoConta = el('div', { class: 'calc-aviso-conta-isolada', style: `border-left-color: ${cor};` },
-      el('span', { class: 'calc-dot-conta grande', style: `background: ${cor};` }),
-      el('span', {}, `Exibindo apenas: `),
-      el('b', {}, nomeConta),
-      el('span', { class: 'nota' }, `(${lista.length} Pokémon encontrados)`),
-      el('button', {
-        class: 'calc-btn-voltar-todas',
-        onclick: () => {
-          calculadora.filtros.conta = -1;
-          desenharCalculadora();
-        }
-      }, 'Ver todas as contas')
-    );
-
-    const grade = el('div', { class: 'calc-grade-pokemons-inner' }, ...lista.map(montarCardPokemon));
-    container.replaceChildren(avisoConta, grade);
+function renderizarPesosStats(containerId, pkObj) {
+  const box = $(containerId);
+  if (!box) return;
+  const fatias = window.PokemonCalc?.fatiasNascimentoPorStat ? window.PokemonCalc.fatiasNascimentoPorStat(pkObj) : [];
+  if (!fatias.length) {
+    box.replaceChildren();
+    return;
   }
+  const ROTULOS = { hp: 'HP', atk: 'ATK', def: 'DEF', spAtk: 'SP.ATK', spDef: 'SP.DEF', speed: 'SPD' };
+  const maxPct = Math.max(...fatias.map((f) => f.pct), 0.01);
+  box.replaceChildren(
+    el('div', { class: 'calc-pesos-topo' },
+      el('strong', {}, '⚖️ Peso de cada stat na nota'),
+      el('small', { class: 'nota' }, `${ROTULOS[fatias[0].key] || fatias[0].key} pesa mais (${Math.round(fatias[0].pct * 100)}%)`)),
+    el('div', { class: 'calc-pesos-grid' },
+      ...fatias.map((f, idx) => {
+        const pctInt = Math.round(f.pct * 100);
+        const largura = Math.max(8, Math.round((f.pct / maxPct) * 100));
+        return el('div', { class: `calc-peso-row${idx === 0 ? ' principal' : ''}` },
+          el('span', { class: 'calc-peso-stat' }, ROTULOS[f.key] || f.key),
+          el('div', { class: 'calc-peso-trilho' },
+            el('div', { class: 'calc-peso-fill', style: `width: ${largura}%;` })),
+          el('b', { class: 'calc-peso-pct' }, `${pctInt}%`),
+          el('small', { class: 'nota' }, String(f.valor))
+        );
+      })
+    )
+  );
 }
 
 function desenharSimulador() {
@@ -577,6 +512,14 @@ function desenharSimulador() {
       ramWrap.hidden = true;
     }
   }
+
+  renderizarPesosStats('#calc-sim-pesos', {
+    speciesId: esp.id,
+    quality: sim.qualidade,
+    potencia: sim.potencia,
+    shiny: sim.shiny,
+    ivs: sim.ivs
+  });
 }
 
 function parseValorCompra(txt) {
@@ -691,6 +634,14 @@ function desenharAvaliadorCompra() {
       el('ul', { class: 'calc-av-lista' }, ...res.pontosAtencao.map((p) => el('li', {}, p)))
     ) : null
   );
+
+  renderizarPesosStats('#calc-av-pesos', {
+    speciesId: esp.id,
+    quality: avaliadorCompra.quality,
+    potencia: avaliadorCompra.potencia,
+    shiny: avaliadorCompra.shiny,
+    ivs: avaliadorCompra.ivs
+  });
 }
 
 function ativarAbaCalculadora(aba) {
@@ -698,21 +649,31 @@ function ativarAbaCalculadora(aba) {
   $('#calc-aba-capturados')?.classList.toggle('ativa', aba === 'capturados');
   $('#calc-aba-simulador')?.classList.toggle('ativa', aba === 'simulador');
   $('#calc-aba-avaliar')?.classList.toggle('ativa', aba === 'avaliar');
-  const painelCap = $('#calc-painel-capturados');
-  if (painelCap) painelCap.hidden = aba !== 'capturados';
-  const painelSim = $('#calc-painel-simulador');
-  if (painelSim) painelSim.hidden = aba !== 'simulador';
-  const painelAv = $('#calc-painel-avaliar');
-  if (painelAv) painelAv.hidden = aba !== 'avaliar';
+  $('#calc-aba-comparador')?.classList.toggle('ativa', aba === 'comparador');
+  $('#calc-aba-equipe')?.classList.toggle('ativa', aba === 'equipe');
+  const paineis = {
+    capturados: $('#calc-painel-capturados'),
+    simulador: $('#calc-painel-simulador'),
+    avaliar: $('#calc-painel-avaliar'),
+    comparador: $('#calc-painel-comparador'),
+    equipe: $('#calc-painel-equipe')
+  };
+  for (const [nome, elP] of Object.entries(paineis)) {
+    if (elP) elP.hidden = nome !== aba;
+  }
   if (aba === 'capturados') desenharCalculadora();
   else if (aba === 'simulador') desenharSimulador();
-  else desenharAvaliadorCompra();
+  else if (aba === 'avaliar') desenharAvaliadorCompra();
+  else if (aba === 'comparador') abrirComparador(null, null, false);
+  else if (aba === 'equipe') abrirSugestaoEquipe(null, false);
 }
 
 function inicializarCalculadoraUI() {
   $('#calc-aba-capturados')?.addEventListener('click', () => ativarAbaCalculadora('capturados'));
   $('#calc-aba-simulador')?.addEventListener('click', () => ativarAbaCalculadora('simulador'));
   $('#calc-aba-avaliar')?.addEventListener('click', () => ativarAbaCalculadora('avaliar'));
+  $('#calc-aba-comparador')?.addEventListener('click', () => ativarAbaCalculadora('comparador'));
+  $('#calc-aba-equipe')?.addEventListener('click', () => ativarAbaCalculadora('equipe'));
 
   const lerFichaColada = () => {
     const txt = $('#calc-av-colar')?.value || '';
@@ -846,70 +807,71 @@ function inicializarCalculadoraUI() {
   $('#calc-btn-sugerir-equipe')?.addEventListener('click', () => abrirSugestaoEquipe());
   $('#calc-equipe-fechar')?.addEventListener('click', () => fecharSugestaoEquipe());
   $('#calc-equipe-select-conta')?.addEventListener('change', () => desenharSugestaoEquipeUI());
-
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      fecharComparador();
-      fecharSugestaoEquipe();
-    }
-  });
-
-  $('#calc-modal-comparador')?.addEventListener('click', (e) => {
-    if (e.target.id === 'calc-modal-comparador') fecharComparador();
-  });
-
-  $('#calc-modal-equipe')?.addEventListener('click', (e) => {
-    if (e.target.id === 'calc-modal-equipe') fecharSugestaoEquipe();
-  });
 }
 
-function abrirComparador(pA = null, pB = null) {
+function abrirComparador(pA = null, pB = null, trocarAba = true) {
+  if (trocarAba && calculadora.abaAtiva !== 'comparador') {
+    calculadora.abaAtiva = 'comparador';
+    $('#calc-aba-capturados')?.classList.remove('ativa');
+    $('#calc-aba-simulador')?.classList.remove('ativa');
+    $('#calc-aba-avaliar')?.classList.remove('ativa');
+    $('#calc-aba-equipe')?.classList.remove('ativa');
+    $('#calc-aba-comparador')?.classList.add('ativa');
+    if ($('#calc-painel-capturados')) $('#calc-painel-capturados').hidden = true;
+    if ($('#calc-painel-simulador')) $('#calc-painel-simulador').hidden = true;
+    if ($('#calc-painel-avaliar')) $('#calc-painel-avaliar').hidden = true;
+    if ($('#calc-painel-equipe')) $('#calc-painel-equipe').hidden = true;
+    if ($('#calc-painel-comparador')) $('#calc-painel-comparador').hidden = false;
+  }
+
   const todos = obterTodosPokemonsCapturados();
+  const sel1 = $('#calc-comp-select-1');
+  const sel2 = $('#calc-comp-select-2');
+  const container = $('#calc-comp-resultado');
+  if (!sel1 || !sel2) return;
+
   if (!todos.length) {
-    alert('Nenhum Pokémon capturado disponível para comparar.');
+    sel1.innerHTML = '';
+    sel2.innerHTML = '';
+    if (container) container.innerHTML = '<p class="vazio">Nenhum Pokémon capturado disponível para comparar ainda.</p>';
     return;
   }
 
-  const modal = $('#calc-modal-comparador');
-  if (!modal) return;
-
-  const sel1 = $('#calc-comp-select-1');
-  const sel2 = $('#calc-comp-select-2');
-  if (!sel1 || !sel2) return;
-
+  const valAnt1 = sel1.value;
+  const valAnt2 = sel2.value;
   sel1.innerHTML = '';
   sel2.innerHTML = '';
 
   todos.forEach((pk) => {
     const desc = `[${pk.contaNome || 'Conta'}] ${pk.nome} #${pk.speciesId} (Nv.${pk.nivel || 1} | Nota ${pk.notaFinal.toFixed(2)} | Q:${pk.qualidade.toFixed(3)})`;
-    const opt1 = el('option', { value: pk.uid }, desc);
-    const opt2 = el('option', { value: pk.uid }, desc);
-    sel1.appendChild(opt1);
-    sel2.appendChild(opt2);
+    sel1.appendChild(el('option', { value: pk.uid }, desc));
+    sel2.appendChild(el('option', { value: pk.uid }, desc));
   });
 
   if (pA && pA.uid) {
     sel1.value = pA.uid;
+  } else if (valAnt1 && todos.some((x) => x.uid === valAnt1)) {
+    sel1.value = valAnt1;
   } else {
     sel1.value = todos[0].uid;
   }
 
   if (pB && pB.uid) {
     sel2.value = pB.uid;
+  } else if (valAnt2 && todos.some((x) => x.uid === valAnt2)) {
+    sel2.value = valAnt2;
   } else if (todos.length > 1) {
-    const outro = todos.find(pk => pk.uid !== sel1.value) || todos[0];
+    const outro = todos.find((pk) => pk.uid !== sel1.value) || todos[0];
     sel2.value = outro.uid;
   } else {
     sel2.value = sel1.value;
   }
 
-  modal.hidden = false;
   desenharComparacao();
 }
 
 function fecharComparador() {
-  const modal = $('#calc-modal-comparador');
-  if (modal) modal.hidden = true;
+  ativarAbaCalculadora('capturados');
 }
 
 function desenharComparacao() {
@@ -1001,9 +963,20 @@ function desenharComparacao() {
   container.appendChild(resumoBanner);
 }
 
-function abrirSugestaoEquipe(contaIndex = null) {
-  const modal = $('#calc-modal-equipe');
-  if (!modal) return;
+function abrirSugestaoEquipe(contaIndex = null, trocarAba = true) {
+  if (trocarAba && calculadora.abaAtiva !== 'equipe') {
+    calculadora.abaAtiva = 'equipe';
+    $('#calc-aba-capturados')?.classList.remove('ativa');
+    $('#calc-aba-simulador')?.classList.remove('ativa');
+    $('#calc-aba-avaliar')?.classList.remove('ativa');
+    $('#calc-aba-comparador')?.classList.remove('ativa');
+    $('#calc-aba-equipe')?.classList.add('ativa');
+    if ($('#calc-painel-capturados')) $('#calc-painel-capturados').hidden = true;
+    if ($('#calc-painel-simulador')) $('#calc-painel-simulador').hidden = true;
+    if ($('#calc-painel-avaliar')) $('#calc-painel-avaliar').hidden = true;
+    if ($('#calc-painel-comparador')) $('#calc-painel-comparador').hidden = true;
+    if ($('#calc-painel-equipe')) $('#calc-painel-equipe').hidden = false;
+  }
 
   const selConta = $('#calc-equipe-select-conta');
   if (selConta) {
@@ -1024,13 +997,11 @@ function abrirSugestaoEquipe(contaIndex = null) {
     }
   }
 
-  modal.hidden = false;
   desenharSugestaoEquipeUI();
 }
 
 function fecharSugestaoEquipe() {
-  const modal = $('#calc-modal-equipe');
-  if (modal) modal.hidden = true;
+  ativarAbaCalculadora('capturados');
 }
 
 function desenharSugestaoEquipeUI() {

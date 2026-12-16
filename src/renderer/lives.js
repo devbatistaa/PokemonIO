@@ -90,46 +90,116 @@
     };
   }
 
+  function ativarAbaLives(aba) {
+    document.querySelectorAll('#lives-subabas-nav [data-lives-aba]').forEach((b) => {
+      b.classList.toggle('ativa', b.dataset.livesAba === aba);
+    });
+    document.querySelectorAll('#vista-lives [data-lives-painel]').forEach((p) => {
+      p.hidden = p.dataset.livesPainel !== aba;
+    });
+  }
+
   function atualizarSeloLives() {
     const selo = document.getElementById('selo-lives');
-    if (!selo) return;
-    selo.textContent = String(abertas.size);
-    selo.hidden = abertas.size === 0;
+    if (selo) {
+      selo.textContent = String(abertas.size);
+      selo.hidden = abertas.size === 0;
+    }
+    const badgeAba = document.getElementById('lives-badge-abertas');
+    if (badgeAba) {
+      badgeAba.textContent = String(abertas.size);
+      badgeAba.hidden = abertas.size === 0;
+    }
+    const vazio = document.getElementById('lives-vazio-estado');
+    if (vazio) vazio.hidden = abertas.size > 0;
+    atualizarTimersLives();
+  }
+
+  function atualizarTimersLives() {
+    if (abertas.size === 0) {
+      if (timerBau) { clearInterval(timerBau); timerBau = null; }
+      if (timerRecompensa) { clearInterval(timerRecompensa); timerRecompensa = null; }
+      return;
+    }
+    if (!timerBau) timerBau = setInterval(coletarBausTwitch, 15_000);
+    if (!timerRecompensa) {
+      timerRecompensa = setInterval(() => {
+        const tipo = document.getElementById('lives-auto-recompensa')?.value;
+        if (tipo) resgatarRecompensas(tipo);
+      }, 300_000);
+    }
   }
 
   function desenharListasLives() {
     const { twitch, kick } = canaisPorPlataforma();
     const filtro = cfgLives();
+    const badgeCanais = document.getElementById('lives-badge-canais');
+    if (badgeCanais) {
+      const selTotal = (filtro.twitch?.length || 0) + (filtro.kick?.length || 0);
+      badgeCanais.textContent = `${selTotal} selecionado${selTotal === 1 ? '' : 's'}`;
+    }
+    if (!document.getElementById('vista-lives')?.classList.contains('ativa')) return;
 
-    const renderLista = (plat, lista, containerId) => {
+    const renderLista = (plat, lista, containerId, contagemId) => {
       const box = document.getElementById(containerId);
+      const selecionados = new Set(filtro[plat] || []);
+      const aoVivoN = lista.filter((x) => x.aoVivo).length;
+      const contEl = document.getElementById(contagemId);
+      if (contEl) {
+        contEl.textContent = `${selecionados.size}/${lista.length} selecionados${aoVivoN ? ` · ${aoVivoN} ao vivo` : ''}`;
+      }
       if (!box) return;
       if (!lista.length) {
         box.replaceChildren(el('small', { class: 'nota' }, `Nenhum canal ${plat === 'twitch' ? 'Twitch' : 'Kick'} carregado ainda. Adicione manualmente acima ou clique em Atualizar.`));
         return;
       }
-      const selecionados = new Set(filtro[plat] || []);
       box.replaceChildren(...lista.map((item) => {
+        const marcado = selecionados.has(item.canal);
         const chk = el('input', { type: 'checkbox' });
-        chk.checked = selecionados.has(item.canal);
-        chk.addEventListener('change', () => {
-          const arr = new Set(cfgLives()[plat]);
-          if (chk.checked) arr.add(item.canal);
-          else arr.delete(item.canal);
-          cfgLives()[plat] = [...arr];
-          salvarFiltroLives();
-        });
-        return el('label', { class: `live-canal-chip ${item.aoVivo ? 'ao-vivo' : ''}` },
+        chk.checked = marcado;
+        const label = el('label', { class: `live-canal-chip plat-${plat}${item.aoVivo ? ' ao-vivo' : ''}${marcado ? ' selecionado' : ''}` },
           chk,
           item.aoVivo ? el('span', { class: 'dot-live', title: 'Ao vivo' }) : null,
           el('span', {}, item.canal),
           item.viewers > 0 ? el('small', { class: 'nota' }, `(${item.viewers})`) : null
         );
+        chk.addEventListener('change', () => {
+          const arr = new Set(cfgLives()[plat]);
+          if (chk.checked) arr.add(item.canal);
+          else arr.delete(item.canal);
+          cfgLives()[plat] = [...arr];
+          label.classList.toggle('selecionado', chk.checked);
+          salvarFiltroLives();
+          const bCanais = document.getElementById('lives-badge-canais');
+          const tot = (cfgLives().twitch?.length || 0) + (cfgLives().kick?.length || 0);
+          if (bCanais) bCanais.textContent = `${tot} selecionado${tot === 1 ? '' : 's'}`;
+          if (contEl) {
+            contEl.textContent = `${arr.size}/${lista.length} selecionados${aoVivoN ? ` · ${aoVivoN} ao vivo` : ''}`;
+          }
+          atualizarResumoVazioLives();
+        });
+        return label;
       }));
     };
 
-    renderLista('twitch', twitch, 'lives-tw-lista');
-    renderLista('kick', kick, 'lives-kk-lista');
+    const atualizarResumoVazioLives = () => {
+      const boxResumo = document.getElementById('lives-resumo-rapido');
+      if (!boxResumo) return;
+      const f = cfgLives();
+      const twN = (f.twitch || []).length;
+      const kkN = (f.kick || []).length;
+      const rec = document.getElementById('lives-auto-recompensa')?.value;
+      const rotRec = rec === 'xp' ? '+15% XP' : rec === 'capture' ? '+15% Capture' : rec === 'shiny' ? '+15% Shiny' : 'Só baú +50 pts';
+      boxResumo.replaceChildren(
+        el('span', { class: 'lives-resumo-pill tw' }, `🟣 ${twN} canal(is) Twitch`),
+        el('span', { class: 'lives-resumo-pill kk' }, `🟢 ${kkN} canal(is) Kick`),
+        el('span', { class: 'lives-resumo-pill' }, `🎁 ${rotRec}`)
+      );
+    };
+
+    renderLista('twitch', twitch, 'lives-tw-lista', 'lives-tw-contagem');
+    renderLista('kick', kick, 'lives-kk-lista', 'lives-kk-contagem');
+    atualizarResumoVazioLives();
   }
 
   function qualidadeEscolhida() {
@@ -176,9 +246,11 @@
       onclick: () => fecharCanal(chave)
     }, '✕');
 
-    const card = el('div', { class: 'live-card-wv' },
+    const card = el('div', { class: `live-card-wv plat-${plataforma}` },
       el('div', { class: 'live-card-topo' },
-        el('strong', {}, `${plataforma === 'twitch' ? '🟣' : '🟢'} ${ch} · ${q}`),
+        el('div', { style: 'display:flex; align-items:center; gap:8px;' },
+          el('strong', {}, `${plataforma === 'twitch' ? '🟣' : '🟢'} ${ch}`),
+          el('span', { class: 'live-qual-pill' }, q)),
         el('div', { class: 'live-card-acoes' }, btnSom, btnReload, btnFechar)
       ),
       wv
@@ -288,6 +360,7 @@
   }
 
   async function coletarBausTwitch() {
+    if (!abertas.size) return;
     const chk = document.getElementById('lives-auto-bau');
     if (chk && !chk.checked) return;
     const js = `
@@ -318,6 +391,7 @@
   }
 
   async function resgatarRecompensas(tipoAlvo) {
+    if (!abertas.size) return;
     const tipo = tipoAlvo || document.getElementById('lives-auto-recompensa')?.value || '';
     if (!tipo) return;
     const termos = tipo === 'xp'
@@ -550,10 +624,26 @@
       }
       desenharListasLives();
     });
-    document.getElementById('lives-abrir-selecionadas')?.addEventListener('click', () => abrirSelecionadas(['twitch', 'kick']));
-    document.getElementById('lives-abrir-twitch')?.addEventListener('click', () => abrirSelecionadas(['twitch']));
-    document.getElementById('lives-abrir-kick')?.addEventListener('click', () => abrirSelecionadas(['kick']));
+    document.getElementById('lives-abrir-selecionadas')?.addEventListener('click', () => {
+      ativarAbaLives('abertas');
+      abrirSelecionadas(['twitch', 'kick']);
+    });
+    document.getElementById('lives-abrir-twitch')?.addEventListener('click', () => {
+      ativarAbaLives('abertas');
+      abrirSelecionadas(['twitch']);
+    });
+    document.getElementById('lives-abrir-kick')?.addEventListener('click', () => {
+      ativarAbaLives('abertas');
+      abrirSelecionadas(['kick']);
+    });
     document.getElementById('lives-fechar-todas')?.addEventListener('click', fecharTodasLives);
+
+    document.getElementById('lives-subabas-nav')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-lives-aba]');
+      if (btn) ativarAbaLives(btn.dataset.livesAba);
+    });
+    document.getElementById('lives-vazio-abrir-btn')?.addEventListener('click', () => abrirSelecionadas(['twitch', 'kick']));
+    document.getElementById('lives-vazio-canais-btn')?.addEventListener('click', () => ativarAbaLives('canais'));
 
     const chkBau = document.getElementById('lives-auto-bau');
     if (chkBau) {
@@ -567,18 +657,13 @@
       selAutoRec.value = window.config?.livesAutoRecompensa || '';
       selAutoRec.addEventListener('change', () => {
         if (typeof window.salvar === 'function') window.salvar({ livesAutoRecompensa: selAutoRec.value });
+        desenharListasLives();
       });
     }
     document.getElementById('lives-resgatar-agora')?.addEventListener('click', () => resgatarRecompensas());
 
-    clearInterval(timerBau);
-    timerBau = setInterval(coletarBausTwitch, 15_000);
-    clearInterval(timerRecompensa);
-    timerRecompensa = setInterval(() => {
-      const tipo = document.getElementById('lives-auto-recompensa')?.value;
-      if (tipo) resgatarRecompensas(tipo);
-    }, 300_000);
-
+    document.querySelector('.abas button[data-vista="lives"]')?.addEventListener('click', desenharListasLives);
+    atualizarTimersLives();
     desenharListasLives();
   }
 

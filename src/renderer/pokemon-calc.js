@@ -262,6 +262,62 @@
     };
   }
 
+  const TIERS_MAIN_NASCIMENTO = [
+    { min: 1000, id: 'shiny_insano', rotulo: 'Shiny Insano', faixa: '≥ 1000', cor: '#f43f5e', ehMain: true },
+    { min: 900, id: 'shiny_muito_bom', rotulo: 'Shiny Muito Bom', faixa: '900–999', cor: '#c084fc', ehMain: true },
+    { min: 800, id: 'shiny_bom', rotulo: 'Shiny Bom', faixa: '800–899', cor: '#22d3ee', ehMain: true },
+    { min: 700, id: 'shiny_ok', rotulo: 'Shiny Ok', faixa: '700–799', cor: '#a3e635', ehMain: true },
+    { min: 600, id: 'shiny_ruim', rotulo: 'Shiny Ruim', faixa: '600–699', cor: '#f59e0b', ehMain: true },
+    { min: 500, id: 'muito_bom', rotulo: 'Muito Bom', faixa: '500–599', cor: '#4ade80', ehMain: true },
+    { min: 400, id: 'ok', rotulo: 'Ok', faixa: '400–499', cor: '#38bdf8', ehMain: false },
+    { min: 0, id: 'ruim', rotulo: 'Ruim', faixa: '≤ 399', cor: '#94a3b8', ehMain: false }
+  ];
+
+  function classificarValorTierMain(valor) {
+    const v = Math.round(Number(valor) || 0);
+    return TIERS_MAIN_NASCIMENTO.find((t) => v >= t.min) || TIERS_MAIN_NASCIMENTO[TIERS_MAIN_NASCIMENTO.length - 1];
+  }
+
+  function classificarTierMainNascimento(pk) {
+    if (!pk) return null;
+    const aval = pk.melhorFormaFinal ? pk : avaliarPokemon(pk);
+    const forma = aval?.melhorFormaFinal;
+    const bases = forma?.bases || (pk.bases ? basesDe(pk.bases) : null);
+    if (!bases) return null;
+    const funcao = aval?.funcao || classificarFuncao(bases);
+    const ivs = pk.ivs || (pk.ivTotal != null || pk.iv != null ? ivsDeSoma(pk.ivTotal ?? pk.iv) : ivsDeSoma(96));
+    const q = Math.min(1.8, Math.max(0.8, Number(pk.qualidade ?? pk.quality) || 1));
+    const p = Math.min(5, Math.max(1, Math.round(Number(pk.potencia) || 1)));
+    const shiny = Boolean(pk.shiny || pk.isShiny);
+    const mult = multDeNascenca(p, shiny);
+
+    const ivAtk = Number(ivs.atk ?? 16);
+    const ivSpAtk = Number(ivs.spAtk ?? ivs.spatk ?? 16);
+    const atk = Math.round((Number(bases.atk) + 2 * ivAtk) * (q ** EXPO_QUALIDADE.atk) * mult);
+    const spAtk = Math.round((Number(bases.spAtk) + 2 * ivSpAtk) * (q ** EXPO_QUALIDADE.spAtk) * mult);
+
+    let valor = Math.max(atk, spAtk);
+    let statChave = atk >= spAtk ? 'ATK' : 'SP.ATK';
+    if (funcao.id === 'dano_atk') {
+      valor = atk;
+      statChave = 'ATK';
+    } else if (funcao.id === 'dano_spatk') {
+      valor = spAtk;
+      statChave = 'SP.ATK';
+    }
+
+    const tier = classificarValorTierMain(valor);
+    return {
+      ...tier,
+      valor,
+      statChave,
+      atk,
+      spAtk,
+      funcao,
+      formaNome: forma?.nome || pk.nome || 'Pokémon'
+    };
+  }
+
   function analisarSinergiaStats(pk, criterios = {}) {
     if (!pk) return { aprovado: false, motivo: 'Pokémon inexistente' };
     const aval = avaliarPokemon(pk);
@@ -274,6 +330,7 @@
 
     const minNota = Number(criterios.notaProjetadaMin ?? criterios.notaMin ?? 0);
     const minIvChave = Number(criterios.ivChaveMin ?? criterios.ivMin ?? 0);
+    const minAtkNasc = Number(criterios.atkNascimentoMin) || 0;
     const funcaoDesejada = criterios.funcaoDesejada || '';
 
     // 1. Filtro de Função
@@ -338,7 +395,21 @@
       };
     }
 
-    const resumoFormatado = `${forma.nome} · Nota: ${aval.notaFinal} · Função: ${funcao.rotulo} · ${nomeIvPrincipal} ${ivPrincipal}/32 (HP ${ivs.hp || 0}, Spd ${ivs.speed || 0})`;
+    const tierMain = classificarTierMainNascimento({ ...pk, melhorFormaFinal: forma, funcao });
+    if (minAtkNasc > 0 && (!tierMain || tierMain.valor < minAtkNasc)) {
+      return {
+        aprovado: false,
+        motivo: `${tierMain?.statChave || 'ATK/SP.ATK'} de nascimento (${tierMain?.valor ?? 0}) abaixo do mínimo para Main (${minAtkNasc})`,
+        notaFinal: aval.notaFinal,
+        funcao,
+        formaFinalNome: forma.nome,
+        ivPrincipal,
+        tierMain
+      };
+    }
+
+    const extraMain = tierMain ? ` · ${tierMain.statChave} Nasc ${tierMain.valor} (${tierMain.rotulo})` : '';
+    const resumoFormatado = `${forma.nome} · Nota: ${aval.notaFinal} · Função: ${funcao.rotulo} · ${nomeIvPrincipal} ${ivPrincipal}/32 (HP ${ivs.hp || 0}, Spd ${ivs.speed || 0})${extraMain}`;
 
     return {
       aprovado: true,
@@ -347,6 +418,7 @@
       formaFinalNome: forma.nome,
       ivPrincipal,
       nomeIvPrincipal,
+      tierMain,
       resumoFormatado,
       stats: ivs
     };
@@ -1391,6 +1463,8 @@
     calcularNota,
     classificarVocacao,
     classificarFuncao,
+    classificarValorTierMain,
+    classificarTierMainNascimento,
     analisarSinergiaStats,
     obterDestinosEvolucao,
     obterFormasFinais,

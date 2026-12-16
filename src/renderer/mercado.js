@@ -329,6 +329,7 @@ function atualizarResumoHojeSidebar(todasOperacoes) {
 
 // Renderiza o Dashboard de Mercado e a lista de operações
 function desenharRelatorioDiarioMercado() {
+  if (!$('#vista-mercado')?.classList.contains('ativa')) return;
   const container = $('#mercado-relatorio-dias');
   if (!container) return;
 
@@ -641,6 +642,7 @@ function linhasDoMercado(filtro, soAmbas) {
 }
 
 function desenharMercado() {
+  if (!$('#vista-mercado')?.classList.contains('ativa')) return;
   desenharCategoriasMercado();
   const tabela = $('#mercado-tabela');
   if (!tabela) return;
@@ -689,7 +691,8 @@ function desenharMercado() {
         el('th', { title: 'Menor anúncio em Gemas comparado à média de 7 dias' }, '% da média'),
         el('th', { title: 'Comprar em Coins e revender em Gemas (menor = melhor)' }, 'Coins por Gema'),
         el('th', { title: 'Comprar em Gemas e revender em Coins (maior = melhor)' }, 'Coins/Gema Vend.'),
-        el('th', { title: 'Quando o preço foi lido pela última vez' }, 'Lido')
+        el('th', { title: 'Quando o preço foi lido pela última vez' }, 'Lido'),
+        el('th', {}, 'Ações')
       )),
       el('tbody', {}, ...linhas.map((l, n) => el('tr', {
         class: [n < 5 && l.mediaGema && l.gema && l.gema / l.mediaGema <= 0.85 ? 'destaque' : '', l.em == null ? 'nao-lido' : ''].filter(Boolean).join(' ')
@@ -702,7 +705,14 @@ function desenharMercado() {
         el('td', { class: l.mediaGema && l.gema && l.gema / l.mediaGema <= 0.7 ? 'barato' : '' }, l.mediaGema && l.gema ? `${Math.round((l.gema / l.mediaGema) * 100)}%` : '—'),
         el('td', { class: 'calc' }, num(l.coinsPorGema)),
         el('td', { class: 'calc' }, num(l.coinsPorGemaVendida)),
-        celulaLido(l.em)
+        celulaLido(l.em),
+        el('td', {}, el('button', {
+          type: 'button',
+          class: 'discreto',
+          style: 'padding: 3px 8px; font-size: 11px;',
+          title: 'Ver vendedores deste item e criar regra no Sniper',
+          onclick: () => abrirModalVendedores(l)
+        }, '🔍 Ofertas'))
       )))
     )
   );
@@ -915,10 +925,123 @@ async function carregarHistoricos() {
   }
 }
 
+// ------------------------------------------------------------------ 💼 MEUS ANÚNCIOS & MODAL DE VENDEDORES
+
+const modalVendedoresEstado = { item: null, moeda: 'gold', ofertas: [] };
+
+function pedirMeusAnunciosContas() {
+  (window.contas || []).forEach((c) => {
+    if (c?.pronta) c.webview?.send('central', { tipo: 'pedirMeusAnuncios' });
+  });
+}
+
+function desenharMeusAnuncios() {
+  if (!$('#vista-mercado')?.classList.contains('ativa')) return;
+  const grid = $('#mercado-meus-grid');
+  if (!grid) return;
+  const contas = window.contas || [];
+  const cfgContas = window.config?.contas || [];
+  const blocos = contas.map((c, idx) => {
+    const nome = (c?.estado?.tel?.nick) || cfgContas[idx]?.nome || `Conta ${idx + 1}`;
+    const m = c?.mercado || {};
+    const lista = Array.isArray(m.anuncios) ? m.anuncios : [];
+    const ativas = m.vagasAtivas ?? lista.length;
+    const limite = m.limiteVagas || 3;
+    const online = Boolean(c?.estado?.conectado);
+
+    return el('div', { class: 'mercado-meus-conta-box' },
+      el('div', { class: 'mercado-meus-conta-topo' },
+        el('b', {}, `${online ? '🟢' : '⚪'} ${nome}`),
+        el('span', { class: 'badge-contagem-regras' }, `${ativas} / ${limite} vagas`)),
+      lista.length
+        ? el('div', { class: 'mercado-meus-lista' }, ...lista.map((an) => {
+            const moedaNome = an.moeda === 'orb' ? 'Gemas' : 'Coins';
+            return el('div', { class: 'mercado-meus-item' },
+              el('div', { class: 'mercado-meus-item-esq' },
+                el('b', {}, `${an.qtd > 1 ? `${an.qtd}× ` : ''}${an.nome || `#${an.id}`}`),
+                an.nivel ? el('small', { class: 'nota' }, `Nv. ${an.nivel}${an.potencia ? ` · P${an.potencia}` : ''}${an.shiny ? ' · ✨ Shiny' : ''}`) : null),
+              el('b', { style: an.moeda === 'orb' ? 'color:#c084fc;' : 'color:#fbbf24;' }, `${window.numBR(an.preco)} ${moedaNome}`));
+          }))
+        : el('p', { class: 'vazio', style: 'margin:6px 0;' }, online ? 'Nenhum anúncio ativo nesta conta.' : 'Conta offline.'));
+  });
+  grid.replaceChildren(...blocos);
+}
+
+function renderizarListaVendedores() {
+  const box = $('#mv-lista-ofertas');
+  if (!box) return;
+  const ofertas = (modalVendedoresEstado.ofertas || []).filter((o) => o && o.aberto !== false);
+  if (!ofertas.length) {
+    box.replaceChildren(el('p', { class: 'vazio' }, 'Aguardando ou nenhuma oferta aberta encontrada nesta moeda.'));
+    return;
+  }
+  const moedaNome = modalVendedoresEstado.moeda === 'orb' ? 'Gemas' : 'Coins';
+  const contaIdx = Number($('#mercado-conta')?.value) || 0;
+  const nomeConta = window.config?.contas?.[contaIdx]?.nome || `Conta ${contaIdx + 1}`;
+  box.replaceChildren(...ofertas
+    .slice()
+    .sort((a, b) => (Number(a.preco) || 0) - (Number(b.preco) || 0))
+    .map((o) => el('div', { class: 'tf-item-row' },
+      el('div', { style: 'flex:1; min-width:0;' },
+        el('b', {}, `${o.qtd > 1 ? `${o.qtd}× ` : ''}${window.numBR(o.preco)} ${moedaNome}`),
+        el('small', { class: 'nota', style: 'margin-left:8px;' }, o.vendedor ? `Vendedor: ${o.vendedor}` : `Anúncio #${o.id}`)),
+      el('button', {
+        type: 'button',
+        class: 'comprar',
+        style: 'padding:4px 10px; font-size:11.5px;',
+        onclick: () => {
+          const c = (window.contas || [])[contaIdx];
+          if (c?.pronta) c.webview.send('central', { tipo: 'comprarOfertaDireta', id: o.id });
+        }
+      }, `🛒 Comprar (${nomeConta})`))));
+}
+
+function pedirOfertasModalVendedores() {
+  const it = modalVendedoresEstado.item;
+  const box = $('#mv-lista-ofertas');
+  if (!it) return;
+  modalVendedoresEstado.ofertas = [];
+  if (box) box.replaceChildren(el('p', { class: 'vazio' }, 'Consultando vendedores no servidor…'));
+  const contaIdx = Number($('#mercado-conta')?.value) || 0;
+  const c = (window.contas || [])[contaIdx];
+  if (c?.pronta) {
+    c.webview.send('central', { tipo: 'pedirOfertasItem', itemId: it.id, moeda: modalVendedoresEstado.moeda });
+  } else if (box) {
+    box.replaceChildren(el('p', { class: 'vazio' }, 'Conecte a conta leitora selecionada para buscar vendedores.'));
+  }
+}
+
+function abrirModalVendedores(item) {
+  modalVendedoresEstado.item = item;
+  modalVendedoresEstado.moeda = item.eG === 'disp' ? 'gold' : (item.eO === 'disp' ? 'orb' : 'gold');
+  const modal = $('#modal-mercado-vendedores');
+  if (!modal) return;
+  const iconeEl = $('#mv-item-icone');
+  if (iconeEl) {
+    iconeEl.src = item.icone || '';
+    iconeEl.hidden = !item.icone;
+  }
+  const nomeEl = $('#mv-item-nome');
+  if (nomeEl) nomeEl.textContent = item.nome || `Item #${item.id}`;
+  document.querySelectorAll('#mv-moeda-nav [data-mv-moeda]').forEach((b) => {
+    b.classList.toggle('ativa', b.dataset.mvMoeda === modalVendedoresEstado.moeda);
+  });
+  modal.hidden = false;
+  pedirOfertasModalVendedores();
+}
+
+function receberOfertasItem(i, dados) {
+  if (!dados || !modalVendedoresEstado.item) return;
+  if (Number(dados.itemId) !== Number(modalVendedoresEstado.item.id)) return;
+  if (dados.moeda && dados.moeda !== modalVendedoresEstado.moeda) return;
+  modalVendedoresEstado.ofertas = Array.isArray(dados.linhas) ? dados.linhas : [];
+  renderizarListaVendedores();
+}
+
 // ------------------------------------------------------------------ 🔄 NAVEGAÇÃO E SETUP DO MERCADO
 
 function trocarSubabaMercado(subabaNome) {
-  const botoes = $$('.mercado-subaba-btn');
+  const botoes = $$('#mercado-subabas-nav .cfg-subaba-btn');
   botoes.forEach((btn) => {
     btn.classList.toggle('ativa', btn.dataset.subaba === subabaNome);
   });
@@ -926,6 +1049,7 @@ function trocarSubabaMercado(subabaNome) {
   const secoes = {
     relatorio: $('#subsecao-mercado-relatorio'),
     precos: $('#subsecao-mercado-precos'),
+    meus: $('#subsecao-mercado-meus'),
     radar: $('#subsecao-mercado-radar'),
     global: $('#subsecao-mercado-global')
   };
@@ -941,6 +1065,9 @@ function trocarSubabaMercado(subabaNome) {
     desenharRelatorioDiarioMercado();
   } else if (subabaNome === 'precos') {
     desenharMercado();
+  } else if (subabaNome === 'meus') {
+    desenharMeusAnuncios();
+    pedirMeusAnunciosContas();
   } else if (subabaNome === 'radar') {
     desenharRadar();
   } else if (subabaNome === 'global') {
@@ -970,7 +1097,7 @@ function montarMercado() {
   atualizarSeletorContasMercado();
 
   // Sub-abas
-  const botoesSubabas = $$('.mercado-subaba-btn');
+  const botoesSubabas = $$('#mercado-subabas-nav .cfg-subaba-btn');
   botoesSubabas.forEach((btn) => {
     btn.addEventListener('click', () => {
       trocarSubabaMercado(btn.dataset.subaba);
@@ -1041,8 +1168,32 @@ function montarMercado() {
     btnAtualizar.addEventListener('click', () => {
       atualizarPrecos();
       pedirHistoricoGlobal();
+      pedirMeusAnunciosContas();
     });
   }
+
+  $('#mercado-meus-atualizar')?.addEventListener('click', () => {
+    pedirMeusAnunciosContas();
+    desenharMeusAnuncios();
+  });
+
+  const fecharVendedores = () => { const m = $('#modal-mercado-vendedores'); if (m) m.hidden = true; };
+  $('#fechar-modal-vendedores')?.addEventListener('click', fecharVendedores);
+  $('#btn-fechar-vendedores-rodape')?.addEventListener('click', fecharVendedores);
+  $('#mv-moeda-nav')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-mv-moeda]');
+    if (!btn) return;
+    modalVendedoresEstado.moeda = btn.dataset.mvMoeda || 'gold';
+    document.querySelectorAll('#mv-moeda-nav [data-mv-moeda]').forEach((b) => b.classList.toggle('ativa', b === btn));
+    pedirOfertasModalVendedores();
+  });
+  $('#mv-criar-regra-btn')?.addEventListener('click', () => {
+    const it = modalVendedoresEstado.item;
+    fecharVendedores();
+    if (it && typeof window.abrirModalRegraParaItem === 'function') {
+      window.abrirModalRegraParaItem(it);
+    }
+  });
 
   // Filtro "Só itens à venda nas duas moedas"
   const checkAmbas = $('#mercado-ambas');
@@ -1081,6 +1232,8 @@ window.mercado = mercado;
 window.historicoGlobal = historicoGlobal;
 window.desenharRelatorioDiarioMercado = desenharRelatorioDiarioMercado;
 window.desenharMercado = desenharMercado;
+window.desenharMeusAnuncios = desenharMeusAnuncios;
+window.receberOfertasItem = receberOfertasItem;
 window.receberPrecos = receberPrecos;
 window.atualizarPrecos = atualizarPrecos;
 window.pedirHistoricoGlobal = pedirHistoricoGlobal;

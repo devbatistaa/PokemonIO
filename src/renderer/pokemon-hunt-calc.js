@@ -80,14 +80,34 @@
     return v;
   }
 
+  const BOLAS_CAPTURA_MULT = { 1: 1, 2: 1.5, 3: 2, 4: 2.5, 5: 4 };
+  const CHANCE_SHINY_BASE = 1 / 24000;
+
+  function estimarChanceCapturaEspecie(esp, nivelHunt, ballId = 4) {
+    const multBola = BOLAS_CAPTURA_MULT[Number(ballId)] || 2.5;
+    let baseChance = 0.22;
+    if (esp && Number(esp.catchRate) > 0) {
+      baseChance = (Number(esp.catchRate) / 255) * 0.45;
+    } else if (esp && esp.evolvesToId) {
+      baseChance = 0.30;
+    } else if ((Number(nivelHunt) || 1) >= 400) {
+      baseChance = 0.14;
+    }
+    return Math.min(0.98, Math.max(0.03, baseChance * multBola));
+  }
+
   // Multiplicador sazonal do Tipo do Dia:
   // Se quem ataca é do Tipo do Dia: causa 2× de dano.
   // Se quem defende é do Tipo do Dia: recebe 1/4 do dano (2× defesa e 2× vida).
-  function multDanoSazonal(tipoDoDia, tiposAtacante, tiposDefensor) {
+  // Com Shield do Novato, os selvagens não recebem o bônus de ataque nem de defesa; apenas os do jogador.
+  function multDanoSazonal(tipoDoDia, tiposAtacante, tiposDefensor, opcoes = {}) {
     if (!tipoDoDia) return 1;
     const tUpper = String(tipoDoDia).toUpperCase();
-    const ataca = tiposAtacante && tiposAtacante.some((t) => String(t).toUpperCase() === tUpper) ? 2 : 1;
-    const apanha = tiposDefensor && tiposDefensor.some((t) => String(t).toUpperCase() === tUpper) ? 4 : 1;
+    const shield = Boolean(opcoes && opcoes.shieldNovato);
+    const ignoraAtaque = shield && Boolean(opcoes.atacanteEhSelvagem);
+    const ignoraDefesa = shield && Boolean(opcoes.defensorEhSelvagem);
+    const ataca = !ignoraAtaque && tiposAtacante && tiposAtacante.some((t) => String(t).toUpperCase() === tUpper) ? 2 : 1;
+    const apanha = !ignoraDefesa && tiposDefensor && tiposDefensor.some((t) => String(t).toUpperCase() === tUpper) ? 4 : 1;
     return ataca / apanha;
   }
 
@@ -238,11 +258,12 @@
   }
 
   // Simula a luta contra um monstro selvagem até o abate
-  function simularLutaMonstro(pkStats, pkNivel, pkTipos, golpesPk, espSelvagem, nivelHunt, tabelaTipos, diagonal, tipoDoDia) {
+  function simularLutaMonstro(pkStats, pkNivel, pkTipos, golpesPk, espSelvagem, nivelHunt, tabelaTipos, diagonal, tipoDoDia, opcoes = {}) {
     const tiposAlvo = espSelvagem.tipos || [espSelvagem.type1, espSelvagem.type2].filter(Boolean);
     const stSelv = statsSelvagem(espSelvagem, nivelHunt);
-    const multEu = multDanoSazonal(tipoDoDia, pkTipos, tiposAlvo);
-    const multMob = multDanoSazonal(tipoDoDia, tiposAlvo, pkTipos);
+    const shieldNovato = Boolean(opcoes && opcoes.shieldNovato);
+    const multEu = multDanoSazonal(tipoDoDia, pkTipos, tiposAlvo, { shieldNovato, defensorEhSelvagem: true });
+    const multMob = multDanoSazonal(tipoDoDia, tiposAlvo, pkTipos, { shieldNovato, atacanteEhSelvagem: true });
 
     const speedIv = Number(pkStats.ivs?.speed ?? 16);
     const gapS = Math.max(REGRAS.pisoCdMs, REGRAS.gapJogadorMs - speedIv * REGRAS.msPorIvSpd) / 1000;
@@ -323,7 +344,10 @@
         t = Math.max(t, prox);
       }
     }
-    const ttk = Number.isFinite(t) && ataques < 50 ? Math.max(0.4, t) : Infinity;
+    let ttk = Number.isFinite(t) && ataques < 50 ? Math.max(0.4, t) : Infinity;
+    if (opcoes && opcoes.usarAoe && Number.isFinite(ttk) && ttk > REGRAS.ttkMinimo) {
+      ttk = Math.max(REGRAS.ttkMinimo, Math.round((ttk / 1.85) * 100) / 100);
+    }
 
     // Ameaça do monstro selvagem
     const golpesSelv = (espSelvagem.attacks || []).filter((a) => (Number(a.learnLevel) || 1) <= nivelHunt);
@@ -389,10 +413,13 @@
     const totalPontos = especies.reduce((acc, e) => acc + (Number(e.pontos) || 1), 0) || 1;
     const getTiposMob = (e) => (e.tipos && e.tipos.length) ? e.tipos : [e.type1, e.type2].filter(Boolean);
 
+    const shieldNovato = Boolean(ctx.shieldNovato || opcoes.shieldNovato);
+    const usarAoe = Boolean(ctx.usarAoe ?? opcoes.usarAoe);
+
     // 1. Perigo Sazonal: se a hunt possui qualquer monstro que seja do Tipo do Dia
-    // Monstros selvagens sazonais dão 2x dano e recebem 1/4 dano (são esponjas de dano e quebram o lucro com poções)
+    // Monstros selvagens sazonais dão 2x dano e recebem 1/4 dano (salvo quando Shield do Novato está ativo)
     const temPerigoSazonal = Boolean(
-      tipoDoDia && especies.some((e) => getTiposMob(e).some((t) => String(t).toUpperCase() === String(tipoDoDia).toUpperCase()))
+      !shieldNovato && tipoDoDia && especies.some((e) => getTiposMob(e).some((t) => String(t).toUpperCase() === String(tipoDoDia).toUpperCase()))
     );
 
     // 2. Benefício Sazonal: se o jogador é do Tipo do Dia (causa 2x de dano e recebe 1/4 do dano)
@@ -430,7 +457,10 @@
     if (especies.length > 0) {
       for (const esp of especies) {
         const peso = (Number(esp.pontos) || 1) / totalPontos;
-        const sim = simularLutaMonstro(pkStats, nivelPk, pkTipos, golpesPk, esp, nivelHunt, tabelaTipos, diagonal, tipoDoDia);
+        const sim = simularLutaMonstro(pkStats, nivelPk, pkTipos, golpesPk, esp, nivelHunt, tabelaTipos, diagonal, tipoDoDia, {
+          shieldNovato,
+          usarAoe
+        });
 
         const mobEf = sim.melhorEf || 1;
         somaEfMax += mobEf * peso;
@@ -484,7 +514,8 @@
     }
 
     const ttk = Math.round(somaTtk * 10) / 10;
-    const tempoPorAbate = somaTtk + (REGRAS.msOnda / 1000); // TTK + transição de onda
+    const msOndaEfetivo = usarAoe ? REGRAS.msOnda * 0.85 : REGRAS.msOnda;
+    const tempoPorAbate = somaTtk + (msOndaEfetivo / 1000); // TTK + transição de onda
     const kph = tempoPorAbate > 0 ? Math.round(3600 / tempoPorAbate) : 0;
 
     // 5. XP/hora com multiplicadores reais da conta (VIP, Guild, Loja)
@@ -602,6 +633,43 @@
     }
     const scoreXp = Math.round(xpPokemonH * multScoreXp);
 
+    // 9. Shiny/h (capturas por hora com a bola escolhida × chance 1/24.000) & Fragmento de Ovo Shiny/h
+    const ballId = Number(ctx.ballId ?? opcoes.ballId) || 4;
+    const captureBoostMult = Math.max(1, Number(ctx.captureBoostMult) || 1);
+    const shinyBoostMult = Math.max(1, Number(ctx.shinyBoostMult) || 1);
+    let chanceCapMedia = 0;
+    let pesoComShiny = 0;
+    if (especies.length > 0) {
+      for (const esp of especies) {
+        const peso = (Number(esp.pontos) || 1) / totalPontos;
+        const cEsp = estimarChanceCapturaEspecie(esp, nivelHunt, ballId) * captureBoostMult;
+        chanceCapMedia += Math.min(0.99, cEsp) * peso;
+        if (esp.hasShiny !== false) pesoComShiny += peso;
+      }
+    } else {
+      chanceCapMedia = estimarChanceCapturaEspecie(null, nivelHunt, ballId) * captureBoostMult;
+      pesoComShiny = 1;
+    }
+    const capturasH = Math.round(kph * chanceCapMedia * 10) / 10;
+    const shinyH = kph > 0 && pesoComShiny > 0
+      ? Math.round((kph * chanceCapMedia * pesoComShiny * CHANCE_SHINY_BASE * shinyBoostMult) * 100000) / 100000
+      : 0;
+    const horasPorShiny = shinyH > 0 ? Math.round((1 / shinyH) * 10) / 10 : null;
+
+    const raroOvo = (hunt.raros || []).find((r) => {
+      const nm = String(r.n || '').toLowerCase();
+      return nm.includes('ovo shiny') || nm.includes('egg fragment');
+    });
+    let chanceOvo = raroOvo ? Number(raroOvo.chance) || 0 : 0;
+    if (!chanceOvo && ['unova', 'kalos', 'alola', 'galar', 'paldea'].includes(String(hunt.regiao || '').toLowerCase()) && nivelHunt >= 5000) {
+      // Chance base do jogo a partir de Unova (de 1/150.000 no Nv 5.000 até ~1/66.964 no topo)
+      const prog = Math.min(1, Math.max(0, (nivelHunt - 5000) / 70000));
+      const inv = 150000 - (150000 - 66964) * prog;
+      chanceOvo = 1 / Math.max(60000, inv);
+    }
+    const fragOvoH = chanceOvo > 0 && kph > 0 ? Math.round((kph * chanceOvo) * 100000) / 100000 : 0;
+    const horasPorFragOvo = fragOvoH > 0 ? Math.round((1 / fragOvoH) * 10) / 10 : null;
+
     return {
       slug: hunt.slug,
       nome: hunt.nome || hunt.slug,
@@ -632,6 +700,13 @@
       ouroBrutoH,
       ouroLiquidoH,
       custoPocoesH,
+      capturasH,
+      shinyH,
+      horasPorShiny,
+      fragOvoH,
+      horasPorFragOvo,
+      usouAoe: usarAoe,
+      shieldNovato,
       perigoSazonal: temPerigoSazonal,
       beneficioSazonal,
       vantagem,
@@ -964,6 +1039,7 @@
     obterRecomendacoesOutland,
     gerarTrilhaDeUp,
     multDanoSazonal,
+    estimarChanceCapturaEspecie,
     amplificarHunt,
     efetividadeTipos,
     estimarXpEntreNiveis,

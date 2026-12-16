@@ -2,7 +2,7 @@
 // Padronizado para a base visual do Sniper e compartilhado com as demais telas.
 
 function desenharDockContas(containerId = null) {
-  const alvos = containerId ? [containerId] : ['sniper-dock-contas', 'mercado-dock-contas'];
+  const alvos = containerId ? [containerId] : ['mercado-dock-contas'];
 
   for (const id of alvos) {
     const dock = document.getElementById(id);

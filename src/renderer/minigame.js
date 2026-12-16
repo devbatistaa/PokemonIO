@@ -28,6 +28,7 @@ const normalizarNomeMg = (s) => (window.MinigameSolver?.normalizarNome ? window.
 
 function aoReceberMg(i, m) {
   if (!m || !m.op) return;
+  if (!config?.minigame?.ativo && !$('#vista-minigame')?.classList.contains('ativa')) return;
 
   if (m.op === 'rodada') {
     minigame.k = m.k;
@@ -375,6 +376,7 @@ function adicionarLinhaFeedMg(texto, classe = '') {
 }
 
 function desenharMinigameFeed() {
+  if (!$('#vista-minigame')?.classList.contains('ativa')) return;
   const elFeed = $('#mg-feed-sala');
   if (!elFeed) return;
   elFeed.replaceChildren(...minigame.feed.map((f) =>
@@ -386,6 +388,7 @@ function desenharMinigameFeed() {
 }
 
 function desenharMinigameContas() {
+  if (!$('#vista-minigame')?.classList.contains('ativa')) return;
   const grid = $('#mg-contas-grid');
   if (!grid) return;
 
@@ -465,6 +468,7 @@ function desenharMinigameContas() {
 }
 
 function desenharMinigame() {
+  if (!$('#vista-minigame')?.classList.contains('ativa')) return;
   const elNum = $('#mg-rodada-num');
   if (elNum) elNum.textContent = minigame.k ? `#${minigame.k}` : '#----';
 
@@ -687,6 +691,15 @@ function atualizarSeloMinigame() {
   selo.classList.toggle('on', on);
 }
 
+let timerEntradaMinigame = null;
+function atualizarLoopEntradaMinigame() {
+  if (timerEntradaMinigame) { clearInterval(timerEntradaMinigame); timerEntradaMinigame = null; }
+  if (config?.minigame?.ativo) {
+    garantirEntradaMinigame();
+    timerEntradaMinigame = setInterval(garantirEntradaMinigame, 30_000);
+  }
+}
+
 function montarMinigame() {
   const mgCfg = config?.minigame || { ativo: false, contas: [true, true, true, true], delayAleatorio: true, dividirDuasOpcoes: true };
   if (!config) config = {};
@@ -699,8 +712,8 @@ function montarMinigame() {
       config.minigame.ativo = e.target.checked;
       await salvar({ minigame: config.minigame });
       atualizarSeloMinigame();
+      atualizarLoopEntradaMinigame();
       if (e.target.checked) {
-        garantirEntradaMinigame();
         agendarPalpitesAutomaticos();
       }
     });
@@ -734,9 +747,7 @@ function montarMinigame() {
   desenharMinigame();
   desenharMinigameContas();
   atualizarSeloMinigame();
-  garantirEntradaMinigame();
-
-  setInterval(garantirEntradaMinigame, 30_000);
+  atualizarLoopEntradaMinigame();
 }
 
 window.minigame = minigame;
