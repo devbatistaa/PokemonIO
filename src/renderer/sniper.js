@@ -509,7 +509,6 @@ function receberSugestao(i, s) {
     if (existente.contas.includes(i)) return;
     existente.contas.push(i);
     existente.contas.sort((a, b) => a - b);
-    celularSujo.mercado = true;
     agendarDesenharSugestoes();
     return;
   }
@@ -520,7 +519,6 @@ function receberSugestao(i, s) {
     recebidaEm: Date.now(),
     offset: Date.now() - (s.agoraServidor || Date.now())
   });
-  celularSujo.mercado = true;
   agendarDesenharSugestoes();
 
   if (s.regraId === 'radar') return;
@@ -628,7 +626,6 @@ function resolverSugestao(s, aprovar, origem = 'pc') {
   if (origem !== 'telegram') {
     window.central?.atualizarPerguntaSniperTelegram?.({ offerId: String(s.id) });
   }
-  celularSujo.mercado = true;
   desenharSugestoes();
 }
 
@@ -1247,6 +1244,33 @@ let abrirModalRegra = () => { };
 let fecharModalRegra = () => { };
 let tabLogAtual = 'tudo';
 
+const PERFIS_IVS_PVP = {
+  dps_fisico: {
+    nome: 'DPS Físico (PvP/Comp)',
+    funcaoDesejada: 'dano_atk',
+    ivs: { ivAtkMin: 25, ivSpeMin: 22, ivSpAtkMin: 10, ivHpMin: 18, ivDefMin: 15, ivSpDefMin: 15 }
+  },
+  dps_especial: {
+    nome: 'DPS Especial (PvP/Comp)',
+    funcaoDesejada: 'dano_spatk',
+    ivs: { ivAtkMin: 10, ivSpeMin: 22, ivSpAtkMin: 25, ivHpMin: 18, ivDefMin: 15, ivSpDefMin: 15 }
+  },
+  tanque: {
+    nome: 'Tanque / Suporte (Resistência)',
+    funcaoDesejada: 'tank',
+    ivs: { ivAtkMin: 10, ivSpeMin: 15, ivSpAtkMin: 10, ivHpMin: 25, ivDefMin: 25, ivSpDefMin: 25 }
+  }
+};
+
+const IVS_MIN_ROTULOS = [
+  ['ivAtkMin', 'ATK'],
+  ['ivSpeMin', 'SPE'],
+  ['ivSpAtkMin', 'SPA'],
+  ['ivHpMin', 'HP'],
+  ['ivDefMin', 'DEF'],
+  ['ivSpDefMin', 'SPD']
+];
+
 const ROTULO_TIPO_POKE = {
   NORMAL: 'Normal', FIRE: 'Fogo', WATER: 'Água', GRASS: 'Planta',
   ELECTRIC: 'Elétrico', ICE: 'Gelo', FIGHTING: 'Lutador', POISON: 'Veneno',
@@ -1276,6 +1300,8 @@ function descreverRegra(r) {
     }
     if (r.notaProjetadaMin) partes.push(`nota final ≥ ${r.notaProjetadaMin}`);
     if (r.ivChaveMin) partes.push(`IV chave ≥ ${r.ivChaveMin}`);
+    const ivsMinPartes = IVS_MIN_ROTULOS.filter(([k]) => r[k]).map(([k, rot]) => `${rot}≥${r[k]}`);
+    if (ivsMinPartes.length) partes.push(`IVs mín: ${ivsMinPartes.join(' ')}`);
     for (const [rotulo, a, b] of FAIXAS_REGRA) {
       if (r[a] || r[b]) partes.push(`${rotulo} ${r[a] || '…'}–${r[b] || '…'}`);
     }
@@ -1812,7 +1838,6 @@ function montarSniper() {
       }
       sugestoesPendentes.splice(k, 1);
     }
-    celularSujo.mercado = true;
     desenharSugestoes();
   });
 
@@ -2044,6 +2069,8 @@ function montarSniper() {
     if (p === 'main') {
       if (form.nomeRegra) form.nomeRegra.value = 'Main (500+ ATK/SP.ATK)';
       if (form.atkNascimentoMin) form.atkNascimentoMin.value = '500';
+    } else if (PERFIS_IVS_PVP[p]) {
+      aplicarPerfilPvpNoForm(p, { preencherNome: true });
     } else if (p === 'shiny') {
       if (form.nomeRegra) form.nomeRegra.value = 'Qualquer Shiny';
       if (form.soShiny) form.soShiny.checked = true;
@@ -2237,6 +2264,26 @@ function montarSniper() {
     } else if (!form.itemIds?.value) {
       atualizarItensEscolhidosNoForm(false, []);
     }
+  });
+
+  function aplicarPerfilPvpNoForm(chave, { preencherNome = false } = {}) {
+    const perfil = PERFIS_IVS_PVP[chave];
+    if (!perfil) return;
+    if (!form.especieId?.value && form.funcaoDesejada) {
+      form.funcaoDesejada.value = perfil.funcaoDesejada;
+    }
+    for (const [campo, val] of Object.entries(perfil.ivs)) {
+      if (form[campo]) form[campo].value = String(val);
+    }
+    if (preencherNome && form.nomeRegra && !form.nomeRegra.value.trim()) {
+      form.nomeRegra.value = perfil.nome;
+    }
+  }
+
+  $('#sniper-perfis-pvp')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-perfil-pvp]');
+    if (!btn) return;
+    aplicarPerfilPvpNoForm(btn.dataset.perfilPvp, { preencherNome: true });
   });
 
   $('#sn-preset-competitivo')?.addEventListener('change', (e) => {

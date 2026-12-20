@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PokéIdle Central - Autorizar sessão",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Passa, com a sua autorização, a sessão do PokéIdle, da Twitch ou da Kick deste navegador para o PokéIdle Central no seu PC.",
   "permissions": ["cookies"],
   "host_permissions": [
@@ -16,7 +16,7 @@
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     {
-      "matches": ["https://pokeidle.io/*", "https://www.twitch.tv/*", "https://kick.com/*"],
+      "matches": ["https://pokeidle.io/*", "https://www.twitch.tv/*", "https://kick.com/*", "https://id.kick.com/*"],
       "js": ["content.js"],
       "run_at": "document_start"
     }

@@ -421,7 +421,7 @@ test('Sniper Revisão: Blindagem Absoluta da Equipe e Coleção (Apenas Depot po
 test('Sniper Revisão: Flip - Proteção do Piso de Mercado Real (Comprado a 5, Revenda Mínima 90M)', async () => {
   const { createRequire } = await import('node:module');
   const require = createRequire(import.meta.url);
-  const PokemonCalc = require('../src/pokemon-calc.js');
+  const PokemonCalc = require('../src/renderer/pokemon-calc.js');
 
   // Pokémon Tier S+ (Nota >= 3.7): Piso de mercado oficial é 90M Coins
   const pkElite = {

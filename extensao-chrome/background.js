@@ -2,7 +2,7 @@
 const DOMINIOS = {
   'pokeidle.io': ['pokeidle.io'],
   'twitch.tv': ['twitch.tv'],
-  'kick.com': ['kick.com']
+  'kick.com': ['kick.com', 'id.kick.com']
 };
 
 const PORTAS = [47731, 47732, 47733, 47734, 47735];
@@ -31,11 +31,24 @@ chrome.runtime.onMessage.addListener((msg, sender, responder) => {
 
 async function enviar(msg, sender) {
   const origem = sender.tab && sender.tab.url ? new URL(sender.tab.url).hostname.replace(/^www\./, '') : '';
-  if (!DOMINIOS[msg.site] || origem !== msg.site) throw new Error('Site não autorizado.');
+  const origemValida = DOMINIOS[msg.site] && (origem === msg.site || origem.endsWith('.' + msg.site));
+  if (!origemValida) throw new Error('Site não autorizado.');
   if (!(msg.porta > 1023 && msg.porta < 65536)) throw new Error('Porta inválida.');
 
-  const cookies = [];
-  for (const dominio of DOMINIOS[msg.site]) cookies.push(...await chrome.cookies.getAll({ domain: dominio }));
+  const brutos = [];
+  for (const dominio of DOMINIOS[msg.site]) {
+    brutos.push(...await chrome.cookies.getAll({ domain: dominio }));
+    try {
+      brutos.push(...await chrome.cookies.getAll({ domain: dominio, partitionKey: {} }));
+    } catch { /* Chrome antigo sem partitionKey */ }
+  }
+  const vistos = new Set();
+  const cookies = brutos.filter((c) => {
+    const chave = `${c.name}|${c.domain}|${c.path}|${c.partitionKey?.topLevelSite || ''}`;
+    if (vistos.has(chave)) return false;
+    vistos.add(chave);
+    return true;
+  });
   if (!cookies.length) throw new Error('Nenhuma sessão encontrada: faça login neste site primeiro.');
 
   const res = await fetch(`http://127.0.0.1:${msg.porta}/sessao`, {
@@ -45,7 +58,7 @@ async function enviar(msg, sender) {
       codigo: msg.codigo,
       conta: msg.conta,
       site: msg.site,
-      armazenamento: msg.site === 'pokeidle.io' ? msg.armazenamento : {},
+      armazenamento: (msg.site === 'pokeidle.io' || msg.site === 'kick.com') ? msg.armazenamento : {},
       cookies: cookies.map((c) => ({
         name: c.name, value: c.value, domain: c.domain, hostOnly: c.hostOnly, path: c.path,
         secure: c.secure, httpOnly: c.httpOnly, sameSite: c.sameSite, expirationDate: c.expirationDate

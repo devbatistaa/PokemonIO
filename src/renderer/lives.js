@@ -3,6 +3,9 @@
   'use strict';
 
   const abertas = new Map(); // chave "plataforma:canal" -> { plataforma, canal, contaIdx, card, webview, mudo }
+  const sessoesPendentesLives = new Map(); // "plataforma:contaIdx" -> armazenamento
+  const estadoOnlineVerificado = new Map(); // "plataforma:canal" -> { online: boolean|null, viewers: number }
+  let verificandoLives = false;
   let bausColetados = 0;
   let timerBau = null;
   let timerRecompensa = null;
@@ -70,6 +73,14 @@
     const pers = cfgLives().personalizados[plataforma] || [];
     for (const c of pers) {
       if (!mapa.has(c)) mapa.set(c, { plataforma, canal: c, aoVivo: false, viewers: 0 });
+    }
+
+    for (const [canal, item] of mapa.entries()) {
+      const ver = estadoOnlineVerificado.get(`${plataforma}:${canal}`);
+      if (ver && typeof ver.online === 'boolean') {
+        item.aoVivo = ver.online;
+        if (ver.online && ver.viewers > 0) item.viewers = ver.viewers;
+      }
     }
 
     return [...mapa.values()].sort((a, b) => Number(b.aoVivo) - Number(a.aoVivo) || a.canal.localeCompare(b.canal));
@@ -218,6 +229,7 @@
     const url = plataforma === 'twitch' ? `https://www.twitch.tv/${ch}` : `https://kick.com/${ch}`;
 
     const wv = document.createElement('webview');
+    wv.setAttribute('useragent', navigator.userAgent.replace(/\s(pokeidle-central|Electron)\/\S+/g, ''));
     wv.setAttribute('src', url);
     wv.setAttribute('partition', particao);
     wv.setAttribute('allowpopups', '');
@@ -259,6 +271,14 @@
 
     wv.addEventListener('dom-ready', () => {
       try { wv.setAudioMuted(reg.mudo); } catch { /* noop */ }
+      const chaveSessao = `${plataforma}:${contaIdx}`;
+      const armPendente = sessoesPendentesLives.get(chaveSessao);
+      if (armPendente && Object.keys(armPendente).length) {
+        sessoesPendentesLives.delete(chaveSessao);
+        const itensJson = JSON.stringify(armPendente);
+        wv.executeJavaScript(`(() => { try { const d = ${itensJson}; for (const k of Object.keys(d)) localStorage.setItem(k, d[k]); location.reload(); } catch {} })()`).catch(() => {});
+        return;
+      }
       if (plataforma === 'twitch' && q !== 'auto') {
         const jsTwitch = `
           try {
@@ -544,12 +564,105 @@
     }
   }
 
-  function abrirSelecionadas(plataformas = ['twitch', 'kick']) {
+  async function verificarCanaisNoApp(twitchLista = [], kickLista = []) {
+    if (!window.central?.verificarLivesOnline) return { twitch: {}, kick: {} };
+    const contaIdx = Number(document.getElementById('lives-conta')?.value) || 0;
+    const res = await window.central.verificarLivesOnline({
+      twitch: twitchLista,
+      kick: kickLista,
+      contaIdx
+    }).catch(() => ({ twitch: {}, kick: {} }));
+    for (const [canal, info] of Object.entries(res?.twitch || {})) {
+      estadoOnlineVerificado.set(`twitch:${canal}`, info);
+    }
+    for (const [canal, info] of Object.entries(res?.kick || {})) {
+      estadoOnlineVerificado.set(`kick:${canal}`, info);
+    }
+    return res || { twitch: {}, kick: {} };
+  }
+
+  async function abrirSelecionadas(plataformas = ['twitch', 'kick']) {
+    if (verificandoLives) return;
     const filtro = cfgLives();
-    for (const plat of plataformas) {
-      for (const canal of filtro[plat] || []) {
-        abrirCanal(plat, canal);
+    const twAlvos = plataformas.includes('twitch') ? (filtro.twitch || []) : [];
+    const kkAlvos = plataformas.includes('kick') ? (filtro.kick || []) : [];
+    if (!twAlvos.length && !kkAlvos.length) {
+      const st = document.getElementById('lives-bau-status');
+      if (st) st.textContent = '⚠️ Nenhum canal selecionado. Escolha os canais na aba "Canais Selecionados".';
+      return;
+    }
+
+    verificandoLives = true;
+    const st = document.getElementById('lives-bau-status');
+    if (st) st.textContent = '🔎 Verificando quais lives estão ao vivo agora...';
+
+    try {
+      const { twitch: listaJogoTw, kick: listaJogoKk } = canaisPorPlataforma();
+      const mapaJogo = {
+        twitch: new Map(listaJogoTw.map((x) => [x.canal, x])),
+        kick: new Map(listaJogoKk.map((x) => [x.canal, x]))
+      };
+
+      const res = await verificarCanaisNoApp(twAlvos, kkAlvos);
+      desenharListasLives();
+
+      let abertasAgora = 0;
+      let jaAbertas = 0;
+      const offline = [];
+      const indeterminadas = [];
+
+      for (const plat of plataformas) {
+        const selecionados = plat === 'twitch' ? twAlvos : kkAlvos;
+        const mapaVer = res?.[plat] || {};
+        for (const raw of selecionados) {
+          const canal = extrairNomeCanal(raw);
+          if (!canal) continue;
+          const ver = mapaVer[canal];
+          const jogo = mapaJogo[plat].get(canal);
+          let podeAbrir = false;
+
+          if (ver && ver.online === true) {
+            podeAbrir = true;
+          } else if (ver && ver.online === false) {
+            offline.push(canal);
+          } else if (jogo && jogo.aoVivo === false) {
+            offline.push(canal);
+          } else if (jogo && jogo.aoVivo === true) {
+            podeAbrir = true;
+          } else {
+            // Não foi possível confirmar via API (ex: Cloudflare) nem pelo jogo: abre com aviso.
+            podeAbrir = true;
+            indeterminadas.push(canal);
+          }
+
+          if (!podeAbrir) continue;
+          const chave = `${plat}:${canal}`;
+          if (abertas.has(chave)) {
+            jaAbertas++;
+          } else {
+            abrirCanal(plat, canal);
+            abertasAgora++;
+          }
+        }
       }
+
+      if (st) {
+        const partes = [];
+        if (abertasAgora > 0) partes.push(`🟢 ${abertasAgora} live(s) aberta(s) ao vivo`);
+        else if (jaAbertas > 0) partes.push(`✅ ${jaAbertas} live(s) ao vivo já aberta(s)`);
+        else partes.push('⏸️ Nenhuma das lives selecionadas está ao vivo no momento');
+
+        if (offline.length) {
+          const amostra = offline.slice(0, 5).join(', ') + (offline.length > 5 ? ` +${offline.length - 5}` : '');
+          partes.push(`${offline.length} offline ignorada(s): ${amostra}`);
+        }
+        if (indeterminadas.length) {
+          partes.push(`${indeterminadas.length} sem confirmação automática (aberta para conferir)`);
+        }
+        st.textContent = partes.join(' · ');
+      }
+    } finally {
+      verificandoLives = false;
     }
   }
 
@@ -618,10 +731,12 @@
       desenharListasLives();
     });
 
-    document.getElementById('lives-atualizar')?.addEventListener('click', () => {
+    document.getElementById('lives-atualizar')?.addEventListener('click', async () => {
       for (const c of window.contas || []) {
         if (c?.pronta) c.webview?.send('central', { tipo: 'pedirLives' });
       }
+      const { twitch, kick } = canaisPorPlataforma();
+      await verificarCanaisNoApp(twitch.map((x) => x.canal), kick.map((x) => x.canal));
       desenharListasLives();
     });
     document.getElementById('lives-abrir-selecionadas')?.addEventListener('click', () => {
@@ -661,12 +776,85 @@
       });
     }
     document.getElementById('lives-resgatar-agora')?.addEventListener('click', () => resgatarRecompensas());
+    document.getElementById('lives-conectar-kick')?.addEventListener('click', async () => {
+      const contaIdx = Number(document.getElementById('lives-conta')?.value) || 0;
+      const stEl = document.getElementById('lives-bau-status');
+      const r = await window.central?.entrarPeloNavegador?.(contaIdx, 'kick');
+      if (stEl) {
+        stEl.textContent = r?.ok
+          ? `🌐 Kick aberta no navegador para Conta ${contaIdx + 1}: faça login lá e clique em "Autorizar" na extensão.`
+          : `⚠️ ${r?.motivo || 'Não foi possível abrir o navegador.'}`;
+      }
+    });
 
-    document.querySelector('.abas button[data-vista="lives"]')?.addEventListener('click', desenharListasLives);
+    for (let i = 0; i < 4; i++) {
+      try {
+        const salvo = localStorage.getItem(`kick_ls_${i}`);
+        if (salvo) sessoesPendentesLives.set(`kick:${i}`, JSON.parse(salvo));
+      } catch { /* noop */ }
+    }
+
+    selConta?.addEventListener('change', () => atualizarStatusKickLives());
+    document.querySelector('.abas button[data-vista="lives"]')?.addEventListener('click', () => {
+      desenharListasLives();
+      atualizarStatusKickLives();
+    });
     atualizarTimersLives();
     desenharListasLives();
+    atualizarStatusKickLives();
+  }
+
+  async function atualizarStatusKickLives() {
+    const lista = await window.central?.kickLogado?.().catch(() => null);
+    if (!Array.isArray(lista)) return;
+    const contaIdx = Number(document.getElementById('lives-conta')?.value) || 0;
+    const atual = lista[contaIdx] || { logado: false, totalCookies: 0 };
+    const btnKick = document.getElementById('lives-conectar-kick');
+    if (btnKick) {
+      btnKick.textContent = atual.logado
+        ? `🟢 Kick conectada (C${contaIdx + 1})`
+        : `🌐 Conectar Kick pelo Chrome (C${contaIdx + 1})`;
+    }
+    const stEl = document.getElementById('lives-bau-status');
+    if (!stEl) return;
+    if (atual.logado) {
+      if (!stEl.textContent || stEl.textContent.includes('Kick não conectada') || stEl.textContent.includes('Kick aberta no navegador')) {
+        stEl.textContent = `🟢 Kick conectada na Conta ${contaIdx + 1}.`;
+      }
+      return;
+    }
+    const outras = lista
+      .map((x, idx) => (x?.logado ? `Conta ${idx + 1}` : null))
+      .filter(Boolean);
+    stEl.textContent = outras.length
+      ? `🔴 Kick não conectada na Conta ${contaIdx + 1} (conectada em: ${outras.join(', ')}) — selecione a conta ou clique em Conectar Kick.`
+      : `🔴 Kick não conectada na Conta ${contaIdx + 1} — clique em "Conectar Kick" e depois em "Autorizar" na extensão do Chrome.`;
+  }
+
+  async function recarregarLivesPlataforma(plataforma, contaIdx, armazenamento = {}) {
+    if (plataforma === 'kick' && armazenamento && Object.keys(armazenamento).length) {
+      try { localStorage.setItem(`kick_ls_${contaIdx}`, JSON.stringify(armazenamento)); } catch { /* noop */ }
+    }
+    const itensJson = JSON.stringify(armazenamento || {});
+    let recarregadas = 0;
+    for (const reg of abertas.values()) {
+      if (reg.plataforma !== plataforma || reg.contaIdx !== contaIdx) continue;
+      if (armazenamento && Object.keys(armazenamento).length) {
+        await reg.webview.executeJavaScript(`(() => { const d = ${itensJson}; for (const k of Object.keys(d)) localStorage.setItem(k, d[k]); })()`).catch(() => {});
+      }
+      try { reg.webview.reload(); recarregadas++; } catch { /* noop */ }
+    }
+    if (!recarregadas && armazenamento && Object.keys(armazenamento).length) {
+      sessoesPendentesLives.set(`${plataforma}:${contaIdx}`, armazenamento);
+    }
+    if (plataforma === 'kick') await atualizarStatusKickLives();
+    const stEl = document.getElementById('lives-bau-status');
+    if (stEl) {
+      stEl.textContent = `✅ Sessão da ${plataforma === 'kick' ? 'Kick' : 'Twitch'} aplicada na Conta ${contaIdx + 1}${recarregadas ? ` (${recarregadas} live(s) recarregada(s))` : ''}!`;
+    }
   }
 
   window.montarLives = montarLives;
   window.receberLives = receberLives;
+  window.recarregarLivesPlataforma = recarregarLivesPlataforma;
 })();

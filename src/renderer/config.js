@@ -239,6 +239,8 @@ window.central?.onSessaoNavegador?.(async ({ conta, servico, armazenamento }) =>
     const itens = JSON.stringify(armazenamento || {});
     await webview.executeJavaScript(`(() => { const d = ${itens}; for (const k of Object.keys(d)) localStorage.setItem(k, d[k]); })()`).catch(() => { });
     webview.reload();
+  } else if (servico === 'kick' || servico === 'twitch') {
+    await window.recarregarLivesPlataforma?.(servico, conta, armazenamento);
   }
   if (aviso) aviso.textContent = 'Sessão recebida do navegador. Esta conta já está logada no app.';
 });
@@ -254,6 +256,32 @@ async function montarConfig() {
   if (btnNovidades && !btnNovidades.dataset.ligado) {
     btnNovidades.dataset.ligado = '1';
     btnNovidades.addEventListener('click', () => mostrarNovidades(true));
+  }
+  const btnDiag = $('#exportar-diagnostico');
+  if (btnDiag && !btnDiag.dataset.ligado) {
+    btnDiag.dataset.ligado = '1';
+    btnDiag.addEventListener('click', async () => {
+      const est = $('#estado-atualizacao');
+      btnDiag.disabled = true;
+      try {
+        const logsContas = (window.contas || []).map((c) => (c?.logLinhas || []).slice(-60));
+        const resumoContas = (window.contas || []).map((c, idx) => ({
+          conta: idx + 1,
+          nome: cfg?.contas?.[idx]?.nome || `Conta ${idx + 1}`,
+          conectada: Boolean(c?.estado?.conectado),
+          nivel: c?.estado?.tel?.nivel || 0,
+          hunt: c?.estado?.huntSlug || c?.estado?.tel?.huntSlug || '',
+          outlandTier: c?.estado?.tel?.outlandTier || 0
+        }));
+        const r = await window.central.exportarDiagnostico({ logsContas, resumoContas });
+        if (est) {
+          est.className = 'nota ' + (r?.ok ? 'ok' : (r?.cancelado ? '' : 'erro'));
+          est.textContent = r?.ok ? `Diagnóstico salvo em ${r.caminho}` : (r?.cancelado ? 'Exportação cancelada.' : (r?.motivo || 'Erro ao exportar.'));
+        }
+      } finally {
+        btnDiag.disabled = false;
+      }
+    });
   }
   montarSubAbasConfig();
   montarConfigTelegram(cfg);
@@ -334,6 +362,7 @@ function montarConfigTelegram(cfg) {
   const elShinyCap = $('#tg-shiny-cap');
   const elColecao = $('#tg-colecao');
   const elDrops = $('#tg-drops');
+  const elOutlandTier = $('#tg-outland-tier');
   const elTcMarcos = $('#tg-tc-marcos');
   const elSniper = $('#tg-sniper');
   const elAprovarSniper = $('#tg-aprovar-sniper');
@@ -356,6 +385,7 @@ function montarConfigTelegram(cfg) {
   elShinyCap.checked = tg.notificarShinyCapturado !== false;
   if (elColecao) elColecao.checked = tg.notificarColecao !== false;
   elDrops.checked = tg.notificarDropsRaros !== false;
+  if (elOutlandTier) elOutlandTier.checked = tg.notificarOutlandTier !== false;
   if (elTcMarcos) elTcMarcos.checked = tg.notificarTopCatchMarcos !== false;
   elSniper.checked = Boolean(tg.notificarSniper);
   if (elAprovarSniper) elAprovarSniper.checked = Boolean(tg.aprovarSniperTelegram);
@@ -386,6 +416,7 @@ function montarConfigTelegram(cfg) {
       notificarShinyCapturado: elShinyCap.checked,
       notificarColecao: elColecao ? elColecao.checked : true,
       notificarDropsRaros: elDrops.checked,
+      notificarOutlandTier: elOutlandTier ? elOutlandTier.checked : true,
       notificarTopCatchMarcos: elTcMarcos ? elTcMarcos.checked : true,
       notificarSniper: elSniper.checked,
       aprovarSniperTelegram: elAprovarSniper ? elAprovarSniper.checked : false,
@@ -400,7 +431,7 @@ function montarConfigTelegram(cfg) {
     });
   };
 
-  for (const inp of [elAtivo, elShinyVisto, elShinyCap, elColecao, elDrops, elTcMarcos, elSniper, elAprovarSniper, elRelAtivo, elRelIntervalo, ...elsContas].filter(Boolean)) {
+  for (const inp of [elAtivo, elShinyVisto, elShinyCap, elColecao, elDrops, elOutlandTier, elTcMarcos, elSniper, elAprovarSniper, elRelAtivo, elRelIntervalo, ...elsContas].filter(Boolean)) {
     inp.addEventListener('change', salvarTg);
   }
   for (const inp of [elToken, elChat, elItens, elTipos, elTcMarcosLista].filter(Boolean)) {

@@ -1,6 +1,6 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
-const huntCalc = require('../src/pokemon-hunt-calc.js');
+const huntCalc = require('../src/renderer/pokemon-hunt-calc.js');
 
 describe('Cálculo de Hunts e Fraqueza Dupla (4×)', () => {
   test('Deve calcular corretamente efetividade 4× para ataques de Fogo e Terra', () => {
@@ -881,5 +881,49 @@ describe('Cálculo de Hunts e Fraqueza Dupla (4×)', () => {
     assert.equal(semShield.perigoSazonal, true);
     assert.equal(comShield.perigoSazonal, false);
     assert.ok(comShield.kph >= semShield.kph);
+  });
+
+  test('simularHunt não deve inflar 4x por golpe secundário fraco e deve diferenciar raridade no Shiny/h', () => {
+    const charizardEspecial = {
+      id: 6,
+      nome: 'Charizard',
+      nivel: 2000,
+      tipos: ['FIRE', 'FLYING'],
+      ivs: { hp: 20, atk: 12, def: 18, spAtk: 30, spDef: 18, speed: 28 },
+      qualidade: 1.5,
+      potencia: 4,
+      attacks: [
+        { name: 'Ancient Fury', power: 56, type: 'ROCK', category: 'PHYSICAL', cooldownMs: 19600, learnLevel: 1 },
+        { name: 'Fire Blast', power: 160, type: 'FIRE', category: 'SPECIAL', cooldownMs: 33600, learnLevel: 26 },
+        { name: 'Magma Storm', power: 200, type: 'FIRE', category: 'SPECIAL', cooldownMs: 36000, learnLevel: 36 }
+      ]
+    };
+    const huntShieldon = {
+      slug: 'shieldon',
+      nome: 'Shieldon',
+      regiao: 'sinnoh',
+      nivel: 1000,
+      liberada: true,
+      especies: [
+        { pokeId: 410, nome: 'Shieldon', tipos: ['ROCK', 'STEEL'], pontos: 100, evolvesToId: 411, raridade: 'RARE' }
+      ]
+    };
+    const huntTurtwig = {
+      slug: 'turtwig',
+      nome: 'Turtwig',
+      regiao: 'sinnoh',
+      nivel: 1000,
+      liberada: true,
+      especies: [
+        { pokeId: 387, nome: 'Turtwig', tipos: ['GRASS'], pontos: 100, evolvesToId: 388, raridade: 'COMMON' }
+      ]
+    };
+    const sSh = huntCalc.simularHunt(charizardEspecial, huntShieldon, { nivelTreinador: 2000, ballId: 4 });
+    const sTw = huntCalc.simularHunt(charizardEspecial, huntTurtwig, { nivelTreinador: 2000, ballId: 4 });
+    assert.equal(sSh.tem4x, false);
+    assert.equal(sTw.pctSuperEfetivo, 1);
+    assert.ok(sTw.shinyH > sSh.shinyH, 'COMMON (Turtwig) deve ter mais Shiny/h que RARE (Shieldon)');
+    assert.ok(sTw.capturasH > 20 && sTw.capturasH < 120, `capturas/h no Nv 1.000 deve ser realista (~30-80 cap/h), veio ${sTw.capturasH}`);
+    assert.ok(sTw.shinyVistoH > 0 && sTw.horasPorShinyVisto > 0, 'deve expor shinyVistoH e horasPorShinyVisto');
   });
 });

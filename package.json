@@ -1,6 +1,6 @@
 {
   "name": "pokeidle-central",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Central para Windows e Linux: 4 contas do PokéIdle lado a lado, sniper do Mercado da Comunidade e painel de lives. Projeto independente, não oficial.",
   "main": "src/main.js",
   "license": "GPL-3.0-only",
@@ -15,7 +15,7 @@
   },
   "scripts": {
     "start": "electron .",
-    "check": "node --check src/main.js && node --check src/preload-host.js && node --check src/preload-game.js && node --check src/renderer/app.js && node --check src/navegadores.js && node --check src/credenciais.js && node --check src/sessao-navegador.js && node --check src/atualizador.js && node --check src/painel-celular.js && node --test test/*.test.js",
+    "check": "node -e \"const fs=require('fs'),path=require('path'),cp=require('child_process');const checkDir=(d)=>{for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,e.name);if(e.isDirectory())checkDir(p);else if(e.isFile()&&/\\.js$/.test(e.name))cp.execFileSync(process.execPath,['--check',p],{stdio:'inherit'});}};checkDir('src');\" && node --test test/*.test.js",
     "test": "node --test test/*.test.js",
     "instalador": "electron-builder --win nsis --publish never",
     "instalador:linux": "electron-builder --linux AppImage deb --publish never",
@@ -28,8 +28,7 @@
     "electron-builder": "^26.15.3"
   },
   "dependencies": {
-    "electron-updater": "^6.8.9",
-    "qrcode-generator": "^2.0.4"
+    "electron-updater": "^6.8.9"
   },
   "build": {
     "appId": "com.pokeidlecentral.app",

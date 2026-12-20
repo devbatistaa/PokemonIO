@@ -1,5 +1,5 @@
-// ------------------------------------------------------------------ 🎯 NEXO Captura: Hunts, Lançamento de Bolas, Top Catch e Celular
-// Módulo de caça inteligente, farm de Top Catch semanal e sincronização com celular.
+// ------------------------------------------------------------------ 🎯 NEXO Captura: Hunts, Lançamento de Bolas, Top Catch e Farm de Drops
+// Módulo de caça inteligente, farm de Top Catch semanal e Farm de Drops na Outland.
 
 const hunts = { dados: [null, null, null, null], erros: [null, null, null, null], pedidoEm: [0, 0, 0, 0], regiao: '', aberta: null, modo: 'xp', limite: 50, aoeTocado: false };
 const pokemonEscolhido = [null, null, null, null];
@@ -56,7 +56,6 @@ async function receberHunts(i, dados) {
   }
   hunts.erros[i] = null;
   hunts.dados[i] = dados;
-  celularSujo.hunts.add(i);
   if (Number($('#hunts-conta')?.value) === i) desenharHunts();
   shinyPickerListeners.get(i)?.();
   if ($('#vista-captura')?.classList.contains('ativa') && capturaContaSelecionada === i) {
@@ -64,6 +63,9 @@ async function receberHunts(i, dados) {
   }
   if (config?.topCatch?.contas?.[i]?.ativo) {
     executarCicloTopCatch(i);
+  }
+  if (config?.captura?.contas?.[i]?.ativo && config?.captura?.contas?.[i]?.modo === 'farmDrops') {
+    executarCicloFarmDrops(i);
   }
   if (typeof window.pedirDashboard === 'function') {
     window.pedirDashboard();
@@ -275,8 +277,9 @@ function textoMetricaModo(h, modo) {
   const v = valorMetricaModo(h, modo);
   if (modo === 'ouro') return `${v >= 0 ? '' : '-'}${curtoMoeda(Math.abs(v))}/h`;
   if (modo === 'shiny') {
+    const horas = h.horasPorShinyVisto || h.horasPorShiny;
+    if (horas && horas >= 1) return `~1/${String(horas).replace('.', ',')}h (${fmt(h.capturasH)} cap/h)`;
     if (v <= 0) return '0 /h';
-    if (h.horasPorShiny && h.horasPorShiny >= 1) return `~1/${String(h.horasPorShiny).replace('.', ',')}h`;
     return `${v.toLocaleString('pt-BR', { maximumFractionDigits: 3 })}/h`;
   }
   if (modo === 'fragmento') {
@@ -291,7 +294,7 @@ function textoBadgeRegiaoModo(h, modo) {
   if (!h) return '—';
   const v = valorMetricaModo(h, modo);
   if (modo === 'ouro') return curtoMoeda(v);
-  if (modo === 'shiny') return h.horasPorShiny ? `${String(h.horasPorShiny).replace('.', ',')}h` : '—';
+  if (modo === 'shiny') return (h.horasPorShinyVisto || h.horasPorShiny) ? `${String(h.horasPorShinyVisto || h.horasPorShiny).replace('.', ',')}h` : '—';
   if (modo === 'fragmento') return h.horasPorFragOvo ? `${String(h.horasPorFragOvo).replace('.', ',')}h` : '—';
   return curto(v);
 }
@@ -309,11 +312,16 @@ function ordenarListaHunts(lista, ordem, modo) {
     if (modo === 'ouro') {
       return (b.ouroLiquidoH ?? -Infinity) - (a.ouroLiquidoH ?? -Infinity) || (b.kph ?? 0) - (a.kph ?? 0);
     }
-    if (modo === 'shiny') {
-      return (b.shinyH ?? 0) - (a.shinyH ?? 0) || (b.capturasH ?? 0) - (a.capturasH ?? 0);
-    }
-    if (modo === 'fragmento') {
-      return (b.fragOvoH ?? 0) - (a.fragOvoH ?? 0) || (b.kph ?? 0) - (a.kph ?? 0);
+    if (modo === 'shiny' || modo === 'fragmento') {
+      const metricaA = modo === 'shiny' ? (a.shinyH ?? 0) : (a.fragOvoH ?? 0);
+      const metricaB = modo === 'shiny' ? (b.shinyH ?? 0) : (b.fragOvoH ?? 0);
+      if (Math.abs(metricaB - metricaA) > 1e-6) return metricaB - metricaA;
+      const vantRank = (h) => (h.tem4x ? 4 + (h.pct4x || 0) : h.pctSuperEfetivo >= 0.75 ? 2 + (h.pctSuperEfetivo || 0) : (h.vantagem ?? 1));
+      return Number(a.perigoSazonal) - Number(b.perigoSazonal) ||
+        vantRank(b) - vantRank(a) ||
+        (a.hitPctMax ?? 0) - (b.hitPctMax ?? 0) ||
+        (b.capturasH ?? 0) - (a.capturasH ?? 0) ||
+        (b.scoreXp ?? 0) - (a.scoreXp ?? 0);
     }
     return (b.xpPokemonH ?? 0) - (a.xpPokemonH ?? 0) || (b.scoreXp ?? 0) - (a.scoreXp ?? 0);
   });
@@ -360,8 +368,9 @@ function desenharMelhorHuntHero(melhor, modo, contaIdx, d, ctxSim) {
     `${prefixAprox}${fmt(melhor.kph)} abates/h`,
     `Mata em ${melhor.ttk}s`
   ];
-  if (modo === 'shiny' && melhor.horasPorShiny) {
-    linhasInfo.unshift(`✨ 1 Shiny a cada ~${String(melhor.horasPorShiny).replace('.', ',')}h (${fmt(melhor.capturasH)} cap/h)`);
+  if (modo === 'shiny' && (melhor.horasPorShinyVisto || melhor.horasPorShiny)) {
+    const hVisto = melhor.horasPorShinyVisto || melhor.horasPorShiny;
+    linhasInfo.unshift(`✨ 1 Shiny visto a cada ~${String(hVisto).replace('.', ',')}h (${fmt(melhor.capturasH)} cap/h)`);
   } else if (modo === 'fragmento' && melhor.horasPorFragOvo) {
     linhasInfo.unshift(`🥚 1 Frag. Ovo a cada ~${String(melhor.horasPorFragOvo).replace('.', ',')}h`);
   }
@@ -1339,6 +1348,24 @@ const PADRAO_TOP_CATCH = () => ({
   shinyAlvoHuntNome: ''
 });
 
+const PADRAO_FARM_DROPS = () => ({
+  ativo: false,
+  preferencia: 'auto',
+  huntSlugAlvo: '',
+  huntNomeAlvo: '',
+  subirTierAuto: true,
+  lancarBolas: false,
+  busca: ''
+});
+
+function garantirFarmDropsConta(i) {
+  if (!config) return PADRAO_FARM_DROPS();
+  config.farmDrops = config.farmDrops || { contas: [0, 1, 2, 3].map(() => PADRAO_FARM_DROPS()) };
+  if (!Array.isArray(config.farmDrops.contas)) config.farmDrops.contas = [0, 1, 2, 3].map(() => PADRAO_FARM_DROPS());
+  config.farmDrops.contas[i] = { ...PADRAO_FARM_DROPS(), ...(config.farmDrops.contas[i] || {}) };
+  return config.farmDrops.contas[i];
+}
+
 function obterSemanaBRT(timestamp = Date.now()) {
   const msOffset = -3 * 3600 * 1000;
   const brtDate = new Date(timestamp + msOffset);
@@ -1389,12 +1416,14 @@ function verificarSemanaTopCatch(i) {
 
 function enviarCaptura(i) {
   const cfg = config?.captura?.contas?.[i];
+  const fd = garantirFarmDropsConta(i);
   const c = contas[i];
   if (c && c.pronta && cfg) {
     c.webview.send('central', {
       tipo: 'captura',
       ativo: cfg.ativo,
       modo: cfg.modo,
+      lancarBolas: Boolean(fd.lancarBolas),
       ballId: cfg.ballId,
       reservaCoins: Math.max(0, Number(cfg.reservaCoins) || 0),
       reposicao: cfg.reposicao || REPOSICAO_PADRAO()
@@ -1404,17 +1433,29 @@ function enviarCaptura(i) {
 
 async function mudarCaptura(i, parcial) {
   config.captura.contas[i] = { ...config.captura.contas[i], ...parcial };
-  if ('ativo' in parcial && config.captura.contas[i].modo === 'topCatch') {
+  const cfg = config.captura.contas[i];
+
+  if ('ativo' in parcial || 'modo' in parcial) {
     config.topCatch = config.topCatch || { contas: [0, 1, 2, 3].map(() => PADRAO_TOP_CATCH()) };
     config.topCatch.contas[i] = config.topCatch.contas[i] || PADRAO_TOP_CATCH();
-    config.topCatch.contas[i].ativo = Boolean(parcial.ativo);
-    if (parcial.ativo) {
+    const tcAtivo = Boolean(cfg.ativo && cfg.modo === 'topCatch');
+    config.topCatch.contas[i].ativo = tcAtivo;
+    if (tcAtivo) {
       config.topCatch.contas[i].huntInicioEm = Date.now();
       config.topCatch.contas[i].huntsPularTemp = [];
       setTimeout(() => executarCicloTopCatch(i), 150);
     }
-    await salvar({ topCatch: config.topCatch });
+
+    const fd = garantirFarmDropsConta(i);
+    const fdAtivo = Boolean(cfg.ativo && cfg.modo === 'farmDrops');
+    fd.ativo = fdAtivo;
+    if (fdAtivo) {
+      setTimeout(() => executarCicloFarmDrops(i), 150);
+    }
+
+    await salvar({ topCatch: config.topCatch, farmDrops: config.farmDrops });
   }
+
   await salvar({ captura: config.captura });
   enviarCaptura(i);
   desenharCaptura();
@@ -1424,6 +1465,20 @@ function textoCaptura(cfg, e, cap, i = 0) {
   const on = Boolean(e.conectado);
   if (cfg.ativo && !on) return { classe: '', txt: ['Pausado: a conta está desconectada.'] };
   if (!on) return { classe: '', txt: ['Conta desconectada'] };
+  if (cfg.ativo && cfg.modo === 'farmDrops') {
+    const fd = garantirFarmDropsConta(i);
+    if (fd.lancarBolas && cap.pausa === 'sem_bola') {
+      return { classe: 'alerta', txt: [`Pausado: acabou a ${NOMES_BOLA[cfg.ballId] || 'bola'}.`] };
+    }
+    const d = hunts.dados[i];
+    const dec = typeof window.FarmDrops?.escolherAlvoFarmDrops === 'function'
+      ? window.FarmDrops.escolherAlvoFarmDrops(d, fd, { nivel: e?.tel?.nivel, outlandTier: e?.tel?.outlandTier, huntSlug: e?.huntSlug || e?.tel?.huntSlug })
+      : null;
+    const rotTier = dec?.tierAlvo?.rotulo ? `${dec.tierAlvo.rotulo} (×${dec.tierAlvo.mult})` : 'Outland';
+    const alvoTxt = dec?.hunt?.nome || (fd.preferencia === 'escolhido' ? (fd.huntNomeAlvo || fd.huntSlugAlvo || 'Alvo') : 'Auto 4×/2×');
+    const bolasTxt = fd.lancarBolas ? `lançando ${NOMES_BOLA[cfg.ballId] || 'bola'}` : 'sem lançar bolas';
+    return { classe: 'lancando', txt: [`Farm de Drops ativo · ${rotTier} · ${alvoTxt} · ${bolasTxt}`] };
+  }
   if (cfg.ativo && cap.pausa === 'sem_bola') return { classe: 'alerta', txt: [`Pausado: acabou a ${NOMES_BOLA[cfg.ballId] || 'bola'}.`] };
   if (cfg.ativo) {
     if (cfg.modo === 'topCatch') {
@@ -1563,6 +1618,7 @@ function desenharCaptura() {
     try {
       const cfg = config.captura.contas[i] || { ativo: false, modo: 'capturar', ballId: 1, reposicao: REPOSICAO_PADRAO() };
       const tc = config?.topCatch?.contas?.[i] || PADRAO_TOP_CATCH();
+      const fd = garantirFarmDropsConta(i);
       const e = c?.estado || {};
       const t = e.tel || {};
       const cap = e.captura || {};
@@ -1575,8 +1631,12 @@ function desenharCaptura() {
       if (on && c?.pronta && (!d || !Array.isArray(d.hunts) || !d.hunts.length) && Date.now() - (hunts.pedidoEm[i] || 0) > 10_000) {
         pedirHunts(i);
       }
+      const modo3Col = cfg.modo === 'topCatch' || cfg.modo === 'farmDrops';
+      const classeModoCard = cfg.modo === 'topCatch'
+        ? ' modo-top-catch'
+        : (cfg.modo === 'farmDrops' ? ' modo-farm-drops' : '');
 
-      return el('div', { class: 'cap cap-aba-unica' + (on ? '' : ' off') + (cfg.modo === 'topCatch' ? ' modo-top-catch' : '') },
+      return el('div', { class: 'cap cap-aba-unica' + (on ? '' : ' off') + classeModoCard },
         el('div', { class: 'cap-topo' },
           el('div', { class: 'avatar' }, (t.nick || nome).charAt(0).toUpperCase()),
           el('b', {}, t.nick || nome),
@@ -1588,16 +1648,17 @@ function desenharCaptura() {
               onclick: () => mudarCaptura(i, { ativo: !cfg.ativo })
             }))),
         cap.vip ? el('div', { class: 'aviso-vip' }, el('b', {}, 'Esta conta tem VIP. '), 'Lançamento automático do jogo em vigor.') : null,
-        el('div', { class: cfg.modo === 'topCatch' ? 'cap-corpo-grid-3' : 'cap-corpo-simples' },
+        el('div', { class: modo3Col ? 'cap-corpo-grid-3' : 'cap-corpo-simples' },
           el('div', { class: 'cap-col-esquerda' },
             el('div', { class: 'cap-secao-modos' },
               el('div', { class: 'rotulo' }, 'Modo de Captura'),
               el('div', { class: 'modos' },
                 el('button', { class: cfg.modo === 'capturar' ? 'on' : '', title: 'Desliga sozinho na primeira captura', onclick: () => mudarCaptura(i, { modo: 'capturar' }) }, 'Jogar até capturar'),
                 el('button', { class: cfg.modo === 'sempre' ? 'on' : '', title: 'Continua lançando até você desligar', onclick: () => mudarCaptura(i, { modo: 'sempre' }) }, 'Jogar pra sempre'),
-                el('button', { class: 'btn-modo-tc' + (cfg.modo === 'topCatch' ? ' on' : ''), title: 'Farm automático do Top Catch: caça 1 de cada espécie rota por rota', onclick: () => alternarModoTopCatch(i) }, '🏆 Farm Top Catch'))),
-            el('div', { class: 'cap-secao-bolas' },
-              el('div', { class: 'rotulo' }, 'Bola para Lançamento nos Caídos'),
+                el('button', { class: 'btn-modo-tc' + (cfg.modo === 'topCatch' ? ' on' : ''), title: 'Farm automático do Top Catch: caça 1 de cada espécie rota por rota', onclick: () => alternarModoTopCatch(i) }, '🏆 Farm Top Catch'),
+                el('button', { class: 'btn-modo-fd' + (cfg.modo === 'farmDrops' ? ' on' : ''), title: 'Vai automaticamente para a maior Outland desbloqueada (4× → 2× ou alvo escolhido) e sobe de degrau ao upar', onclick: () => alternarModoFarmDrops(i) }, '💎 Farm de Drops'))),
+            el('div', { class: 'cap-secao-bolas' + (cfg.modo === 'farmDrops' && !fd.lancarBolas ? ' apagada' : '') },
+              el('div', { class: 'rotulo' }, cfg.modo === 'farmDrops' && !fd.lancarBolas ? 'Bola para Lançamento (inativo — apenas drops)' : 'Bola para Lançamento nos Caídos'),
               el('div', { class: 'bolas' }, ...(ids.length ? ids : [1]).map((id) => {
                 const q = bolas[id] || 0;
                 return el('button', {
@@ -1619,10 +1680,10 @@ function desenharCaptura() {
           ),
           cfg.modo === 'topCatch'
             ? el('div', { class: 'cap-col-centro' }, renderizarConfigTopCatch(i, tc))
-            : null,
+            : (cfg.modo === 'farmDrops' ? el('div', { class: 'cap-col-centro' }, renderizarConfigFarmDrops(i, fd, d, on)) : null),
           cfg.modo === 'topCatch'
             ? el('div', { class: 'cap-col-direita' }, renderizarCardTopCatch(i, cfg, tc, on, d))
-            : null
+            : (cfg.modo === 'farmDrops' ? el('div', { class: 'cap-col-direita' }, renderizarResumoFarmDrops(i, cfg, fd, on, d)) : null)
         ),
         el('div', { class: 'cap-rodape ' + status.classe }, el('span', { class: 'ponto' }), ...status.txt));
     } catch (err) {
@@ -2504,20 +2565,340 @@ let timerTopCatch = null;
 function iniciarLoopTopCatch() {
   if (timerTopCatch) clearInterval(timerTopCatch);
   timerTopCatch = setInterval(() => {
-    const algmAtivo = config?.captura?.contas?.some((cap, idx) => cap?.ativo && cap?.modo === 'topCatch' && config.topCatch?.contas?.[idx]?.ativo);
-    if (!algmAtivo) return;
     for (let i = 0; i < 4; i++) {
-      const tc = config?.topCatch?.contas?.[i];
       const cap = config?.captura?.contas?.[i];
-      if (tc && tc.ativo && cap && cap.ativo && cap.modo === 'topCatch') {
+      if (!cap || !cap.ativo) continue;
+      if (cap.modo === 'topCatch' && config?.topCatch?.contas?.[i]?.ativo) {
         try {
           executarCicloTopCatch(i);
         } catch (err) {
           console.error('[Top Catch] Erro no ciclo da conta', i, err);
         }
+      } else if (cap.modo === 'farmDrops') {
+        try {
+          executarCicloFarmDrops(i);
+        } catch (err) {
+          console.error('[Farm Drops] Erro no ciclo da conta', i, err);
+        }
       }
     }
   }, 4000);
+}
+
+// ==================================================================
+// FARM DE DROPS NA OUTLAND (AUTO TIER + 4x/2x OU ALVO ESPECÍFICO)
+// ==================================================================
+async function alternarModoFarmDrops(i) {
+  const cap = config.captura.contas[i];
+  const eraFd = cap.modo === 'farmDrops';
+  const novoModo = eraFd ? 'capturar' : 'farmDrops';
+  const fd = garantirFarmDropsConta(i);
+  fd.ativo = cap.ativo && novoModo === 'farmDrops';
+  if (novoModo === 'farmDrops') {
+    pedirHunts(i);
+  }
+  await salvar({ farmDrops: config.farmDrops });
+  await mudarCaptura(i, { modo: novoModo });
+}
+
+async function mudarFarmDrops(i, parcial, redesenhar = true) {
+  const fd = garantirFarmDropsConta(i);
+  Object.assign(fd, parcial);
+  await salvar({ farmDrops: config.farmDrops });
+  if ('lancarBolas' in parcial) {
+    enviarCaptura(i);
+  }
+  if (config?.captura?.contas?.[i]?.ativo && config?.captura?.contas?.[i]?.modo === 'farmDrops') {
+    setTimeout(() => executarCicloFarmDrops(i), 120);
+  }
+  if (redesenhar) desenharCaptura();
+}
+
+function aoAtualizarStatusFarmDrops(i, dados, prevNivelTr) {
+  const cap = config?.captura?.contas?.[i];
+  if (!cap || !cap.ativo || cap.modo !== 'farmDrops') return;
+  const novoNivel = Number(dados?.tel?.nivel) || 0;
+  const d = hunts.dados[i];
+  if (novoNivel > prevNivelTr && prevNivelTr > 0 && d?.outlandTiers && window.FarmDrops) {
+    const antes = window.FarmDrops.maiorTierOutlandDisponivel(d.outlandTiers, prevNivelTr);
+    const depois = window.FarmDrops.maiorTierOutlandDisponivel(d.outlandTiers, novoNivel);
+    if (depois.desbloqueado && (!antes.desbloqueado || depois.atual.tier !== antes.atual.tier)) {
+      adicionarLog(i, {
+        nivel: 'sucesso',
+        msg: `🎉 [Farm Drops] Nível ${fmt(novoNivel)} alcançado! ${depois.atual.rotulo} (×${depois.atual.mult} drops) desbloqueada!`
+      });
+      pedirHunts(i);
+      executarCicloFarmDrops(i);
+      return;
+    }
+  }
+  const ativoUi = document.activeElement?.dataset?.fdBusca === '1';
+  if (!ativoUi && $('#vista-captura')?.classList.contains('ativa') && capturaContaSelecionada === i) {
+    desenharCaptura();
+  }
+}
+
+async function executarCicloFarmDrops(i) {
+  const c = contas[i];
+  if (!c || !c.pronta || !c.estado || !c.estado.conectado || c.viajandoHunt || c.viajandoOutland) return;
+  const cap = config?.captura?.contas?.[i];
+  if (!cap || !cap.ativo || cap.modo !== 'farmDrops') return;
+  const fd = garantirFarmDropsConta(i);
+  fd.ativo = true;
+
+  const d = hunts.dados[i];
+  if (!d || !Array.isArray(d.hunts) || !d.hunts.length) {
+    if (Date.now() - (hunts.pedidoEm[i] || 0) > 10_000) pedirHunts(i);
+    return;
+  }
+  if (!window.FarmDrops) return;
+
+  const estadoAtual = {
+    nivel: Number(c.estado?.tel?.nivel ?? d.nivelTreinador) || 0,
+    outlandTier: Number(c.estado?.tel?.outlandTier || d.outlandTier || d.outland?.tier) || 0,
+    huntSlug: c.estado?.huntSlug || c.estado?.tel?.huntSlug || ''
+  };
+  const decisao = window.FarmDrops.escolherAlvoFarmDrops(d, fd, estadoAtual);
+
+  if (!decisao.ok) {
+    const agora = Date.now();
+    if (!c._ultimoAvisoFd || agora - c._ultimoAvisoFd > 30_000) {
+      c._ultimoAvisoFd = agora;
+      adicionarLog(i, { nivel: 'aviso', msg: `⚠️ [Farm Drops] ${decisao.mensagem}` });
+    }
+    return;
+  }
+
+  const agora = Date.now();
+  if (decisao.precisaMudarTier && (!c._ultimoTierFdEm || agora - c._ultimoTierFdEm > 6000)) {
+    c.viajandoOutland = true;
+    c._ultimoTierFdEm = agora;
+    try {
+      const rTier = await executarAcaoJogo(i, 'outlandTier', { tier: decisao.tierAlvo.tier }, 8000);
+      if (rTier && rTier.ok) {
+        if (c.estado?.tel) c.estado.tel.outlandTier = decisao.tierAlvo.tier;
+        d.outlandTier = decisao.tierAlvo.tier;
+        d.outland = { tier: decisao.tierAlvo.tier, rotulo: decisao.tierAlvo.rotulo, mult: decisao.tierAlvo.mult };
+        adicionarLog(i, {
+          nivel: 'sucesso',
+          msg: `⬆️ [Farm Drops] Conta no Nv ${fmt(estadoAtual.nivel)} → mudou para ${decisao.tierAlvo.rotulo} (×${decisao.tierAlvo.mult} chance de drops)!`
+        });
+        if (c._ultimoTierNotificadoTg !== decisao.tierAlvo.tier) {
+          c._ultimoTierNotificadoTg = decisao.tierAlvo.tier;
+          window.notificarTelegramEvento?.(i, 'outlandTierUp', {
+            rotulo: decisao.tierAlvo.rotulo,
+            mult: decisao.tierAlvo.mult,
+            nivel: estadoAtual.nivel
+          });
+        }
+        setTimeout(() => pedirHunts(i), 500);
+      } else {
+        adicionarLog(i, {
+          nivel: 'aviso',
+          msg: `⚠️ [Farm Drops] Não conseguiu trocar para ${decisao.tierAlvo.rotulo}: ${rTier?.motivo || 'erro'}`
+        });
+      }
+    } finally {
+      c.viajandoOutland = false;
+    }
+  }
+
+  if (decisao.precisaMudarHunt && decisao.hunt) {
+    const rHunt = await viajarParaHuntComCura(i, decisao.hunt.slug);
+    if (rHunt && rHunt.ok) {
+      adicionarLog(i, {
+        nivel: 'sucesso',
+        msg: `💎 [Farm Drops] Farmando ${decisao.hunt.nome} (${decisao.hunt.ef.rotuloVantagem}) em ${decisao.tierAlvo.rotulo}.`
+      });
+    }
+  }
+}
+
+function renderizarConfigFarmDrops(i, fd, d, on) {
+  const listaOutland = window.FarmDrops && d ? window.FarmDrops.listarHuntsOutland(d, null, contas[i]?.estado?.tel?.nivel) : [];
+  const buscaNorm = String(fd.busca || '').trim().toLowerCase();
+
+  const criarLista = (termo) => {
+    const q = String(termo || '').trim().toLowerCase();
+    const filtradas = listaOutland.filter((h) => {
+      if (!q) return true;
+      const nomeHunt = String(h.nome || h.slug || '').toLowerCase();
+      const nomesEspecies = (h.especies || []).map((e) => String(e.nome || '').toLowerCase()).join(' ');
+      return nomeHunt.includes(q) || nomesEspecies.includes(q);
+    });
+    if (!d) {
+      return [el('div', { class: 'vazio', style: 'padding: 12px;' }, on ? 'Carregando hunts da Outland…' : 'Conecte a conta para carregar os Pokémon da Outland.')];
+    }
+    if (!filtradas.length) {
+      return [el('div', { class: 'vazio', style: 'padding: 12px;' }, q ? 'Nenhum Pokémon da Outland encontrado na busca.' : 'Nenhuma hunt da Outland disponível.')];
+    }
+    return filtradas.map((h) => {
+      const ativoAlvo = fd.huntSlugAlvo === h.slug;
+      const ef = h.ef;
+      const clsEf = ef.tem4x ? 'vant-4x' : (ef.tem2x ? 'vant-2x' : 'vant-1x');
+      return el('button', {
+        type: 'button',
+        class: `fd-alvo-item${ativoAlvo ? ' on' : ''}${!h.liberada ? ' travada' : ''}`,
+        disabled: !h.liberada,
+        title: h.liberada ? `${h.nome} · ${ef.rotuloVantagem} · ~${fmt(Math.round(ef.kph || 0))}/h` : `Libera no Nv ${fmt(h.nivel)}`,
+        onclick: () => mudarFarmDrops(i, { preferencia: 'escolhido', huntSlugAlvo: h.slug, huntNomeAlvo: h.nome || h.slug })
+      },
+      spriteDaHunt(h, 'fd-alvo-sprite'),
+      el('div', { class: 'fd-alvo-info' },
+        el('div', { class: 'fd-alvo-nome' }, h.nome || h.slug),
+        el('small', { class: 'fd-alvo-meta' }, h.liberada
+          ? `Nv ${fmt(h.nivel)} · ~${fmt(Math.round(ef.kph || 0))} abates/h${ef.umHit ? ' · ⚠️ 1-hit' : ''}`
+          : `🔒 Libera no Nv ${fmt(h.nivel)}`)),
+      el('span', { class: `fd-badge-vant ${clsEf}` }, ef.rotuloVantagem));
+    });
+  };
+
+  const listaWrap = el('div', { class: 'fd-lista-alvos' }, ...criarLista(buscaNorm));
+
+  return el('div', { class: 'tc-config-painel-aberto fd-config-painel' },
+    el('div', { class: 'tc-config-titulo' }, '⚙️ Estratégia Farm de Drops'),
+
+    el('div', { class: 'fd-modo-alvo-grid' },
+      el('button', {
+        type: 'button',
+        class: `fd-estrategia-btn${fd.preferencia !== 'escolhido' ? ' on' : ''}`,
+        onclick: () => mudarFarmDrops(i, { preferencia: 'auto' })
+      },
+      el('strong', {}, '⚡ Automático (4× → 2×)'),
+      el('small', {}, 'Prioriza Pokémon que apanha 4×; se não houver, vai em 2× com mais abates/h.')),
+      el('button', {
+        type: 'button',
+        class: `fd-estrategia-btn${fd.preferencia === 'escolhido' ? ' on' : ''}`,
+        onclick: () => mudarFarmDrops(i, { preferencia: 'escolhido' })
+      },
+      el('strong', {}, '🎯 Escolher Pokémon'),
+      el('small', {}, fd.huntSlugAlvo ? `Alvo: ${fd.huntNomeAlvo || fd.huntSlugAlvo}` : 'Escolha abaixo um Pokémon fixo da Outland.'))),
+
+    el('div', { class: 'fd-opcoes-toggles' },
+      el('label', { class: 'tc-switch-label fd-toggle-row', title: 'Sobe automaticamente para Outland 6 → 7 → 8... assim que o treinador atingir o nível necessário' },
+        el('div', { class: 'fd-toggle-txt' },
+          el('strong', {}, '⬆️ Subir Outland ao upar de nível'),
+          el('small', {}, 'Ex: ao chegar no Nv 1.800 ou 2.000, troca para a maior Outland liberada')),
+        el('input', {
+          type: 'checkbox',
+          checked: fd.subirTierAuto !== false,
+          onchange: (ev) => mudarFarmDrops(i, { subirTierAuto: ev.target.checked })
+        })),
+      el('label', { class: 'tc-switch-label fd-toggle-row', title: 'Se ligado, também lança a Pokébola selecionada à esquerda enquanto farma drops' },
+        el('div', { class: 'fd-toggle-txt' },
+          el('strong', {}, '⚾ Lançar Pokébolas durante o farm'),
+          el('small', {}, fd.lancarBolas ? `Ativo (${NOMES_BOLA[config.captura.contas[i]?.ballId] || 'bola'})` : 'Desligado (foca 100% em abates e drops sem gastar bolas)')),
+        el('input', {
+          type: 'checkbox',
+          checked: Boolean(fd.lancarBolas),
+          onchange: (ev) => mudarFarmDrops(i, { lancarBolas: ev.target.checked })
+        }))),
+
+    el('div', { class: 'fd-seletor-bloco' + (fd.preferencia === 'escolhido' ? ' aberto' : '') },
+      el('div', { class: 'fd-seletor-topo' },
+        el('span', { class: 'rotulo' }, fd.preferencia === 'escolhido' ? 'Escolha o Pokémon da Outland' : 'Rotas da Outland (clique para fixar um alvo)'),
+        el('input', {
+          type: 'search',
+          class: 'fd-busca-input',
+          value: fd.busca || '',
+          placeholder: '🔍 Filtrar pokémon na Outland…',
+          'data-fd-busca': '1',
+          oninput: (ev) => {
+            const val = ev.target.value;
+            fd.busca = val;
+            salvar({ farmDrops: config.farmDrops });
+            listaWrap.replaceChildren(...criarLista(val));
+          }
+        })),
+      listaWrap));
+}
+
+function renderizarResumoFarmDrops(i, cfg, fd, on, d) {
+  const c = contas[i];
+  const tel = c?.estado?.tel || {};
+  const nivelTr = Number(tel.nivel ?? d?.nivelTreinador) || 0;
+  const outlandTierEstado = Number(tel.outlandTier || d?.outlandTier || d?.outland?.tier) || 0;
+  const huntAtualSlug = c?.estado?.huntSlug || tel.huntSlug || '';
+
+  const dec = window.FarmDrops
+    ? window.FarmDrops.escolherAlvoFarmDrops(d || { hunts: [], nivelTreinador: nivelTr }, fd, {
+        nivel: nivelTr,
+        outlandTier: outlandTierEstado,
+        huntSlug: huntAtualSlug
+      })
+    : null;
+
+  const infoTier = dec?.infoTier || window.FarmDrops?.maiorTierOutlandDisponivel(d?.outlandTiers, nivelTr);
+  const tierAlvo = dec?.tierAlvo || infoTier?.atual;
+  const tierAtual = dec?.tierAtual;
+  const proximo = infoTier?.proximo;
+  const huntAlvo = dec?.hunt;
+  const dropsSessao = tel.drops || {};
+
+  const pct = infoTier?.progressoPct ?? 0;
+  const textoProx = !infoTier?.desbloqueado
+    ? `Libera ${tierAlvo?.rotulo || 'Outland 1'} no Nv ${fmt(infoTier?.proximo?.nivel || 150)} (faltam ${fmt(infoTier?.niveisRestantes || 0)} níveis)`
+    : proximo
+      ? `Próxima: ${proximo.rotulo} (×${proximo.mult} drops) no Nv ${fmt(proximo.nivel)} · faltam ${fmt(infoTier.niveisRestantes)} nv`
+      : '🏆 Degrau máximo da Outland alcançado!';
+
+  const diffTier = Boolean(dec?.precisaMudarTier && tierAtual && tierAlvo && tierAtual.tier !== tierAlvo.tier);
+  const chances = dec?.chancesDrops;
+
+  return el('div', { class: 'tc-painel-conta fd-painel-resumo' },
+    el('div', { class: 'fd-tier-hero' },
+      el('div', { class: 'fd-tier-topo' },
+        el('div', {},
+          el('div', { class: 'fd-tier-rotulo' }, 'Outland Máxima do Treinador'),
+          el('div', { class: 'fd-tier-titulo' }, infoTier?.desbloqueado
+            ? `💎 ${tierAlvo?.rotulo || 'Outland'} · ×${tierAlvo?.mult || 1} drops`
+            : `🔒 Nv ${fmt(nivelTr)} / ${fmt(infoTier?.proximo?.nivel || 150)}`),
+          nivelTr > 0 ? el('small', { class: 'fd-tier-sub' }, `Treinador Nv ${fmt(nivelTr)}${tierAtual ? ` · No jogo: ${tierAtual.rotulo}` : ''}`) : null),
+        on ? el('button', {
+          type: 'button',
+          class: 'tc-btn-acao destaque',
+          title: 'Forçar verificação de degrau e rota agora',
+          onclick: () => {
+            pedirHunts(i);
+            executarCicloFarmDrops(i);
+          }
+        }, '🔄 Sincronizar') : null),
+      diffTier ? el('div', { class: 'fd-alerta-upgrade' },
+        `⬆️ Já liberou ${tierAlvo.rotulo}! ${cfg.ativo ? 'Trocando automaticamente…' : 'Ligue a conta para subir automaticamente.'}`) : null,
+      el('div', { class: 'fd-prog-wrap' },
+        el('div', { class: 'tc-barra-fina' },
+          el('div', { class: 'tc-barra-fina-fill' + (!proximo ? ' completa' : ''), style: `width: ${pct}%` })),
+        el('small', { class: 'fd-prog-txt' }, textoProx))),
+
+    huntAlvo ? el('div', { class: 'fd-alvo-atual-card' },
+      el('div', { class: 'fd-alvo-atual-topo' },
+        spriteDaHunt(huntAlvo, 'fd-alvo-sprite-lg'),
+        el('div', { class: 'fd-alvo-atual-dados' },
+          el('div', { class: 'fd-alvo-atual-tag' }, fd.preferencia === 'escolhido' ? '🎯 Alvo Escolhido' : '⚡ Melhor Alvo Auto'),
+          el('strong', {}, huntAlvo.nome || huntAlvo.slug),
+          el('small', {}, `${huntAlvo.ef.rotuloVantagem} · ~${fmt(Math.round(huntAlvo.ef.kph || 0))} abates/h · ${huntAlvo.ef.segura ? '✅ Segura' : (huntAlvo.ef.umHit ? '⚠️ Risco 1-hit' : '⚠️ Sazonal')}`)),
+        el('span', { class: `fd-badge-vant ${huntAlvo.ef.tem4x ? 'vant-4x' : (huntAlvo.ef.tem2x ? 'vant-2x' : 'vant-1x')}` }, huntAlvo.ef.rotuloVantagem)),
+      chances ? el('div', { class: 'fd-chances-grid' },
+        ...[chances.token, chances.chave, chances.shiny, chances.bike, chances.osso].map((cDrop) =>
+          el('div', { class: 'fd-chance-pill', title: cDrop.umEm ? `1 a cada ${fmt(cDrop.umEm)} abates` : '' },
+            el('span', { class: 'fd-chance-nome' }, cDrop.nome),
+            el('b', {}, cDrop.horasPorDrop ? `~1 / ${cDrop.horasPorDrop}h` : (cDrop.umEm ? `1/${fmt(cDrop.umEm)}` : '—'))))) : null)
+      : el('div', { class: 'tc-hunt-info' },
+          el('span', { class: 'tc-hunt-nome' }, dec?.mensagem || (on ? 'Aguardando cálculo das hunts da Outland…' : 'Conecte a conta para calcular a melhor rota 4×/2×.'))),
+
+    el('div', { class: 'fd-drops-sessao' },
+      el('div', { class: 'fd-drops-sessao-tit' }, '📦 Drops Raros nesta Sessão'),
+      el('div', { class: 'fd-drops-sessao-grid' },
+        ...[
+          ['Boss Tokens', dropsSessao.boss || 0],
+          ['Frag. Chave', dropsSessao.chave || 0],
+          ['Frag. Shiny Stone', dropsSessao.shinyStone || 0],
+          ['Frag. Bicicleta', dropsSessao.bike || 0],
+          ['Ovo Shiny', dropsSessao.ovoShiny || 0]
+        ].map(([rot, val]) =>
+          el('div', { class: 'fd-drop-sessao-item' },
+            el('span', {}, rot),
+            el('strong', { class: val > 0 ? 'ativo' : '' }, fmt(val)))))));
 }
 
 function montarCaptura() {
@@ -2541,50 +2922,12 @@ function montarCaptura() {
     if (!config.topCatch.contas[i]) config.topCatch.contas[i] = PADRAO_TOP_CATCH();
     else config.topCatch.contas[i] = { ...PADRAO_TOP_CATCH(), ...config.topCatch.contas[i] };
     verificarSemanaTopCatch(i);
+    garantirFarmDropsConta(i);
   }
 
   document.querySelector('.abas button[data-vista="captura"]')?.addEventListener('click', () => setTimeout(desenharCaptura, 0));
   desenharCaptura();
   iniciarLoopTopCatch();
-}
-
-// ------------------------------------------------------------------ Painel Celular
-let celularLigado = false;
-
-function marcarTudoCelular() {
-  contas.forEach((_, i) => { celularSujo.hunts.add(i); celularSujo.registro.add(i); });
-  celularSujo.mercado = true;
-}
-
-function desenharCelular(r = {}) {
-  const estavaLigado = celularLigado;
-  celularLigado = Boolean(r.ligado);
-  if (celularLigado && !estavaLigado) marcarTudoCelular();
-  const chave = $('#celular-chave');
-  if (chave) {
-    chave.classList.toggle('on', celularLigado);
-    chave.setAttribute('aria-checked', String(celularLigado));
-    chave.title = celularLigado ? 'Desliga o painel no celular' : 'Liga o painel no celular';
-  }
-  const end = $('#celular-endereco');
-  if (end) end.textContent = celularLigado && r.url ? r.url : 'Desligado';
-}
-
-async function mudarCelular(ligar) {
-  const chave = $('#celular-chave');
-  if (chave) chave.disabled = true;
-  let r;
-  try {
-    r = await window.central.ligarPainelCelular(ligar);
-  } catch {
-    r = { ok: false, ligado: false, motivo: 'Falha ao mudar painel celular.' };
-  }
-  if (chave) chave.disabled = false;
-  desenharCelular(r);
-}
-
-function montarPainelCelular() {
-  $('#celular-chave')?.addEventListener('click', () => mudarCelular(!celularLigado));
 }
 
 window.hunts = hunts;
@@ -2605,7 +2948,6 @@ window.mudarCaptura = mudarCaptura;
 window.aoCapturarPokemonTopCatch = aoCapturarPokemonTopCatch;
 window.avaliarEfetividadeHuntTopCatch = avaliarEfetividadeHuntTopCatch;
 window.montarCaptura = montarCaptura;
-window.montarPainelCelular = montarPainelCelular;
-window.desenharCelular = desenharCelular;
-window.marcarTudoCelular = marcarTudoCelular;
 window.abrirModalTopCatch = abrirModalTopCatch;
+window.aoAtualizarStatusFarmDrops = aoAtualizarStatusFarmDrops;
+window.executarCicloFarmDrops = executarCicloFarmDrops;

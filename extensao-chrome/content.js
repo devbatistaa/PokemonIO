@@ -2,7 +2,8 @@
 // O pedido vem do link (#pcentral=...) ou, se o link perdeu essa parte, perguntando ao app no próprio PC.
 // Nada é enviado sem o clique em "Autorizar".
 (async () => {
-  const site = location.hostname.replace(/^www\./, '');
+  const hostBruto = location.hostname.replace(/^www\./, '');
+  const site = hostBruto === 'id.kick.com' ? 'kick.com' : hostBruto;
   let porta, codigo, conta;
   const m = /pcentral=(\d{2,5}):([a-f0-9]{32,64}):([1-4])/.exec(location.hash);
   if (m) {
@@ -66,7 +67,14 @@
     };
     botoes.append(btNao, btSim);
     caixa.append(titulo, texto, mover, botoes, status);
-    document.documentElement.append(caixa);
+    const anexar = () => {
+      if (caixa.isConnected) return;
+      (document.body || document.documentElement).append(caixa);
+    };
+    anexar();
+    // Sites SPA (como a Kick) podem recriar nós do DOM durante a hidratação.
+    setTimeout(anexar, 1000);
+    setTimeout(anexar, 2500);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mostrar, { once: true });

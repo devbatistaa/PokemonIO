@@ -1,6 +1,6 @@
 const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
-const calc = require('../src/pokemon-calc');
+const calc = require('../src/renderer/pokemon-calc');
 
 describe('Calculadora: Avaliador de Compra (Colar Ficha e Preço)', () => {
   test('parsearFichaTexto deve extrair espécie, nível, potência, qualidade e IVs da ficha colada do jogo', () => {

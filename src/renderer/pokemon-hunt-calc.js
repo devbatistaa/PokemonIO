@@ -83,17 +83,32 @@
   const BOLAS_CAPTURA_MULT = { 1: 1, 2: 1.5, 3: 2, 4: 2.5, 5: 4 };
   const CHANCE_SHINY_BASE = 1 / 24000;
 
+  const FATOR_RARIDADE_CAP = {
+    COMMON: 1.0,
+    UNCOMMON: 0.82,
+    RARE: 0.64,
+    EPIC: 0.45,
+    MYTHIC: 0.30,
+    MYTHICAL: 0.30,
+    LEGENDARY: 0.25
+  };
+
   function estimarChanceCapturaEspecie(esp, nivelHunt, ballId = 4) {
     const multBola = BOLAS_CAPTURA_MULT[Number(ballId)] || 2.5;
-    let baseChance = 0.22;
+    const nv = Math.max(1, Number(nivelHunt) || 1);
+    let baseChance = 0.25;
     if (esp && Number(esp.catchRate) > 0) {
       baseChance = (Number(esp.catchRate) / 255) * 0.45;
     } else if (esp && esp.evolvesToId) {
-      baseChance = 0.30;
-    } else if ((Number(nivelHunt) || 1) >= 400) {
-      baseChance = 0.14;
+      baseChance = 0.28;
+    } else if (nv >= 400) {
+      baseChance = 0.18;
     }
-    return Math.min(0.98, Math.max(0.03, baseChance * multBola));
+    const rar = String(esp?.raridade || esp?.rarity || '').toUpperCase();
+    const fatorRar = FATOR_RARIDADE_CAP[rar] ?? 1.0;
+    // Calibrado pelas taxas reais do servidor (~3% no Nv 1.000 e ~1,5% no Nv 2.000 com Ultra Ball)
+    const fatorNivel = nv <= 50 ? 1 : Math.max(0.015, Math.min(1, 1 / (1 + ((nv / 80) ** 1.15))));
+    return Math.min(0.98, Math.max(0.004 * multBola, baseChance * fatorRar * fatorNivel * multBola));
   }
 
   // Multiplicador sazonal do Tipo do Dia:
@@ -306,12 +321,24 @@
     };
     const imuneAInvestida = efInv === 0;
 
-    // Avalia a maior efetividade ofensiva do jogador contra este monstro (tipos nativos + golpes)
-    const tiposOfensivos = Array.from(new Set([...pkTipos, ...(golpesPk || []).map((g) => g.type)].filter(Boolean).map((t) => String(t).toUpperCase())));
+    // Avalia a efetividade ofensiva real: quando há lista de golpes, considera só os golpes que realmente competem no dano principal.
     let melhorEfMob = efInv;
-    for (const tAtq of tiposOfensivos) {
-      const ef = efetividadeTipos(tAtq, tiposAlvo[0], tiposAlvo[1] || null, tabelaTipos, diagonal);
-      if (ef > melhorEfMob) melhorEfMob = ef;
+    if (golpes.length > 0) {
+      const maxDanoGolpe = Math.max(investida.d, ...golpes.map((g) => g.d), 0);
+      const corte = maxDanoGolpe * 0.65;
+      const competitivos = golpes.filter((g) => g.d > 0 && g.d >= corte);
+      if (competitivos.length > 0) {
+        melhorEfMob = Math.max(
+          investida.d >= corte ? efInv : 0,
+          ...competitivos.map((g) => g.ef)
+        );
+      }
+    } else {
+      const tiposOfensivos = Array.from(new Set(pkTipos.filter(Boolean).map((t) => String(t).toUpperCase())));
+      for (const tAtq of tiposOfensivos) {
+        const ef = efetividadeTipos(tAtq, tiposAlvo[0], tiposAlvo[1] || null, tabelaTipos, diagonal);
+        if (ef > melhorEfMob) melhorEfMob = ef;
+      }
     }
 
     // TTK: Simulação turno a turno
@@ -651,8 +678,12 @@
       pesoComShiny = 1;
     }
     const capturasH = Math.round(kph * chanceCapMedia * 10) / 10;
-    const shinyH = kph > 0 && pesoComShiny > 0
-      ? Math.round((kph * chanceCapMedia * pesoComShiny * CHANCE_SHINY_BASE * shinyBoostMult) * 100000) / 100000
+    const shinyVistoH = kph > 0 && pesoComShiny > 0
+      ? Math.round((kph * pesoComShiny * CHANCE_SHINY_BASE * shinyBoostMult) * 100000) / 100000
+      : 0;
+    const horasPorShinyVisto = shinyVistoH > 0 ? Math.round((1 / shinyVistoH) * 10) / 10 : null;
+    const shinyH = shinyVistoH > 0
+      ? Math.round((shinyVistoH * chanceCapMedia) * 1_000_000) / 1_000_000
       : 0;
     const horasPorShiny = shinyH > 0 ? Math.round((1 / shinyH) * 10) / 10 : null;
 
@@ -701,6 +732,8 @@
       ouroLiquidoH,
       custoPocoesH,
       capturasH,
+      shinyVistoH,
+      horasPorShinyVisto,
       shinyH,
       horasPorShiny,
       fragOvoH,

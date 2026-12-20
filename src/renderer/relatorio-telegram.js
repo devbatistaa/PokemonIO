@@ -47,7 +47,19 @@
     return r > 0 ? `~${h}h ${r}m` : `~${h}h`;
   }
 
-  function criarSnapshot(tel, agora = Date.now()) {
+  const NOMES_BOLAS = { 1: 'Poké Ball', 2: 'Great Ball', 3: 'Super Ball', 4: 'Ultra Ball', 5: 'Beast Ball' };
+
+  function fmtTempoRestante(ms) {
+    const seg = Math.floor(Math.max(0, ms) / 1000);
+    if (seg < 60) return `${seg}s`;
+    const min = Math.floor(seg / 60);
+    if (min < 60) return `${min}m`;
+    const h = Math.floor(min / 60);
+    const r = min % 60;
+    return r > 0 ? `${h}h${String(r).padStart(2, '0')}m` : `${h}h`;
+  }
+
+  function criarSnapshot(tel, agora = Date.now(), extra = {}) {
     const t = tel || {};
     const drops = t.drops || {};
     const copiaDrops = {};
@@ -59,6 +71,12 @@
       xpTreinador: Number(t.xpTreinador) || 0,
       xpPokemon: Number(t.xpPokemon) || 0,
       abates: Number(t.abates) || 0,
+      capturas: Number(t.capturas) || 0,
+      bolasGastas: Number(t.gastos?.bolas) || 0,
+      topCatchQtd: Number(extra?.topCatchQtd) || 0,
+      nivelTreinador: Number(t.nivel) || 0,
+      nivelPokemon: Number(t.ativo?.nivel) || 0,
+      nomePokemon: String(t.ativo?.nome || ''),
       shiniesVistos: Number(t.shiniesVistos) || 0,
       shiniesCapturados: Number(t.shiniesCapturados) || 0,
       drops: copiaDrops,
@@ -72,43 +90,104 @@
     return a >= b ? (a - b) : a;
   }
 
-  function calcularTextoProximoNivel(tel, deltaXpPk, deltaXpTr, horasPeriodo) {
+  function calcularTextoProximoNivel(tel, deltaXpPk, deltaXpTr, horasPeriodo, snap = null) {
     if (!tel) return '';
     const at = tel.ativo || {};
     const nomePk = at.nome || 'Pokémon ativo';
     const nvPk = Number(at.nivel) || 0;
     const nvTr = Number(tel.nivel) || 0;
+    const partes = [];
 
-    // 1. Tenta pelo Pokémon ativo (campos diretos do jogo)
+    const mesmoPk = !snap?.nomePokemon || !at.nome || snap.nomePokemon === at.nome;
+    const subiuPk = (snap && snap.nivelPokemon > 0 && nvPk > snap.nivelPokemon && mesmoPk)
+      ? (nvPk - snap.nivelPokemon)
+      : 0;
+    const subiuTr = (snap && snap.nivelTreinador > 0 && nvTr > snap.nivelTreinador)
+      ? (nvTr - snap.nivelTreinador)
+      : 0;
+
     let faltaPk = null;
     if (typeof at.xpFalta === 'number' && isFinite(at.xpFalta) && at.xpFalta > 0) {
       faltaPk = Math.round(at.xpFalta);
     } else if (typeof at.xp === 'number' && typeof at.xpProx === 'number' && at.xpProx > at.xp) {
       faltaPk = Math.round(at.xpProx - at.xp);
     }
-
     const xpPkHora = horasPeriodo > 0 && deltaXpPk > 0 ? Math.round(deltaXpPk / horasPeriodo) : 0;
-    if (faltaPk != null) {
-      const eta = fmtEtaMin(faltaPk, xpPkHora);
-      return `🧬 ${nomePk} Nv ${nvPk.toLocaleString('pt-BR')}: faltam ${fmtCurto(faltaPk)} XP p/ Nv ${(nvPk + 1).toLocaleString('pt-BR')}${eta ? ` (${eta})` : ''}`;
+    if (nvPk > 0 || faltaPk != null) {
+      const tagUpPk = subiuPk > 0 ? `🎉 Upou +${subiuPk} nv (${snap.nivelPokemon.toLocaleString('pt-BR')} → ${nvPk.toLocaleString('pt-BR')})` : `${nomePk} Nv ${nvPk.toLocaleString('pt-BR')}`;
+      if (faltaPk != null) {
+        const eta = fmtEtaMin(faltaPk, xpPkHora);
+        partes.push(`🧬 ${subiuPk > 0 ? `${nomePk}: ${tagUpPk}` : tagUpPk} · faltam ${fmtCurto(faltaPk)} XP p/ Nv ${(nvPk + 1).toLocaleString('pt-BR')}${eta ? ` (${eta})` : ''}`);
+      } else {
+        partes.push(`🧬 ${subiuPk > 0 ? `${nomePk}: ${tagUpPk}` : `Ativo: ${tagUpPk}`}`);
+      }
     }
 
-    // 2. Tenta pelo Treinador se tiver xpProx
     let faltaTr = null;
     if (typeof tel.xpAtual === 'number' && typeof tel.xpProx === 'number' && tel.xpProx > tel.xpAtual) {
       faltaTr = Math.round(tel.xpProx - tel.xpAtual);
     }
     const xpTrHora = (Number(tel.xpH) > 0 ? Number(tel.xpH) : (horasPeriodo > 0 && deltaXpTr > 0 ? Math.round(deltaXpTr / horasPeriodo) : 0));
-    if (faltaTr != null && nvTr > 0) {
-      const eta = fmtEtaMin(faltaTr, xpTrHora);
-      return `🎓 Treinador Nv ${nvTr.toLocaleString('pt-BR')}: faltam ${fmtCurto(faltaTr)} XP p/ Nv ${(nvTr + 1).toLocaleString('pt-BR')}${eta ? ` (${eta})` : ''}`;
+    if (nvTr > 0 && (faltaTr != null || subiuTr > 0)) {
+      const tagUpTr = subiuTr > 0 ? `🎉 Upou +${subiuTr} nv (${snap.nivelTreinador.toLocaleString('pt-BR')} → ${nvTr.toLocaleString('pt-BR')})` : `Treinador Nv ${nvTr.toLocaleString('pt-BR')}`;
+      if (faltaTr != null) {
+        const eta = fmtEtaMin(faltaTr, xpTrHora);
+        partes.push(`🎓 ${subiuTr > 0 ? `Treinador: ${tagUpTr}` : tagUpTr}: faltam ${fmtCurto(faltaTr)} XP p/ Nv ${(nvTr + 1).toLocaleString('pt-BR')}${eta ? ` (${eta})` : ''}`);
+      } else {
+        partes.push(`🎓 Treinador: ${tagUpTr}`);
+      }
     }
 
-    // 3. Fallback informativo sem mentir números ausentes
-    if (nvPk > 0) {
-      return `🐉 Ativo: ${nomePk} Nv ${nvPk.toLocaleString('pt-BR')}`;
+    return partes.join('\n');
+  }
+
+  function resumirBuffs(tel, agora) {
+    const b = tel?.buffs;
+    if (!b) return '';
+    const refAgora = Number(b.agoraServidor) || agora;
+    const itens = Array.isArray(b.itens) ? b.itens : [];
+    const ativos = [];
+    for (const it of itens) {
+      if (!it || !it.rotulo) continue;
+      if (it.ate != null && Number(it.ate) <= refAgora) continue;
+      const tempo = it.ate != null ? ` (${fmtTempoRestante(Number(it.ate) - refAgora)})` : '';
+      const ef = it.efeitoTexto && !it.rotulo.includes(it.efeitoTexto) ? ` ${it.efeitoTexto}` : '';
+      ativos.push(`${it.rotulo}${ef}${tempo}`);
     }
-    return '';
+    const mults = [];
+    if (Number(b.xpPk) > 1) mults.push(`XP Poké ${Number(b.xpPk).toFixed(2).replace('.', ',')}×`);
+    if (Number(b.xpTr) > 1 && Math.abs((Number(b.xpTr) || 1) - (Number(b.xpPk) || 1)) >= 0.05) {
+      mults.push(`XP Tr ${Number(b.xpTr).toFixed(2).replace('.', ',')}×`);
+    }
+    if (!ativos.length && !mults.length) return '';
+    const lista = ativos.slice(0, 5).join(' · ') + (ativos.length > 5 ? ` +${ativos.length - 5}` : '');
+    return `⏱️ Buffs${mults.length ? ` [${mults.join(' · ')}]` : ''}: ${lista || 'ativos'}`;
+  }
+
+  function resumirAutomacaoEstoque(item, deltaBolas) {
+    const partes = [];
+    const tc = item.topCatch;
+    const cap = item.captura;
+    const tel = item.tel;
+    if (tc?.ativo) {
+      const ganhoTc = item.snapshot && tc.especiesSemana >= (item.snapshot.topCatchQtd || 0)
+        ? tc.especiesSemana - (item.snapshot.topCatchQtd || 0)
+        : 0;
+      const txtTc = `🏆 Top Catch: ${tc.pausadoShiny ? 'Pausa Shiny' : 'Ativo'} (${tc.especiesSemana || 0} esp.${ganhoTc > 0 ? ` · +${ganhoTc} na hora` : ''})`;
+      partes.push(txtTc);
+    }
+    if (cap) {
+      const ballId = Number(cap.ballId) || Number(tel?.estoque?.bola?.id) || 4;
+      const nomeBola = NOMES_BOLAS[ballId] || tel?.estoque?.bola?.nome || `Bola #${ballId}`;
+      const qtdBola = cap.bolas?.[ballId] ?? tel?.estoque?.bola?.qtd;
+      const statusCap = cap.pausa === 'sem_bola' ? '⚠️ SEM BOLA' : (cap.ativo ? 'Captura ON' : 'Captura OFF');
+      const txtBola = qtdBola != null ? `${nomeBola}: ${fmtCurto(qtdBola)}` : nomeBola;
+      partes.push(`🎯 ${statusCap} (${txtBola}${deltaBolas > 0 ? ` · -${fmtCurto(deltaBolas)} bolas` : ''})`);
+    }
+    if (item.sniper?.ativo) {
+      partes.push(`⚡ Sniper ON${item.sniper.agendados ? ` (${item.sniper.agendados} fila)` : ''}`);
+    }
+    return partes.join(' · ');
   }
 
   function resumirRarosPeriodo(tel, snap, mesmaSessao) {
@@ -149,14 +228,22 @@
   function formatarRelatorioTelegram({ contasInfo = [], intervaloMin = 60, agora = Date.now() } = {}) {
     const cab = `📊 Relatório PokeIdle (${fmtDuracaoPeriodo(intervaloMin)})`;
     const blocos = [cab];
+    let totalGold = 0;
+    let totalXpPk = 0;
+    let totalAbates = 0;
+    let totalCap = 0;
+    let onlineN = 0;
+    let habilitadasN = 0;
 
     for (const item of contasInfo) {
       if (!item || item.habilitada === false) continue;
+      habilitadasN++;
       const nome = item.nome || `Conta ${(item.idx ?? 0) + 1}`;
       if (!item.conectado || !item.tel) {
         blocos.push(`⚪ ${nome}\nStatus: offline / desconectada`);
         continue;
       }
+      onlineN++;
 
       const tel = item.tel;
       const snap = item.snapshot || null;
@@ -168,25 +255,51 @@
       const deltaXpPk = snap ? calcularDeltaCampo(tel.xpPokemon, snap.xpPokemon, mesmaSessao) : (Number(tel.xpPokemon) || 0);
       const deltaXpTr = snap ? calcularDeltaCampo(tel.xpTreinador, snap.xpTreinador, mesmaSessao) : (Number(tel.xpTreinador) || 0);
       const deltaAbates = snap ? calcularDeltaCampo(tel.abates, snap.abates, mesmaSessao) : (Number(tel.abates) || 0);
+      const deltaCap = snap ? calcularDeltaCampo(tel.capturas, snap.capturas, mesmaSessao) : (Number(tel.capturas) || 0);
+      const deltaBolas = snap ? calcularDeltaCampo(tel.gastos?.bolas, snap.bolasGastas, mesmaSessao) : (Number(tel.gastos?.bolas) || 0);
+
+      totalGold += deltaGold;
+      totalXpPk += deltaXpPk;
+      totalAbates += deltaAbates;
+      totalCap += deltaCap;
+
+      const saldos = [];
+      if (typeof item.gold === 'number') saldos.push(`${fmtCurto(item.gold)} C`);
+      if (typeof item.gemas === 'number' && item.gemas > 0) saldos.push(`${fmtCurto(item.gemas)} G`);
+      if (typeof item.diamantes === 'number' && item.diamantes > 0) saldos.push(`${fmtCurto(item.diamantes)} 💎`);
 
       const rota = tel.hunt || tel.huntSlug || 'sem hunt definida';
       const goldHora = Number(tel.goldH) > 0 ? Number(tel.goldH) : Math.round(deltaGold / horas);
       const xpHoraTr = Number(tel.xpH) > 0 ? Number(tel.xpH) : Math.round(deltaXpTr / horas);
+      const xpHoraPk = Math.round(deltaXpPk / horas);
+
+      const linhaXp = Math.abs(deltaXpPk - deltaXpTr) < 1000
+        ? `⚡ XP: +${fmtCurto(deltaXpPk)} (${fmtCurto(xpHoraTr)}/h)`
+        : `⚡ XP Poké: +${fmtCurto(deltaXpPk)} (${fmtCurto(xpHoraPk)}/h) · Treinador: +${fmtCurto(deltaXpTr)} (${fmtCurto(xpHoraTr)}/h)`;
 
       const linhas = [
-        `🟢 ${nome}`,
-        `📍 Rota: ${rota}${deltaAbates > 0 ? ` (${fmtCurto(deltaAbates)} abates)` : ''}`,
-        `🪙 Gold: +${fmtCurto(deltaGold)} (${fmtCurto(goldHora)}/h)`,
-        `⚡ XP Poké: +${fmtCurto(deltaXpPk)} · XP Treinador: +${fmtCurto(deltaXpTr)} (${fmtCurto(xpHoraTr)}/h)`
+        `🟢 ${nome}${saldos.length ? ` · Saldo: ${saldos.join(' · ')}` : ''}`,
+        `📍 ${rota}${deltaAbates > 0 ? ` · ${fmtCurto(deltaAbates)} abates` : ''}${deltaCap > 0 ? ` · ${fmtCurto(deltaCap)} cap.` : ''}`,
+        `🪙 Gold: +${fmtCurto(deltaGold)} (${fmtCurto(goldHora)}/h) · ${linhaXp}`
       ];
 
-      const proxNivel = calcularTextoProximoNivel(tel, deltaXpPk, deltaXpTr, horas);
+      const proxNivel = calcularTextoProximoNivel(tel, deltaXpPk, deltaXpTr, horas, snap);
       if (proxNivel) linhas.push(proxNivel);
+
+      const linhaBuffs = resumirBuffs(tel, agora);
+      if (linhaBuffs) linhas.push(linhaBuffs);
+
+      const linhaAuto = resumirAutomacaoEstoque(item, deltaBolas);
+      if (linhaAuto) linhas.push(linhaAuto);
 
       const raros = resumirRarosPeriodo(tel, snap, mesmaSessao);
       linhas.push(`💎 Raros: ${raros.length ? raros.join(', ') : 'nenhum neste período'}`);
 
       blocos.push(linhas.join('\n'));
+    }
+
+    if (onlineN > 1) {
+      blocos.push(`📌 Total (${onlineN}/${habilitadasN} on): +${fmtCurto(totalGold)} Gold · +${fmtCurto(totalXpPk)} XP Poké · ${fmtCurto(totalAbates)} abates · ${fmtCurto(totalCap)} cap.`);
     }
 
     if (blocos.length === 1) {

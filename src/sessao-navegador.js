@@ -62,27 +62,39 @@ function iniciar(particoes, aoReceber) {
       try {
         const ses = session.fromPartition(particoes[pedido.conta]);
         let gravados = 0;
+        let rejeitados = 0;
         for (const c of Array.isArray(dados.cookies) ? dados.cookies : []) {
           const dominio = String(c.domain || '').replace(/^\./, '');
           // Só aceita cookies do próprio site pedido.
           if (dominio !== site.host && !dominio.endsWith('.' + site.host)) continue;
+          const nome = String(c.name || '');
+          const ehHostPrefix = nome.startsWith('__Host-');
+          const sameSite = ['no_restriction', 'lax', 'strict'].includes(c.sameSite) ? c.sameSite : 'unspecified';
+          const secure = ehHostPrefix || nome.startsWith('__Secure-') || sameSite === 'no_restriction'
+            ? true
+            : Boolean(c.secure);
           await ses.cookies.set({
-            url: `https://${dominio}${c.path || '/'}`,
-            name: c.name,
+            url: `https://${dominio}${ehHostPrefix ? '/' : (c.path || '/')}`,
+            name: nome,
             value: c.value,
-            domain: c.hostOnly ? undefined : c.domain,
-            path: c.path || '/',
-            secure: Boolean(c.secure),
+            domain: (ehHostPrefix || c.hostOnly) ? undefined : c.domain,
+            path: ehHostPrefix ? '/' : (c.path || '/'),
+            secure,
             httpOnly: Boolean(c.httpOnly),
-            sameSite: ['no_restriction', 'lax', 'strict'].includes(c.sameSite) ? c.sameSite : 'unspecified',
+            sameSite,
             expirationDate: c.expirationDate
-          }).then(() => gravados++, () => {});
+          }).then(() => gravados++, (err) => {
+            rejeitados++;
+            console.warn(`[Sessao] Cookie rejeitado (${nome} @ ${dominio}):`, err?.message || err);
+          });
         }
+        await ses.cookies.flushStore().catch(() => {});
+        if (rejeitados > 0) console.warn(`[Sessao] ${site.host}: ${gravados} gravado(s), ${rejeitados} rejeitado(s).`);
         if (!gravados) return responder(400, { ok: false, motivo: 'Nenhum cookie válido recebido.' });
         aoReceber({
           conta: pedido.conta,
           servico: pedido.servico,
-          armazenamento: pedido.servico === 'pokeidle' && dados.armazenamento && typeof dados.armazenamento === 'object' ? dados.armazenamento : {}
+          armazenamento: (pedido.servico === 'pokeidle' || pedido.servico === 'kick') && dados.armazenamento && typeof dados.armazenamento === 'object' ? dados.armazenamento : {}
         });
         responder(200, { ok: true });
       } catch (err) {

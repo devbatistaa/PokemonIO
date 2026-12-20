@@ -203,4 +203,79 @@ describe('Telegram & Sniper: Limiar de aprovação e resposta interativa', () =>
     assert.ok(perdeuSorteio.includes('vendido para outro jogador'));
     assert.ok(compraDireta.includes('Compra realizada com sucesso: Shiny Stone (50 Gemas)'));
   });
+
+  test('formatarRelatorioTelegram inclui saldos, capturas, buffs com tempo, Top Catch, Sniper e resumo geral', () => {
+    const agora = 1_765_000_000_000;
+    const umaHoraAtras = agora - 3_600_000;
+    const snap = rel.criarSnapshot({
+      inicio: umaHoraAtras - 1000,
+      nivel: 2117,
+      goldGanho: 1_000_000,
+      xpPokemon: 10_000_000,
+      xpTreinador: 10_000_000,
+      abates: 500,
+      capturas: 20,
+      gastos: { bolas: 500 },
+      ativo: { nome: 'Charizard', nivel: 2101 }
+    }, umaHoraAtras, { topCatchQtd: 290 });
+
+    const tel1 = {
+      inicio: umaHoraAtras - 1000,
+      nivel: 2118,
+      xpAtual: 100_000_000,
+      xpProx: 250_000_000,
+      hunt: 'Scizor · Kanto · Nv 470',
+      goldGanho: 3_590_000,
+      goldH: 2_530_000,
+      xpPokemon: 160_450_000,
+      xpTreinador: 160_450_000,
+      xpH: 147_150_000,
+      abates: 2043,
+      capturas: 78,
+      gastos: { bolas: 1900 },
+      buffs: {
+        xpPk: 2.35,
+        xpTr: 2.35,
+        agoraServidor: agora,
+        itens: [
+          { rotulo: 'Kick · XP', ate: agora + 25 * 60_000 },
+          { rotulo: 'Shiny Lure', ate: agora + 75 * 60_000 },
+          { rotulo: 'Expirado', ate: agora - 1000 }
+        ]
+      },
+      ativo: { nome: 'Charizard', nivel: 2103, xp: 10_000_000, xpProx: 40_000_000 }
+    };
+
+    const texto = rel.formatarRelatorioTelegram({
+      intervaloMin: 60,
+      agora,
+      contasInfo: [
+        {
+          idx: 0, nome: 'TauDo', habilitada: true, conectado: true,
+          gold: 185_000_000, gemas: 120, diamantes: 5,
+          captura: { ativo: true, ballId: 4, bolas: { 4: 2450 } },
+          topCatch: { ativo: true, pausadoShiny: false, especiesSemana: 304 },
+          sniper: { ativo: true, agendados: 2 },
+          tel: tel1, snapshot: snap
+        },
+        {
+          idx: 1, nome: 'Conta 2', habilitada: true, conectado: true,
+          gold: 50_000_000, gemas: 10,
+          tel: { ...tel1, abates: 1500, capturas: 40 }, snapshot: snap
+        }
+      ]
+    });
+
+    assert.ok(texto.includes('Saldo: 185M C · 120 G · 5 💎'));
+    assert.ok(texto.includes('58 cap.'));
+    assert.ok(texto.includes('Charizard: 🎉 Upou +2 nv (2.101 → 2.103)'));
+    assert.ok(texto.includes('Treinador: 🎉 Upou +1 nv (2.117 → 2.118)'));
+    assert.ok(texto.includes('Kick · XP (25m)'));
+    assert.ok(texto.includes('Shiny Lure (1h15m)'));
+    assert.ok(!texto.includes('Expirado'));
+    assert.ok(texto.includes('Top Catch: Ativo (304 esp. · +14 na hora)'));
+    assert.ok(texto.includes('Captura ON (Ultra Ball: 2.450 · -1.400 bolas)'));
+    assert.ok(texto.includes('Sniper ON (2 fila)'));
+    assert.ok(texto.includes('📌 Total (2/2 on):'));
+  });
 });

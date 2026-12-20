@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('central', {
   getConfig: () => ipcRenderer.invoke('config:get'),
   setConfig: (parcial) => ipcRenderer.invoke('config:set', parcial),
   twitchLogado: () => ipcRenderer.invoke('twitch:logado'),
+  kickLogado: () => ipcRenderer.invoke('kick:logado'),
+  verificarLivesOnline: (dados) => ipcRenderer.invoke('lives:verificarOnline', dados),
   salvarDebugLives: (dados) => ipcRenderer.invoke('debug:lives', dados),
   salvarDebugTelemetria: (dados) => ipcRenderer.invoke('debug:telemetria', dados),
   salvarDebugMinigame: (dados) => ipcRenderer.invoke('debug:minigame', dados),
@@ -32,14 +34,6 @@ contextBridge.exposeInMainWorld('central', {
   limitesJanela: () => ipcRenderer.invoke('janela:limites'),
   redimensionarJanela: (b) => ipcRenderer.send('janela:redimensionar', b),
   onJanela: (cb) => ipcRenderer.on('janela:estado', (_e, dados) => cb(dados)),
-  ligarPainelCelular: (ativo) => ipcRenderer.invoke('celular:ligar', ativo),
-  novoCodigoCelular: () => ipcRenderer.invoke('celular:novoCodigo'),
-  infoCelular: () => ipcRenderer.invoke('celular:info'),
-  enviarSnapshotCelular: (dados) => ipcRenderer.send('celular:snapshot', dados),
-  enviarCatalogoCelular: (lista) => ipcRenderer.send('celular:catalogo', lista),
-  enviarDetalheCelular: (dados) => ipcRenderer.send('celular:detalhe', dados),
-  onAcaoCelular: (cb) => ipcRenderer.on('celular:acao', (_e, dados) => cb(dados)),
-  responderAcaoCelular: (r) => ipcRenderer.send('celular:acaoResposta', r),
   historicoCompras: () => ipcRenderer.invoke('historico:compras'),
   registrarCompras: (lista) => ipcRenderer.invoke('historico:registrarCompras', lista),
   historicoGlobal: () => ipcRenderer.invoke('historico:global'),
@@ -51,5 +45,6 @@ contextBridge.exposeInMainWorld('central', {
   enviarTelegram: (dados) => ipcRenderer.invoke('telegram:enviar', dados),
   perguntarSniperTelegram: (dados) => ipcRenderer.invoke('telegram:perguntarSniper', dados),
   atualizarPerguntaSniperTelegram: (dados) => ipcRenderer.invoke('telegram:atualizarPerguntaSniper', dados),
-  onAcaoTelegramSniper: (cb) => ipcRenderer.on('telegram:acaoSniper', (_e, d) => cb(d))
+  onAcaoTelegramSniper: (cb) => ipcRenderer.on('telegram:acaoSniper', (_e, d) => cb(d)),
+  exportarDiagnostico: (extras) => ipcRenderer.invoke('diagnostico:exportar', extras)
 });

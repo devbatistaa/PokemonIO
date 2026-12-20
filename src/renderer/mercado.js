@@ -54,7 +54,6 @@ function guardarCompra(registro) {
   const norm = normalizarOperacao(registro, registro.conta ?? 0);
   const lista = window.compras || [];
   window.compras = [norm, ...lista.filter((c) => c && c.uid !== norm.uid)].sort((a, b) => b.em - a.em).slice(0, 2000);
-  window.celularSujo.mercado = true;
   if (window.central?.registrarCompras) {
     window.central.registrarCompras([norm]);
   }
@@ -733,7 +732,6 @@ async function receberPrecos(i, dados) {
   mercado.medias = dados.medias || {};
   mercado.em = dados.em;
   mercado.conta = i;
-  window.celularSujo.mercado = true;
 
   const r = window.config?.radar || {};
   const statusRadar = $('#radar-status');

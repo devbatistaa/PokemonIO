@@ -18,10 +18,6 @@ let editando = 0;         // conta cujo sniper está aberto na aba Sniper
 const reivindicados = new Map(); // offerId -> { conta, em }: um anúncio, uma conta
 const acoesJogoEmCurso = new Map(); // pedido -> resolver
 const historicoContas = [[], [], [], []]; // logs recentes de cada conta
-
-// Celular: o Registro de cada conta (últimas 100 linhas) e o que mudou desde o último envio ao painel.
-const registroCelular = [[], [], [], []];
-const celularSujo = { hunts: new Set(), registro: new Set(), mercado: false };
 let mercadoEnviadoEm = 0;
 let versaoApp = '';
 
@@ -414,8 +410,6 @@ window.reivindicados = reivindicados;
 window.historicoGlobal = historicoGlobal;
 window.catalogo = catalogo;
 window.especies = especies;
-window.celularSujo = celularSujo;
-window.registroCelular = registroCelular;
 window.historicoContas = historicoContas;
 window.salvarConta = salvarConta;
 window.enviarSniper = enviarSniper;

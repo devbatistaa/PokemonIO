@@ -49,7 +49,77 @@ function motor() {
   let timerTrocaHunt = null;
   let jogoPronto = false;
   const vistos = new Map();       // chave do pokémon/slot -> quando (evita contar o mesmo evento duas vezes)
-  const diag = { estado: null, eventos: {}, amostras: {} };
+  const diag = { estado: null, eventos: {}, amostras: {}, shinySonda: [] };
+  const sondaSlots = new Map(); // slot -> { mob, spawn, em, evs: [] }
+
+  function registrarSondaMob(mobs) {
+    if (!Array.isArray(mobs) || !mobs.length) return;
+    amostrar('campoMobs', mobs.slice(0, 3));
+    const agora = Date.now();
+    for (const m of mobs) {
+      if (!m || m.s == null) continue;
+      const slot = Number(m.s);
+      const prev = sondaSlots.get(slot) || { mob: null, spawn: null, em: 0, evs: [] };
+      prev.mob = m;
+      prev.em = agora;
+      sondaSlots.set(slot, prev);
+      if ((m.hp != null || m.mhp != null || m.xr != null) && (m.shiny || m.isShiny || m.lookShiny || m.sh)) {
+        amostrar('mobShinyPreBola', m);
+      }
+    }
+    if (sondaSlots.size > 250) {
+      for (const [kSlot, reg] of sondaSlots) {
+        if (agora - reg.em > 900_000) sondaSlots.delete(kSlot);
+      }
+    }
+  }
+
+  function registrarSondaEvento(k, e) {
+    if (!e || k === 'bola') return;
+    const slot = e.slot ?? e.s;
+    if (slot != null) {
+      const nSlot = Number(slot);
+      const prev = sondaSlots.get(nSlot) || { mob: null, spawn: null, em: 0, evs: [] };
+      prev.em = Date.now();
+      if (k === 'spawn') {
+        prev.spawn = e;
+        prev.evs = [];
+      } else {
+        prev.evs.push({ k, e });
+        if (prev.evs.length > 8) prev.evs.shift();
+      }
+      sondaSlots.set(nSlot, prev);
+    }
+    if (e.shiny || e.isShiny || e.lookShiny || e.sh || (e.pokemon && (e.pokemon.shiny || e.pokemon.isShiny))) {
+      if (!['capturado', 'captura', 'catch', 'fugiu'].includes(k)) {
+        amostrar(k === 'spawn' ? 'spawnShinyPreBola' : 'eventoShinyPreBola', { k, e });
+      }
+    }
+  }
+
+  function gravarSondaShinyBola(e) {
+    const slot = e.slot ?? e.s;
+    const snap = slot != null ? sondaSlots.get(Number(slot)) : null;
+    const temFlag = (obj) => Boolean(obj && (obj.shiny || obj.isShiny || obj.lookShiny || obj.sh === 1 || obj.sh === true || (obj.pokemon && (obj.pokemon.shiny || obj.pokemon.isShiny))));
+    const tinhaMob = temFlag(snap?.mob);
+    const tinhaSpawn = temFlag(snap?.spawn);
+    const tinhaEv = Array.isArray(snap?.evs) && snap.evs.some((x) => temFlag(x.e));
+    const tinhaAntes = Boolean(tinhaMob || tinhaSpawn || tinhaEv);
+    const reg = {
+      em: Date.now(),
+      slot: slot ?? null,
+      tinhaShinyAntes: tinhaAntes,
+      mobAntes: snap?.mob || null,
+      spawnAntes: snap?.spawn || null,
+      eventosAntes: snap?.evs || [],
+      eventoBola: e
+    };
+    diag.shinySonda = Array.isArray(diag.shinySonda) ? diag.shinySonda : [];
+    diag.shinySonda.unshift(reg);
+    if (diag.shinySonda.length > 10) diag.shinySonda.length = 10;
+    postar('diagnostico', diag);
+    log('shiny', `🔬 [Sonda Shiny] ${tinhaAntes ? 'SIM! O jogo enviou shiny ANTES da bola!' : 'NÃO: só revelou shiny no evento bola.'} (gravado em telemetria-debug.json)`);
+  }
   // Pokémon em campo e estoque que a hunt consome (o cartão do Dashboard).
   const ativo = { id: null, nome: '', nivel: null, hp: null, hpMax: null, looktype: null, shiny: false, especieId: null, xp: null, xpProx: null, xpFalta: null };
   const estoque = { pocao: null, bola: null, ultimaBola: null };
@@ -213,6 +283,11 @@ function motor() {
     if (est && t !== 'welcome') {
       mesclarEstado(est);
       jogoPronto = true;
+    } else if (t === 'estado' && p.pokemons) {
+      verificarDeltaColecao(p.pokemons, false);
+    }
+    if (est && est.pokemons && !mesclador) {
+      verificarDeltaColecao(est.pokemons, t === 'welcome' || Boolean(est.cheio));
     }
 
     // O Tipo do Dia sazonal (shared/dia-sazonal.mjs): vem no estado, no welcome ou avulso
@@ -226,7 +301,10 @@ function motor() {
       }
     }
 
-    anotarCaidos(p.mobs || (p.campo && p.campo.mobs));
+    const mobsRecebidos = p.mobs || (p.campo && p.campo.mobs);
+    if (p.campo && typeof p.campo === 'object') amostrar('campoKeys', Object.keys(p.campo));
+    registrarSondaMob(mobsRecebidos);
+    anotarCaidos(mobsRecebidos);
     if (t === 'batalha' && Array.isArray(p.ev)) for (const e of p.ev) if (e) aoEventoBatalha(e);
 
     // Bônus Twitch/Kick armazenado no estado local
@@ -334,7 +412,7 @@ function motor() {
       if (!perfil.evXp && perfil.ultimoXp != null && xp > perfil.ultimoXp) T.xpTreinador += xp - perfil.ultimoXp;
       perfil.ultimoXp = xp;
     }
-    const xpProxPerfil = primeiroNumero(est.xpNext, eu.xpNext, est.nextXp, eu.nextXp, est.nextLevelXp, eu.nextLevelXp, est.xpProximoNivel, eu.xpProximoNivel, est.xpToNext, eu.xpToNext);
+    const xpProxPerfil = primeiroNumero(est.xpProximo, eu.xpProximo, est.xpNext, eu.xpNext, est.nextXp, eu.nextXp, est.nextLevelXp, eu.nextLevelXp, est.xpProximoNivel, eu.xpProximoNivel, est.xpToNext, eu.xpToNext);
     if (xpProxPerfil != null) perfil.xpProx = xpProxPerfil;
 
     lerAtivo(est);
@@ -378,7 +456,7 @@ function motor() {
     ativo.shiny = Boolean(pk.shiny || pk.isShiny);
     ativo.especieId = primeiroNumero(pk.speciesId, pk.especieId, pk.pokeId, pk.especie_id);
     const pkXp = primeiroNumero(pk.xp, pk.exp, pk.experience, pk.xpAtual, pk.currentXp);
-    const pkXpProx = primeiroNumero(pk.xpNext, pk.expNext, pk.nextXp, pk.nextLevelXp, pk.xpMax, pk.maxXp, pk.xpNecessario, pk.xpProximoNivel, pk.xpToNext);
+    const pkXpProx = primeiroNumero(pk.xpProximo, pk.xpNext, pk.expNext, pk.nextXp, pk.nextLevelXp, pk.xpMax, pk.maxXp, pk.xpNecessario, pk.xpProximoNivel, pk.xpToNext);
     const pkXpFalta = primeiroNumero(pk.xpFalta, pk.xpRemaining, pk.remainingXp, pk.toNextLevel);
     if (pkXp != null) ativo.xp = pkXp;
     if (pkXpProx != null) ativo.xpProx = pkXpProx;
@@ -581,9 +659,82 @@ function motor() {
     mesclador = m.criarMescladorDeEstado();
     for (const parte of filaEstado.splice(0)) mesclarEstado(parte);
   }).catch(() => { filaEstado = null; });
+  const ehPokemonNaColecao = (pk) => Boolean(
+    pk && (pk.naColecao === true || pk.colecao === true || pk.inCollection === true || pk.isCollection === true || pk.emColecao === true || pk.pasta != null)
+  );
+  const colecaoPorId = new Map();
+  let colecaoSemeada = false;
+  const colecaoNotificada = new Map();
+
+  function acharPokemonPorIdEstado(id) {
+    if (id == null) return null;
+    const lista = (estadoCompleto && Array.isArray(estadoCompleto.pokemons) && estadoCompleto.pokemons)
+      || (estadoCru && Array.isArray(estadoCru.pokemons) && estadoCru.pokemons)
+      || [];
+    return lista.find((p) => p && Number(p.id) === Number(id)) || null;
+  }
+
+  function marcarColecaoNotificada(id) {
+    if (id == null) return true;
+    const agora = Date.now();
+    const chave = `id:${id}`;
+    const ant = colecaoNotificada.get(chave) || 0;
+    if (agora - ant < 15_000) return false;
+    colecaoNotificada.set(chave, agora);
+    if (colecaoNotificada.size > 100) {
+      for (const [k, ts] of colecaoNotificada) {
+        if (agora - ts > 60_000) colecaoNotificada.delete(k);
+      }
+    }
+    return true;
+  }
+
+  function notificarColecaoUnica(dados) {
+    if (!marcarColecaoNotificada(dados?.id)) return false;
+    postar('colecaoAdicionada', dados);
+    return true;
+  }
+
+  function verificarDeltaColecao(lista, ehCheio = false) {
+    if (!Array.isArray(lista)) return;
+    if (!colecaoSemeada || ehCheio) {
+      for (const pk of lista) {
+        if (pk && pk.id != null) colecaoPorId.set(pk.id, ehPokemonNaColecao(pk));
+      }
+      colecaoSemeada = true;
+      return;
+    }
+    for (const pk of lista) {
+      if (!pk || pk.id == null) continue;
+      const esta = ehPokemonNaColecao(pk);
+      const antes = colecaoPorId.get(pk.id);
+      if (esta && antes !== true) {
+        colecaoPorId.set(pk.id, true);
+        const esp = tiposDasEspecies?.get(pk.speciesId);
+        const nomePk = pk.apelido || pk.nome || pk.name || esp?.nome || '';
+        notificarColecaoUnica({
+          id: pk.id,
+          pokeId: primeiroNumero(pk.speciesId, pk.especieId, pk.pokeId),
+          nome: nomePk,
+          shiny: Boolean(pk.shiny || pk.isShiny)
+        });
+      } else if (antes !== esta) {
+        colecaoPorId.set(pk.id, esta);
+      }
+    }
+  }
+
   function mesclarEstado(parte) {
     if (!mesclador) { if (filaEstado) filaEstado.push(parte); return; }
-    try { const eu = mesclador(parte); if (eu) estadoCompleto = eu; } catch { /* pedaço fora de ordem */ }
+    try {
+      const eu = mesclador(parte);
+      if (eu) {
+        estadoCompleto = eu;
+        if (Array.isArray(eu.pokemons)) {
+          verificarDeltaColecao(eu.pokemons, Boolean(parte && parte.cheio));
+        }
+      }
+    } catch { /* pedaço fora de ordem */ }
   }
 
   // Catálogo de espécies com a MESMA receita do jogo (carregarCatalogoEspecies do app.js, que espelha o
@@ -735,6 +886,7 @@ function motor() {
             baseSpDef: Number(c.baseSpDef) || 80,
             baseSpeed: Number(c.baseSpeed) || 80,
             evolvesToId: c.evolvesToId || null,
+            raridade: c.raridade || c.rarity || '',
             catchRate: Number(c.catchRate ?? c.captureRate) || null,
             attacks: Array.isArray(c.attacks) ? c.attacks.map((a) => ({
               name: a.name, power: Number(a.power) || 40, type: a.type, category: a.category,
@@ -817,6 +969,8 @@ function motor() {
       bonusLootPct: typeof an.bonusLootPct === 'function' ? an.bonusLootPct(eu, Date.now(), ctx.tiposBoost, ctx.farmEventoPct) : (ctx.farmEventoPct || 0),
       farmEventoPct: ctx.farmEventoPct || 0,
       outland: { tier: degrau && degrau.tier, rotulo: rotuloDegrau, mult },
+      outlandTier: perfil.outlandTier || (degrau && degrau.tier) || 101,
+      outlandTiers: tiers,
       em: Date.now()
     };
   }
@@ -834,7 +988,11 @@ function motor() {
     const nome = (h && (h.nome || h.name)) || perfil.huntNome || titulo(slug);
     if (!h) return nome;
     const area = String(h.area || h.regiao || '');
-    const regiao = area === 'outland' ? `Outland ${perfil.outlandTier || 1}` : titulo(h.regiao || area);
+    const tierAtual = Number(perfil.outlandTier) || 1;
+    const tiersLista = Array.isArray(dadosHunts.outlandTiers) ? dadosHunts.outlandTiers : [];
+    const tierObj = tiersLista.find((x) => Number(x.tier) === tierAtual);
+    const rotuloOutland = tierObj ? tierObj.rotulo : `Outland ${tierAtual > 100 ? tierAtual - 100 : tierAtual}`;
+    const regiao = area === 'outland' ? rotuloOutland : titulo(h.regiao || area);
     const nivel = primeiroNumero(h.nivel, h.level, h.nivelRecomendado);
     return [nome, regiao, nivel ? `Nv ${nivel.toLocaleString('pt-BR')}` : null].filter(Boolean).join(' · ');
   }
@@ -886,6 +1044,7 @@ function motor() {
       diag.eventos[k] = JSON.stringify(e).slice(0, 300);
       postar('diagnostico', diag);
     }
+    registrarSondaEvento(k, e);
     const alvo = (e.pokemon && e.pokemon.id) || e.slot || e.s || '';
 
     if (k === 'hunt' && e.slug) {
@@ -944,17 +1103,41 @@ function motor() {
 
     // Avisos do mercado e sorteios no fluxo de eventos de batalha
     if (k === 'aviso') tratarAvisoMercado(e.msg || e.texto || e.mensagem, e);
-    if (k === 'colecao' || k === 'collection' || (k === 'aviso' && /cole[cç][aã]o|collection/i.test(String(e.msg || e.texto || e.mensagem || '')))) {
-      const pkEv = e.pokemon || {};
-      postar('colecaoAdicionada', {
-        pokeId: primeiroNumero(pkEv.speciesId, pkEv.especieId, pkEv.pokeId, e.speciesId, e.pokeId),
-        nome: pkEv.nome || pkEv.name || e.nome || '',
-        msg: String(e.msg || e.texto || e.mensagem || '')
-      });
+    if (k === 'colecao' || k === 'collection') {
+      const removido = e.naColecao === false || e.colecao === false || e.inCollection === false || e.removido === true || e.paraDepot === true;
+      const idPk = e.id ?? e.pokemon?.id ?? null;
+      if (removido) {
+        if (idPk != null) colecaoPorId.set(idPk, false);
+      } else {
+        const adicionado = e.naColecao === true || e.colecao === true || e.inCollection === true || e.pasta != null;
+        if (adicionado || e.naColecao == null) {
+          if (idPk != null) colecaoPorId.set(idPk, true);
+          const pkEstado = acharPokemonPorIdEstado(idPk);
+          const pkEv = e.pokemon || pkEstado || {};
+          notificarColecaoUnica({
+            id: idPk,
+            pokeId: primeiroNumero(pkEv.speciesId, pkEv.especieId, pkEv.pokeId, e.speciesId, e.pokeId),
+            nome: pkEv.apelido || pkEv.nome || pkEv.name || e.nome || '',
+            msg: String(e.msg || e.texto || e.mensagem || '')
+          });
+        }
+      }
+    } else if (k === 'aviso') {
+      const txtAviso = String(e.msg || e.texto || e.mensagem || '');
+      const ehRemocao = /removid|retirad|depot|dep[oó]sito|saiu\s+da\s+cole/i.test(txtAviso);
+      const ehAdicao = /(adicionad|enviad|movid|guardad)[oa]s?\s+(?:[àa]|para\s+a?)\s*cole[cç][aã]o|added\s+to\s+collection/i.test(txtAviso);
+      if (ehAdicao && !ehRemocao) {
+        postar('colecaoAdicionada', {
+          pokeId: primeiroNumero(e.speciesId, e.pokeId),
+          nome: e.nome || '',
+          msg: txtAviso
+        });
+      }
     }
 
     // O shiny só se revela no arremesso da bola: é aí que ele conta como "visto".
     if (k === 'bola' && ehShiny(e) && primeiraVez('visto:' + alvo)) {
+      gravarSondaShinyBola(e);
       T.shiniesVistos++;
       postar('shinyVisto', { alvo, shiny: true, nome: (e.pokemon && (e.pokemon.nome || e.pokemon.name)) || '', huntSlug: perfil.huntSlug });
     }
@@ -2188,11 +2371,18 @@ function motor() {
     const destinoStr = String(e.destino ?? e.dest ?? e.guardado ?? pk.destino ?? pk.lugar ?? '').toLowerCase();
     const msgCap = String(e.msg ?? e.mensagem ?? e.texto ?? '').toLowerCase();
     const paraColecao = Boolean(
-      e.colecao || e.naColecao || e.collection || e.foiColecao || e.novoColecao
-      || pk.colecao || pk.naColecao || pk.collection
+      e.colecao === true || e.naColecao === true || e.paraColecao === true || e.emColecao === true
+      || e.inCollection === true || e.collection === true || e.foiColecao === true || e.novoColecao === true
+      || pk.colecao === true || pk.naColecao === true || pk.paraColecao === true || pk.emColecao === true
+      || pk.inCollection === true || pk.collection === true || e.pasta != null || pk.pasta != null
       || /cole[cç][aã]o|collection/.test(destinoStr)
       || /cole[cç][aã]o|collection/.test(msgCap)
+      || ((e.k === 'capturado' || e.t === 'capturado') && e.paraDepot === false && !e.vendidoAuto && pk.slot == null)
     );
+    if (paraColecao && pk.id != null) {
+      colecaoPorId.set(pk.id, true);
+      marcarColecaoNotificada(pk.id);
+    }
     postar('capturouPokemon', {
       pokeId,
       nome: pk.nome || pk.name || e.nome || e.name || '',
@@ -2332,6 +2522,21 @@ function motor() {
         }, 500);
         return mandar({ t: 'hunt.select', slug: h.slug }, `trocou para a hunt ${h.nome || h.name || h.slug}`);
       }
+      case 'outlandTier': {
+        const tier = Number(p.tier);
+        if (!Number.isFinite(tier) || tier <= 0) return falha('Degrau da Outland inválido.');
+        const tiers = Array.isArray(dadosHunts.outlandTiers) ? dadosHunts.outlandTiers : [];
+        const ficha = tiers.find((x) => Number(x.tier) === tier);
+        const nivelAtual = Number(estadoCompleto?.level ?? perfil.nivel) || 0;
+        if (ficha && nivelAtual > 0 && nivelAtual < Number(ficha.nivel || 0)) {
+          return falha(`${ficha.rotulo || 'Esse degrau'} libera apenas no nível ${ficha.nivel}.`);
+        }
+        const ok = enviar({ t: 'outland.tier', tier });
+        if (!ok) return falha('Conta sem conexão com o jogo.');
+        perfil.outlandTier = tier;
+        log('info', `Farm Drops: alterou degrau para ${(ficha && ficha.rotulo) || `Outland ${tier > 100 ? tier - 100 : tier}`}.`);
+        return { ok: true, motivo: null };
+      }
       case 'ativo': {
         const pk = pokemon();
         if (!pk) return falha('Esse pokémon não está nesta conta.');
@@ -2378,6 +2583,7 @@ function motor() {
         inicio: T.inicio,
         nick: perfil.nick,
         nivel: perfil.nivel,
+        outlandTier: perfil.outlandTier || 0,
         hunt: descreverHunt(),
         huntSlug: perfil.huntSlug,
         xpH: porHora('xp'),
@@ -2450,13 +2656,19 @@ function motor() {
         }
       }
       const estava = CAP.ativo;
-      CAP.ativo = Boolean(c.ativo);
-      CAP.modo = c.modo === 'sempre' ? 'sempre' : (c.modo === 'topCatch' ? 'topCatch' : 'capturar');
+      CAP.modo = c.modo === 'sempre' ? 'sempre' : (c.modo === 'topCatch' ? 'topCatch' : (c.modo === 'farmDrops' ? 'farmDrops' : 'capturar'));
+      CAP.ativo = Boolean(c.ativo) && (CAP.modo !== 'farmDrops' || Boolean(c.lancarBolas));
       CAP.ballId = Number(c.ballId) || 1;
       CAP.pausa = null;
       if (!CAP.ativo) CAP.fila = [];
       if (CAP.ativo !== estava) {
-        const modoDesc = CAP.modo === 'topCatch' ? 'Farm Top Catch' : CAP.modo === 'sempre' ? 'pra sempre' : 'até capturar';
+        const modoDesc = CAP.modo === 'topCatch'
+          ? 'Farm Top Catch'
+          : CAP.modo === 'farmDrops'
+            ? 'Farm de Drops'
+            : CAP.modo === 'sempre'
+              ? 'pra sempre'
+              : 'até capturar';
         log('info', CAP.ativo ? `Lançar bolas ligado (${modoDesc}, ${BOLAS[CAP.ballId] || 'bola ' + CAP.ballId}).` : 'Lançar bolas desligado.');
       }
       status();

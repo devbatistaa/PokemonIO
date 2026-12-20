@@ -1,6 +1,6 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
-const calc = require('../src/pokemon-calc.js');
+const calc = require('../src/renderer/pokemon-calc.js');
 
 describe('Calculadora Pokémon e Projeção de Evoluções', () => {
   test('Deve calcular com precisão a nota de Charizard da telemetria real (3.138)', () => {
@@ -439,6 +439,95 @@ describe('Calculadora Pokémon e Projeção de Evoluções', () => {
     assert.equal(analiseHypno.posicaoNoTime, 6);
     assert.ok(analiseHypno.motivo.includes('Inferior aos 5 titulares'));
     assert.ok(analiseHypno.flip.precoVendaSugerido > 20_000_000);
+  });
+
+  test('Deve projetar stats, HP de Combate (12x) e poder no nível 2000 com golpes da espécie', () => {
+    const calcRenderer = require('../src/renderer/pokemon-calc.js');
+    const golpes = [
+      { name: 'Solar Beam', power: 120, type: 'GRASS', category: 'SPECIAL', cooldownMs: 31200, learnLevel: 16 },
+      { name: 'Petal Bloom', power: 600, type: 'GRASS', category: 'SPECIAL', cooldownMs: 60000, learnLevel: 1 }
+    ];
+    const p100 = calcRenderer.projetarCombateNivel({
+      speciesId: 3,
+      qualidade: 1.6,
+      potencia: 2,
+      shiny: false,
+      ivs: { hp: 27, atk: 27, def: 27, spAtk: 27, spDef: 27, speed: 27 },
+      attacks: golpes,
+      nivel: 100
+    });
+    const p2000 = calcRenderer.projetarCombateNivel({
+      speciesId: 3,
+      qualidade: 1.6,
+      potencia: 2,
+      shiny: false,
+      ivs: { hp: 27, atk: 27, def: 27, spAtk: 27, spDef: 27, speed: 27 },
+      attacks: golpes,
+      nivel: 2000
+    });
+
+    assert.equal(p2000.nivel, 2000);
+    assert.equal(p2000.hpCombate, p2000.stats.hp * 12);
+    assert.ok(p2000.stats.spAtk >= p100.stats.spAtk * 19);
+    assert.ok(p2000.poderFarm > p100.poderFarm * 19);
+    assert.equal(p2000.melhorGolpe.nome, 'Petal Bloom');
+    assert.ok(p2000.melhorGolpe.dps > p100.melhorGolpe.dps);
+  });
+
+  test('parsearFichaTexto extrai apenas o bloco de stats/IVs colado do jogo e Nv com milhar', () => {
+    const calcRenderer = require('../src/renderer/pokemon-calc.js');
+    const blocoIvs = `HP\n5.484\nIV 13\nATK\n7.869\nIV 22\nDEF\n5.122\nIV 15\nSP.ATK\n3.585\nIV 11\nSP.DEF\n5.215\nIV 16\nSPD\n3.863\nIV 13`;
+    const r = calcRenderer.parsearFichaTexto(blocoIvs);
+    assert.deepEqual(r.ivs, { hp: 13, atk: 22, def: 15, spAtk: 11, spDef: 16, speed: 13 });
+    assert.equal(r.encontrados.ivs, 6);
+    assert.equal(r.encontrados.especie, false);
+
+    const fichaMil = calcRenderer.parsearFichaTexto('Venusaur\nNv 1.173\nP2\nqualidade\n1,600');
+    assert.equal(fichaMil.speciesId, 3);
+    assert.equal(fichaMil.nivel, 1173);
+    assert.equal(fichaMil.potencia, 2);
+    assert.equal(fichaMil.quality, 1.6);
+  });
+
+  test('parseNumeroCompacto e projetarTrocaSimulador projetam PvE da loja para o Nv 2000 e comparam com atual', () => {
+    const calcRenderer = require('../src/renderer/pokemon-calc.js');
+    assert.equal(calcRenderer.parseNumeroCompacto('1.200'), 1200);
+    assert.equal(calcRenderer.parseNumeroCompacto('418 mil'), 418000);
+    assert.equal(calcRenderer.parseNumeroCompacto('2,1 mi'), 2100000);
+    assert.equal(calcRenderer.parseNumeroCompacto('44 mi'), 44000000);
+
+    const ficha = calcRenderer.parsearFichaTexto('Chandelure\nNv 100\nP5\nqualidade\n1,600\nPoder no PvE\n⚔ 1.200');
+    assert.equal(ficha.poderPve, 1200);
+
+    const sim = calcRenderer.projetarTrocaSimulador({
+      candidato: {
+        speciesId: 609, // Chandelure
+        nivelAtual: 100,
+        poderPveAtual: 1200,
+        qualidade: 1.6,
+        potencia: 5,
+        shiny: false,
+        ivs: { hp: 20, atk: 16, def: 16, spAtk: 25, spDef: 16, speed: 25 }
+      },
+      atual: {
+        speciesId: 3, // Venusaur P2 Q1.6 no Nv 2000
+        nome: 'Venusaur',
+        nivel: 2000,
+        qualidade: 1.6,
+        potencia: 2,
+        shiny: false,
+        ivs: { hp: 27, atk: 27, def: 27, spAtk: 27, spDef: 27, speed: 27 },
+        poderPve: 10_000_000
+      },
+      nivelAlvo: 2000,
+      usarFormaFinal: true
+    });
+
+    assert.equal(sim.pvePorNivelMin, 1200 * 400); // 20^2 * 1200
+    assert.equal(sim.pvePorNivelMax, 1200 * 8000); // 20^3 * 1200 = 9.6M
+    assert.ok(sim.compAtual.diffAtaquePct > 50);
+    assert.ok(sim.pveProporcionalAoAtual > 10_000_000);
+    assert.equal(sim.veredito.classe, 'aprovado');
   });
 });
 

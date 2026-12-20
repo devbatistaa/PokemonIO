@@ -1,8 +1,9 @@
 // Processo principal: janela da central, sessões isoladas das 4 contas e configuração.
-const { app, BrowserWindow, ipcMain, shell, session, net, screen, safeStorage, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, session, net, screen, safeStorage, Notification, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { interpretarRespostaSniperTelegram } = require('./renderer/relatorio-telegram');
+const diagnostico = require('./diagnostico');
 
 process.on('uncaughtException', (err) => {
   console.error('[Main] Exceção não capturada:', err);
@@ -33,8 +34,8 @@ const atualizador = require('./atualizador');
 const credenciais = require('./credenciais');
 const sessaoNavegador = require('./sessao-navegador');
 const navegadores = require('./navegadores');
-const painelCelular = require('./painel-celular');
 const armazem = require('./armazem');
+const livesOnline = require('./lives-online');
 const MinigameVisual = require('./minigame-visual');
 const minigameVisual = new MinigameVisual(app.getPath('userData'));
 
@@ -93,6 +94,18 @@ const DEFAULT_CONFIG = {
       shinyAlvoHuntNome: ''
     }))
   },
+  // Farm de Drops na Outland (sobe o degrau automaticamente conforme o nível do treinador)
+  farmDrops: {
+    contas: [0, 1, 2, 3].map(() => ({
+      ativo: false,
+      preferencia: 'auto', // 'auto' (4x -> 2x -> melhor) | 'escolhido'
+      huntSlugAlvo: '',
+      huntNomeAlvo: '',
+      subirTierAuto: true,
+      lancarBolas: false,
+      busca: ''
+    }))
+  },
   // Última versão cujo cartão de novidades você já viu.
   novidadesVistas: null,
   // Qualidade das lives da Twitch: 'chat' (só o chat, sem vídeo), '160p30', '360p30', '480p30' ou 'auto'.
@@ -108,9 +121,6 @@ const DEFAULT_CONFIG = {
   // Posição e tamanho da janela da central ao fechar (null = ainda não salvou).
   janela: null,
   sorteios: [],
-  // Painel no celular (controle das contas pela rede local ou pelo Tailscale). Desligado por padrão. O código de acesso
-  // não fica aqui: fica cifrado em painel-celular.codigo (userData) e só muda em "Gerar novo código".
-  painelCelular: { ativo: false },
   // Mini Game: automação e adivinhação nas 4 contas.
   minigame: {
     ativo: false,
@@ -127,6 +137,7 @@ const DEFAULT_CONFIG = {
     notificarShinyCapturado: true,
     notificarColecao: true,
     notificarDropsRaros: true,
+    notificarOutlandTier: true,
     notificarTopCatchMarcos: true,
     notificarSniper: false,
     aprovarSniperTelegram: false,
@@ -164,7 +175,24 @@ const FOLGA_TELA = 24;
 
 // A caixinha da Cloudflare (login do jogo) não carrega para um navegador que se anuncia como
 // "Electron/..." ou com o nome do app. Fica a identificação do Chrome que o Electron já embute.
-app.userAgentFallback = app.userAgentFallback.replace(/\s(pokeidle-central|Electron)\/\S+/g, '');
+const UA_CHROME = app.userAgentFallback.replace(/\s(pokeidle-central|Electron)\/\S+/g, '');
+app.userAgentFallback = UA_CHROME;
+
+function configurarSessaoChrome(ses) {
+  try { ses.setUserAgent(UA_CHROME); } catch {}
+  const ver = (UA_CHROME.match(/Chrome\/(\d+)/) || [])[1] || '134';
+  const chUa = `"Google Chrome";v="${ver}", "Chromium";v="${ver}", "Not_A Brand";v="24"`;
+  ses.webRequest.onBeforeSendHeaders(
+    { urls: ['https://kick.com/*', 'https://*.kick.com/*', 'https://www.twitch.tv/*', 'https://*.twitch.tv/*', 'https://accounts.google.com/*'] },
+    (details, cb) => {
+      const headers = { ...details.requestHeaders };
+      headers['User-Agent'] = UA_CHROME;
+      if ('sec-ch-ua' in headers) headers['sec-ch-ua'] = chUa;
+      if ('Sec-CH-UA' in headers) headers['Sec-CH-UA'] = chUa;
+      cb({ requestHeaders: headers });
+    }
+  );
+}
 
 // Um app só: abrir o .bat de novo com ele aberto só traz a janela que já existe (dois apps eram 8 jogos rodando).
 const instanciaUnica = app.requestSingleInstanceLock();
@@ -225,17 +253,25 @@ function loadConfig() {
         ...(c || {})
       }));
     }
+    const farmDrops = { ...DEFAULT_CONFIG.farmDrops, ...(raw.farmDrops || {}) };
+    if (!Array.isArray(farmDrops.contas) || farmDrops.contas.length !== 4) {
+      farmDrops.contas = structuredClone(DEFAULT_CONFIG.farmDrops.contas);
+    } else {
+      farmDrops.contas = farmDrops.contas.map((c, idx) => ({
+        ...DEFAULT_CONFIG.farmDrops.contas[idx],
+        ...(c || {})
+      }));
+    }
     const som = {
       ...DEFAULT_CONFIG.som,
       ...(raw.som || {}),
       eventos: { ...DEFAULT_CONFIG.som.eventos, ...(raw.som?.eventos || {}) }
     };
-    const { sniperConta, ...resto } = raw;
+    const { sniperConta, painelCelular: _pcLegado, ...resto } = raw;
     return {
-      ...DEFAULT_CONFIG, ...resto, sniper, topCatch, som,
+      ...DEFAULT_CONFIG, ...resto, sniper, topCatch, farmDrops, som,
       escalaInterface: escalaValida(resto.escalaInterface),
       janela: janelaValida(resto.janela),
-      painelCelular: { ativo: raw.painelCelular?.ativo === true },
       minigame: { ...DEFAULT_CONFIG.minigame, ...(raw.minigame || {}) },
       telegram: { ...DEFAULT_CONFIG.telegram, ...(raw.telegram || {}) }
     };
@@ -488,6 +524,31 @@ ipcMain.handle('twitch:logado', () => Promise.all(GAME_PARTITIONS.map(async (p) 
     return { logado: false, usuario: '' };
   }
 })));
+// Em quais contas a Kick está logada dentro do app (cookies de sessão da Kick na partição da conta).
+ipcMain.handle('kick:logado', () => Promise.all(GAME_PARTITIONS.map(async (p) => {
+  try {
+    const ses = session.fromPartition(p);
+    const lista = await ses.cookies.get({ domain: 'kick.com' });
+    const logado = lista.some((c) => c.value && (
+      c.name === 'kick_session'
+      || c.name === 'session_token'
+      || (/session|token|auth/i.test(c.name) && !/^(XSRF-TOKEN|__cf_bm|cf_clearance)$/i.test(c.name))
+    ));
+    return { logado, totalCookies: lista.length };
+  } catch {
+    return { logado: false, totalCookies: 0 };
+  }
+})));
+ipcMain.handle('lives:verificarOnline', async (_e, { twitch = [], kick = [], contaIdx = 0 } = {}) => {
+  const particao = GAME_PARTITIONS[Number(contaIdx)] || GAME_PARTITIONS[0];
+  const ses = session.fromPartition(particao);
+  const kickFetch = typeof ses?.fetch === 'function' ? ses.fetch.bind(ses) : net.fetch;
+  const [resTw, resKk] = await Promise.all([
+    livesOnline.verificarTwitch(twitch, net.fetch),
+    livesOnline.verificarKick(kick, kickFetch)
+  ]);
+  return { twitch: resTw, kick: resKk };
+});
 // Buffers em memória + escrita assíncrona com debounce para nunca bloquear o processo principal.
 const debugBuffers = new Map();
 const debugTimers = new Map();
@@ -786,74 +847,8 @@ ipcMain.handle('historico:global', () => (historicoGlobal ? historicoGlobal.list
 ipcMain.handle('historico:registrarGlobal', (_e, lista) => {
   if (historicoGlobal && Array.isArray(lista)) historicoGlobal.adicionar(lista.slice(0, 2000));
 });
-// O painel no celular fecha junto com o app: servidor, conexões e código.
-app.on('before-quit', () => painelCelular.desligar());
-
 // Cartão de novidades: true quando é a primeira abertura nesta pasta de dados.
 ipcMain.handle('config:nova', () => configNova);
-
-// Código do painel no celular: guardado cifrado pelo sistema (DPAPI no Windows, chaveiro no Linux) para o atalho
-// do celular continuar valendo entre aberturas. Sem criptografia disponível, não grava (o código vale só na sessão).
-const arquivoCodigoCelular = () => path.join(app.getPath('userData'), 'painel-celular.codigo');
-painelCelular.definirGuardaToken({
-  ler() {
-    try {
-      if (!safeStorage.isEncryptionAvailable()) return null;
-      return safeStorage.decryptString(fs.readFileSync(arquivoCodigoCelular()));
-    } catch { return null; }
-  },
-  gravar(t) {
-    if (!safeStorage.isEncryptionAvailable()) return;
-    if (process.platform === 'linux' && typeof safeStorage.getSelectedStorageBackend === 'function' && safeStorage.getSelectedStorageBackend() === 'basic_text') return;
-    fs.writeFileSync(arquivoCodigoCelular(), safeStorage.encryptString(t));
-  }
-});
-
-// Painel no celular: o interruptor liga e desliga o servidor da rede local e grava só o estado (nunca o código).
-function gravarPainelCelular(ligado) {
-  config = { ...config, painelCelular: { ativo: ligado === true } };
-  saveConfig();
-}
-ipcMain.handle('celular:ligar', async (_e, ativo) => {
-  const r = ativo === true ? await painelCelular.ligar() : painelCelular.desligar();
-  gravarPainelCelular(r.ligado);
-  return r;
-});
-ipcMain.handle('celular:novoCodigo', () => painelCelular.novoCodigo());
-ipcMain.handle('celular:info', () => painelCelular.estado());
-// Snapshot dos números das contas, a cada 3 s enquanto o painel está ligado. Só a janela principal manda.
-ipcMain.on('celular:snapshot', (e, dados) => {
-  if (win && !win.isDestroyed() && e.sender === win.webContents) painelCelular.guardarSnapshot(dados);
-});
-// Catálogo do RMT (itens que o seletor do PC mostra): a central manda quando monta ou muda, e o celular busca.
-ipcMain.on('celular:catalogo', (e, lista) => {
-  if (win && !win.isDestroyed() && e.sender === win.webContents) painelCelular.guardarCatalogo(lista);
-});
-// Detalhes sob demanda (análise de hunts, registro e mercado): a central manda quando mudam.
-ipcMain.on('celular:detalhe', (e, dados) => {
-  if (win && !win.isDestroyed() && e.sender === win.webContents) painelCelular.guardarDetalhe(dados);
-});
-// Ações pedidas pelo celular: a janela principal (central) executa e confirma. Sem resposta em 4,5 s, a
-// recusa sai daqui (o painel espera 5 s no máximo, então a página sempre recebe um motivo).
-const acoesDoCelular = new Map(); // pedido -> quem espera a resposta
-let proximoPedidoCelular = 1;
-painelCelular.definirAcao((acao) => new Promise((resolve) => {
-  if (!win || win.isDestroyed() || !win.webContents || win.webContents.isDestroyed()) return resolve({ ok: false, motivo: 'O app não está aberto.' });
-  const pedido = proximoPedidoCelular++;
-  const timer = setTimeout(() => {
-    acoesDoCelular.delete(pedido);
-    resolve({ ok: false, motivo: 'A central não respondeu a tempo.' });
-  }, 4500);
-  acoesDoCelular.set(pedido, (r) => { clearTimeout(timer); resolve(r); });
-  win.webContents.send('celular:acao', { pedido, conta: acao.conta, acao: acao.acao, params: acao.params });
-}));
-ipcMain.on('celular:acaoResposta', (e, r) => {
-  if (!win || win.isDestroyed() || e.sender !== win.webContents || !r) return;
-  const responder = acoesDoCelular.get(r.pedido);
-  if (!responder) return;
-  acoesDoCelular.delete(r.pedido);
-  responder({ ok: r.ok === true, motivo: r.motivo || null });
-});
 
 // Notificações nativas do sistema operacional (área de trabalho / Windows Action Center)
 ipcMain.handle('notificacao:enviar', (_e, dados) => {
@@ -1197,6 +1192,38 @@ ipcMain.handle('telegram:atualizarPerguntaSniper', async (_e, dados = {}) => {
   return { ok: true };
 });
 
+ipcMain.handle('diagnostico:exportar', async (_e, extras = {}) => {
+  try {
+    let telemetriaDebug = null;
+    const debugPath = path.join(app.getPath('userData'), 'telemetria-debug.json');
+    if (fs.existsSync(debugPath)) {
+      try {
+        telemetriaDebug = JSON.parse(fs.readFileSync(debugPath, 'utf8'));
+      } catch {
+        telemetriaDebug = { erroLeitura: 'Arquivo telemetria-debug.json inválido.' };
+      }
+    }
+    const pacote = diagnostico.montarPacoteDiagnostico({
+      versao: app.getVersion(),
+      config: config || DEFAULT_CONFIG,
+      telemetriaDebug,
+      logsContas: Array.isArray(extras?.logsContas) ? extras.logsContas : [],
+      resumoContas: Array.isArray(extras?.resumoContas) ? extras.resumoContas : []
+    });
+    const nomePadrao = `pokeidle-central-diagnostico-v${app.getVersion()}.json`;
+    const r = await dialog.showSaveDialog(win, {
+      title: 'Exportar Diagnóstico do PokéIdle Central',
+      defaultPath: path.join(app.getPath('downloads'), nomePadrao),
+      filters: [{ name: 'JSON', extensions: ['json'] }]
+    });
+    if (r.canceled || !r.filePath) return { ok: false, cancelado: true };
+    fs.writeFileSync(r.filePath, JSON.stringify(pacote, null, 2), 'utf8');
+    return { ok: true, caminho: r.filePath };
+  } catch (err) {
+    return { ok: false, motivo: err?.message || 'Erro ao exportar diagnóstico.' };
+  }
+});
+
 async function limparCacheParticao(particao) {
   try {
     const ses = session.fromPartition(particao);
@@ -1221,7 +1248,11 @@ async function iniciarApp() {
   historicoGlobal = armazem.abrirArmazem(arquivoCache('historico-global.json'), {
     limite: 5000, chave: 'id', filtrar: (x) => Number(x.em) >= Date.now() - DIA_MS
   });
-  for (const p of GAME_PARTITIONS) manterLoginAoFechar(session.fromPartition(p));
+  for (const p of GAME_PARTITIONS) {
+    const ses = session.fromPartition(p);
+    manterLoginAoFechar(ses);
+    configurarSessaoChrome(ses);
+  }
   await Promise.all(GAME_PARTITIONS.map(limparCacheParticao));
   createWindow();
   // Monitor com outra densidade (DPI) ou resolução: a escala Automática é recalculada.
@@ -1236,10 +1267,6 @@ async function iniciarApp() {
     setTimeout(() => {
       minigameVisual.iniciarPreload(rendererDeSprites, () => janelaSprites);
     }, 5000);
-  }
-  // Se o painel estava ligado ao fechar o app, liga de novo (com um código novo). Sem rede, fica desligado.
-  if (config.painelCelular && config.painelCelular.ativo) {
-    painelCelular.ligar().then((r) => { if (!r.ligado) gravarPainelCelular(false); });
   }
   sincronizarPollingTelegram();
 }

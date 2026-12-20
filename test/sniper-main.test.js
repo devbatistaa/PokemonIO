@@ -142,4 +142,76 @@ describe('Sniper Motor: filtro Main (atkNascimentoMin >= 500)', () => {
     assert.equal(compras.length, 1);
     assert.equal(compras[0].id, 8502);
   });
+
+  test('perfis competitivos PvP (DPS Fisico, DPS Especial e Tanque) filtram corretamente pelos 6 IVs minimos', async () => {
+    // Perfil Tanque / Suporte: ATK 10, SPE 15, SPA 10, HP 25, DEF 25, SPD 25
+    const m = await criarMotor();
+    m.comando({
+      tipo: 'sniper',
+      ativo: true,
+      regras: [{
+        id: 'pvp_tanque',
+        ativa: true,
+        tipo: 'pokemon',
+        funcaoDesejada: 'tank',
+        ivAtkMin: 10,
+        ivSpeMin: 15,
+        ivSpAtkMin: 10,
+        ivHpMin: 25,
+        ivDefMin: 25,
+        ivSpDefMin: 25,
+        maxGold: 5000,
+        maxGemas: 0,
+        maxQtd: 0,
+        compradas: 0
+      }],
+      margemMs: 800,
+      varreduraSeg: 20
+    });
+    m.pacote({ t: 'estado', servidorAgora: m.agora(), gold: 10_000 });
+
+    m.pacote({
+      t: 'market',
+      aba: 'anuncios',
+      anuncios: [
+        {
+          id: 8601,
+          tipo: 'pokemon',
+          ficha: {
+            speciesId: 143,
+            nome: 'Snorlax Def Baixa',
+            bases: { hp: 160, atk: 110, def: 65, spAtk: 65, spDef: 110, speed: 30 },
+            ivs: { hp: 30, atk: 12, def: 20, spAtk: 10, spDef: 28, speed: 16 } // def 20 < 25
+          },
+          preco: 1000,
+          moeda: 'gold',
+          qtd: 1,
+          compravelEm: 0,
+          estado: 'aberto'
+        },
+        {
+          id: 8602,
+          tipo: 'pokemon',
+          ficha: {
+            speciesId: 143,
+            nome: 'Snorlax Tanque Ideal',
+            bases: { hp: 160, atk: 110, def: 65, spAtk: 65, spDef: 110, speed: 30 },
+            ivs: { hp: 26, atk: 10, def: 25, spAtk: 10, spDef: 25, speed: 15 }
+          },
+          preco: 1000,
+          moeda: 'gold',
+          qtd: 1,
+          compravelEm: 0,
+          estado: 'aberto'
+        }
+      ]
+    });
+
+    m.comando({ tipo: 'reivindicacao', id: 8602, ok: true });
+    await m.avancar(20);
+
+    const compras = m.enviadosDo('market.comprar');
+    assert.equal(compras.length, 1);
+    assert.equal(compras[0].id, 8602);
+  });
 });

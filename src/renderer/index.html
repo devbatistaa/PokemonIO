@@ -132,6 +132,7 @@
               <div class="lives-atalhos-plat">
                 <button id="lives-abrir-twitch" type="button" class="discreto">🟣 Só Twitch</button>
                 <button id="lives-abrir-kick" type="button" class="discreto">🟢 Só Kick</button>
+                <button id="lives-conectar-kick" type="button" class="discreto" title="Abre a Kick no seu navegador normal (Chrome/Edge) com a extensão para copiar o login sem erro de navegador inseguro">🌐 Conectar Kick pelo Chrome</button>
               </div>
               <small id="lives-bau-status" class="nota"></small>
             </div>
@@ -476,12 +477,12 @@
           <div id="calc-grade-pokemons" class="calc-grade-v2"></div>
         </div>
 
-        <!-- ABA 2: SIMULADOR MANUAL E PROJEÇÃO -->
+        <!-- ABA 2: SIMULADOR & COMPARAR TROCA (LOJA -> NV 2000) -->
         <div id="calc-painel-simulador" class="nexo-aba-painel" hidden>
           <div class="calc-sim-grid">
             <div class="cfg-card calc-sim-card">
               <div class="calc-sim-header">
-                <h3>Parâmetros da Espécie</h3>
+                <h3>1. Pokémon da Loja / Simular</h3>
                 <button id="calc-sim-escolher-especie" class="destaque" type="button">🔍 Escolher Espécie</button>
               </div>
 
@@ -490,58 +491,92 @@
                   <img id="calc-sim-img" class="calc-sim-sprite" alt="">
                 </div>
                 <div class="calc-sim-info">
-                  <h4 id="calc-sim-nome">Charmander #4</h4>
+                  <h4 id="calc-sim-nome">Chandelure #609</h4>
                   <div id="calc-sim-tipos" class="calc-tipos-wrap"></div>
                   <p id="calc-sim-bases" class="nota"></p>
                 </div>
               </div>
 
+              <div class="calc-av-colar-box" style="margin-bottom: 12px;">
+                <textarea id="calc-sim-colar" rows="3" placeholder="Cole a ficha da loja ou só os IVs (ex: HP 5.484 IV 13 ... SPD 3.863 IV 13)"></textarea>
+                <div class="calc-av-colar-acoes">
+                  <button type="button" id="calc-sim-btn-colar" class="destaque">📋 Aplicar Ficha / IVs</button>
+                  <small class="nota" id="calc-sim-colar-status">Cole direto do jogo para preencher tudo.</small>
+                </div>
+              </div>
+
               <div class="calc-controles-grupo">
+                <div class="calc-sim-niveis-grid">
+                  <div class="field">
+                    <label for="calc-sim-nivel-atual">Nível na loja</label>
+                    <input type="number" id="calc-sim-nivel-atual" min="1" max="500000" value="100">
+                  </div>
+                  <div class="field">
+                    <label for="calc-sim-pve-atual">PvE na ficha (opcional)</label>
+                    <input type="text" id="calc-sim-pve-atual" placeholder="ex: 1.200 ou 2,1 mi">
+                  </div>
+                  <div class="field">
+                    <label for="calc-sim-nivel">Projetar para Nível</label>
+                    <input type="number" id="calc-sim-nivel" min="1" max="500000" value="2000">
+                  </div>
+                </div>
+                <div class="calc-presets-btn" id="calc-sim-nivel-presets">
+                  <button type="button" data-nivel="500">Nv. 500</button>
+                  <button type="button" data-nivel="1000">Nv. 1.000</button>
+                  <button type="button" data-nivel="2000" class="ativa">Nv. 2.000</button>
+                  <button type="button" data-nivel="3000">Nv. 3.000</button>
+                  <button type="button" data-nivel="5000">Nv. 5.000</button>
+                </div>
+
                 <div class="calc-linha-controle">
                   <div class="calc-label-valor">
                     <label>Qualidade</label>
-                    <span id="calc-sim-qualidade-val" class="calc-val-destaque">1.400</span>
+                    <span id="calc-sim-qualidade-val" class="calc-val-destaque">1.600</span>
                   </div>
-                  <input type="range" id="calc-sim-qualidade" min="0.800" max="1.800" step="0.005" value="1.400">
+                  <input type="range" id="calc-sim-qualidade" min="0.800" max="1.800" step="0.005" value="1.600">
                   <div class="calc-presets-btn">
-                    <button type="button" data-qualidade="0.800">0.800</button>
                     <button type="button" data-qualidade="1.000">1.000</button>
                     <button type="button" data-qualidade="1.300">1.300</button>
                     <button type="button" data-qualidade="1.500">1.500</button>
-                    <button type="button" data-qualidade="1.800">1.800 Max</button>
+                    <button type="button" data-qualidade="1.600">1.600</button>
+                    <button type="button" data-qualidade="1.800">1.800</button>
                   </div>
                 </div>
 
                 <div class="calc-linha-controle">
                   <div class="calc-label-valor">
                     <label>Potência</label>
-                    <span id="calc-sim-potencia-val" class="calc-val-destaque">P2 (+5%)</span>
+                    <span id="calc-sim-potencia-val" class="calc-val-destaque">P5 (+100%)</span>
                   </div>
                   <div class="calc-botoes-grupo" id="calc-sim-potencia-botoes">
-                    <button type="button" data-potencia="1">P1 (0%)</button>
-                    <button type="button" data-potencia="2" class="ativa">P2 (+5%)</button>
-                    <button type="button" data-potencia="3">P3 (+10%)</button>
-                    <button type="button" data-potencia="4">P4 (+25%)</button>
-                    <button type="button" data-potencia="5">P5 (+100%)</button>
+                    <button type="button" data-potencia="1">P1</button>
+                    <button type="button" data-potencia="2">P2</button>
+                    <button type="button" data-potencia="3">P3</button>
+                    <button type="button" data-potencia="4">P4</button>
+                    <button type="button" data-potencia="5" class="ativa">P5</button>
                   </div>
                 </div>
 
-                <div class="calc-linha-controle">
+                <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:center;">
                   <label class="calc-label-inline">
                     <input type="checkbox" id="calc-sim-shiny">
-                    <span>✨ É Shiny (Multiplicador ×3 de stats)</span>
+                    <span>✨ É Shiny (×3 stats)</span>
+                  </label>
+                  <label class="calc-label-inline">
+                    <input type="checkbox" id="calc-sim-evoluir" checked>
+                    <span>🧬 Projetar já evoluído</span>
                   </label>
                 </div>
 
                 <div class="calc-linha-controle">
                   <div class="calc-label-valor">
-                    <label>IVs Individuais (1 a 32)</label>
-                    <span id="calc-sim-iv-total" class="calc-val-destaque">Total: 150/192</span>
+                    <label>IVs (1 a 32)</label>
+                    <span id="calc-sim-iv-total" class="calc-val-destaque">Total: 96/192</span>
                   </div>
                   <div class="calc-presets-btn">
-                    <button type="button" id="calc-sim-iv-min">Mínimo (1×6)</button>
-                    <button type="button" id="calc-sim-iv-med">Médio (16×6)</button>
-                    <button type="button" id="calc-sim-iv-max">Perfeito (32×6)</button>
+                    <button type="button" id="calc-sim-iv-min">1×6</button>
+                    <button type="button" id="calc-sim-iv-med">16×6</button>
+                    <button type="button" id="calc-sim-iv-max">32×6</button>
                   </div>
                   <div class="calc-ivs-sliders" id="calc-sim-ivs-grid"></div>
                 </div>
@@ -550,33 +585,45 @@
 
             <div class="cfg-card calc-sim-card">
               <div class="calc-sim-header">
-                <h3>Resultado, Pesos & Projeções</h3>
+                <h3>2. Quanto vai ficar no <span id="calc-sim-nivel-val">Nv. 2.000</span></h3>
+              </div>
+
+              <div class="calc-sim-meu-box">
+                <div class="field" style="flex:2; min-width:190px;">
+                  <label for="calc-sim-meu-pokemon">Comparar com meu Pokémon atual</label>
+                  <select id="calc-sim-meu-pokemon"></select>
+                </div>
+                <div class="field" style="flex:1; min-width:140px;">
+                  <label for="calc-sim-meu-pve">PvE do meu atual</label>
+                  <input type="text" id="calc-sim-meu-pve" placeholder="ex: 44 mi">
+                </div>
               </div>
 
               <div id="calc-sim-veredicto" class="calc-sim-veredicto-caixa"></div>
 
-              <div class="calc-sim-comparativo">
-                <div class="calc-comp-bloco">
-                  <div class="calc-comp-cabecalho">Forma Selecionada</div>
-                  <div class="calc-comp-card" id="calc-sim-card-atual"></div>
-                </div>
-                <div class="calc-comp-bloco">
-                  <div class="calc-comp-cabecalho">Forma Final (Sem Mega)</div>
-                  <div class="calc-comp-card" id="calc-sim-card-final"></div>
-                </div>
+              <div id="calc-sim-pve-resumo" class="calc-av-metricas"></div>
+
+              <div id="calc-sim-comparativo-tabela" class="calc-sim-tabela-wrap" hidden></div>
+
+              <div class="calc-comp-bloco">
+                <div class="calc-comp-cabecalho" id="calc-sim-cab-final">Status Projetados</div>
+                <div class="calc-comp-card" id="calc-sim-card-final"></div>
               </div>
 
-              <div id="calc-sim-pesos" class="calc-pesos-box"></div>
-
               <div id="calc-sim-mega-wrap" class="calc-sim-ramificacoes" hidden>
-                <h4>🔮 Projeção da Mega Evolução:</h4>
+                <h4>🔮 Se usar Mega Evolução:</h4>
                 <div id="calc-sim-mega-grid" class="calc-sim-comparativo"></div>
               </div>
 
               <div id="calc-sim-ramificacoes-wrap" class="calc-sim-ramificacoes" hidden>
-                <h4>Todas as Ramificações Finais Possíveis:</h4>
+                <h4>Outras Evoluções Possíveis:</h4>
                 <div id="calc-sim-ramificacoes-grid" class="calc-ramificacoes-grid"></div>
               </div>
+
+              <details class="calc-sim-detalhes-pesos">
+                <summary>⚖️ Ver peso de cada stat na nota</summary>
+                <div id="calc-sim-pesos" class="calc-pesos-box" style="margin-top:8px;"></div>
+              </details>
             </div>
           </div>
         </div>
@@ -763,6 +810,9 @@
                 <div class="sniper-regras-toolbar-dir">
                   <div class="sniper-presets-1clique" id="sniper-presets-1clique" title="Atalhos rápidos para criar regras prontas">
                     <button type="button" class="discreto" data-preset-regra="main">🌟 +Main 500+</button>
+                    <button type="button" class="discreto" data-preset-regra="dps_fisico">⚔️ +DPS Físico</button>
+                    <button type="button" class="discreto" data-preset-regra="dps_especial">🔮 +DPS Especial</button>
+                    <button type="button" class="discreto" data-preset-regra="tanque">🛡️ +Tanque</button>
                     <button type="button" class="discreto" data-preset-regra="shiny">✨ +Shiny</button>
                     <button type="button" class="discreto" data-preset-regra="p5">⚡ +P5</button>
                     <button type="button" class="discreto" data-preset-regra="nota">⭐ +Nota 3.5</button>
@@ -1330,37 +1380,6 @@
             </div>
             <p class="nota">A escala ajusta a central inteira (o jogo e as lives não mudam). O tema PokéIdle Clássico aplica o fundo xadrez azul e as molduras de madeira/roxo oficiais do jogo.</p>
           </div>
-
-          <div class="config-celular">
-            <div class="celular-cabeca">
-              <div>
-                <h3>📱 Painel no celular</h3>
-                <p class="nota">Veja e controle as suas contas pelo celular: sniper, captura, hunts, time, mochila, mercado, lives e registro.</p>
-                <p class="nota aviso-celular">O QR code é como uma senha: quem tiver ele controla as suas contas (mas não vê senhas nem logins). Não mande para ninguém. O Windows pode pedir para liberar no firewall.</p>
-                <p class="nota">O código continua o mesmo ao fechar e abrir o app (o atalho do celular segue valendo). "Gerar novo código" derruba quem estiver usando o antigo.</p>
-              </div>
-              <button id="celular-chave" class="chave" role="switch" aria-checked="false" title="Liga o painel no celular"></button>
-            </div>
-            <div class="celular-corpo">
-              <div class="celular-dados">
-                <span id="celular-endereco" class="celular-endereco">Desligado</span>
-                <div class="celular-acoes">
-                  <button id="celular-novo" class="discreto" disabled>Gerar novo código</button>
-                  <small id="celular-status" class="nota" role="status"></small>
-                </div>
-              </div>
-              <figure class="celular-figura">
-                <img id="celular-qr" class="celular-qr" alt="QR code do painel no celular, na mesma rede Wi-Fi" hidden>
-                <figcaption id="celular-qr-legenda" hidden>Em casa (mesmo Wi-Fi)</figcaption>
-              </figure>
-              <figure class="celular-figura">
-                <img id="celular-qr-fora" class="celular-qr" alt="QR code do painel no celular, fora de casa pelo Tailscale" hidden>
-                <figcaption id="celular-qr-fora-legenda" hidden>Fora de casa (Tailscale)</figcaption>
-              </figure>
-            </div>
-            <p id="celular-fora-dica" class="nota" hidden>Para usar fora de casa: instale o <b>Tailscale</b> (grátis) neste PC e no celular e entre com a mesma conta nos dois. O QR "Fora de casa" aparece aqui sozinho.</p>
-            <p id="celular-fora-endereco" class="nota" hidden></p>
-          </div>
         </div>
 
         <div class="cfg-painel-aba" data-cfg-painel="contas" hidden>
@@ -1409,6 +1428,7 @@
                 <label><input type="checkbox" id="tg-shiny-cap"> 🌟 Shiny capturado</label>
                 <label><input type="checkbox" id="tg-colecao"> 📚 Adicionado à Coleção</label>
                 <label><input type="checkbox" id="tg-drops"> 💎 Drops raros</label>
+                <label><input type="checkbox" id="tg-outland-tier"> 🏝️ Subida de Outland (Farm Drops)</label>
                 <label><input type="checkbox" id="tg-tc-marcos"> 🏆 Marcos do Top Catch</label>
                 <label><input type="checkbox" id="tg-sniper"> 🎯 Ofertas do Sniper</label>
                 <label><input type="checkbox" id="tg-aprovar-sniper"> ✋ Perguntar e aprovar Sniper no Telegram (sim/botões)</label>
@@ -1495,6 +1515,7 @@
               <p class="nota downloads-app" id="downloads-app" hidden></p>
             </div>
             <span id="estado-atualizacao" class="nota" role="status"></span>
+            <button id="exportar-diagnostico" type="button" title="Gera um arquivo JSON limpo com logs e telemetria (sem tokens ou senhas) para enviar no suporte">📋 Exportar Diagnóstico</button>
             <button id="ver-novidades" type="button">📢 Ver Novidades</button>
             <button id="checar-atualizacao">Procurar atualização</button>
           </div>
@@ -1752,8 +1773,13 @@
                 <!-- IVs Mínimos Específicos para Farm / Competitivo -->
                 <div class="bloco-ivs-especificos">
                   <div class="subtitulo-filtros-ivs">
-                    <strong>🎯 IVs Mínimos Específicos (Meta 32):</strong>
-                    <small>Filtre o Pokémon perfeito para farm e trocas de time</small>
+                    <strong>🎯 IVs Mínimos Específicos (Meta 32 — Competitivo / PvP / Farm):</strong>
+                    <small>Use um perfil inicial ou personalize por espécie</small>
+                  </div>
+                  <div class="botoes-preset-ivs" id="sniper-perfis-pvp" style="margin-bottom: 8px;">
+                    <button type="button" class="btn-preset-iv" data-perfil-pvp="dps_fisico" title="ATK 25 · SPE 22 · HP 18 · DEF 15 · SPD 15 · SPA 10">⚔️ Perfil DPS Físico</button>
+                    <button type="button" class="btn-preset-iv" data-perfil-pvp="dps_especial" title="SPA 25 · SPE 22 · HP 18 · DEF 15 · SPD 15 · ATK 10">🔮 Perfil DPS Especial</button>
+                    <button type="button" class="btn-preset-iv" data-perfil-pvp="tanque" title="HP 25 · DEF 25 · SPD 25 · SPE 15 · ATK 10 · SPA 10">🛡️ Perfil Tanque / Suporte</button>
                   </div>
                   <div class="grid-ivs-especificos">
                     <div class="campo-iv-esp">
@@ -2104,6 +2130,7 @@
   <script src="minigame-solver.js"></script>
   <script src="pokemon-calc.js"></script>
   <script src="pokemon-hunt-calc.js"></script>
+  <script src="farm-drops.js"></script>
   <script src="sons.js"></script>
   <script src="core.js"></script>
   <script src="dock.js"></script>

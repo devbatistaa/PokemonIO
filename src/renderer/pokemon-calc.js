@@ -463,6 +463,61 @@
     return [...finais.values()];
   }
 
+  function calcularMetricasCombate(stats, { shiny = false, vocacao = null } = {}) {
+    const dano = Math.max(Number(stats.atk) || 0, Number(stats.spAtk) || 0);
+    const speed = Number(stats.speed) || 0;
+    const hp = Number(stats.hp) || 0;
+    const def = Math.round(((Number(stats.def) || 0) + (Number(stats.spDef) || 0)) / 2);
+    const hpCombate = Math.round(hp * 12);
+    const poderCombate = Math.round(dano * 1.5 + speed * 1.0 + hp * 0.4 + def * 0.4);
+    const poderFarm = Math.round((dano * 2.0 + speed * 1.5) * (shiny ? 1.5 : 1.0) * (vocacao?.tag === 'farm' ? 1.2 : 1.0));
+    return { dano, speed, hp, def, hpCombate, poderCombate, poderFarm };
+  }
+
+  function projetarCombateNivel({ speciesId = 0, bases = null, tipos = [], attacks = [], ivs, iv, qualidade = 1, potencia = 1, shiny = false, nivel = 100 } = {}) {
+    const esp = speciesId ? ESPECIES[Number(speciesId)] : null;
+    const b = bases ? basesDe(bases) : (esp ? basesDe({
+      hp: esp.baseHp, atk: esp.baseAtk, def: esp.baseDef,
+      spAtk: esp.baseSpAtk, spDef: esp.baseSpDef, speed: esp.baseSpeed
+    }) : REF_BASE);
+    const nv = Math.max(1, Math.round(Number(nivel) || 100));
+    const stats = calcularStatsNivel({ ivs, iv, qualidade, potencia, shiny, bases: b, nivel: nv });
+    const vocacao = classificarVocacao(b);
+    const funcao = classificarFuncao(b);
+    const metricas = calcularMetricasCombate(stats, { shiny, vocacao });
+    const tierMain = classificarTierMainNascimento({ bases: b, ivs, ivTotal: iv, qualidade, potencia, shiny, funcao });
+
+    const tiposLista = (Array.isArray(tipos) && tipos.length ? tipos : (esp?.tipos || []))
+      .map((t) => String(t).toUpperCase());
+    const ivVel = Number(ivs?.speed ?? 16);
+    // Estima dano/DPS bruto contra um alvo neutro do mesmo nível usando a fórmula base de dano do PvE.
+    const defAlvoRef = Math.max(1, Math.round((80 + 32) * (nv / 100)));
+    let melhorGolpe = null;
+    for (const g of Array.isArray(attacks) ? attacks : []) {
+      if (!g || (Number(g.learnLevel) || 1) > nv) continue;
+      const pw = Math.max(15, Number(g.power) || 40);
+      const fisico = g.category !== 'SPECIAL';
+      const statAtq = fisico ? stats.atk : stats.spAtk;
+      const stab = tiposLista.includes(String(g.type || '').toUpperCase());
+      const danoHit = Math.max(1, Math.round((((2 * nv / 5 + 2) * pw * Math.max(1, statAtq)) / defAlvoRef / 50 + 2) * (stab ? 1.5 : 1)));
+      const cdMs = Math.max(400, (Number(g.cooldownMs) || 2000) - ivVel * 40);
+      const dps = Math.round((danoHit * 1000) / cdMs);
+      if (!melhorGolpe || dps > melhorGolpe.dps) {
+        melhorGolpe = { nome: g.name, power: pw, stab, danoHit, cdS: Math.round(cdMs / 100) / 10, dps };
+      }
+    }
+
+    return {
+      nivel: nv,
+      stats,
+      ...metricas,
+      vocacao,
+      funcao,
+      tierMain,
+      melhorGolpe
+    };
+  }
+
   function avaliarPokemon(pk) {
     if (!pk) return null;
     const speciesId = Number(pk.speciesId || pk.id || 1);
@@ -624,12 +679,13 @@
       bases: basesAtuais || REF_BASE,
       nivel
     });
-    const danoAtual = Math.max(statsAtuais.atk, statsAtuais.spAtk);
-    const speedAtual = statsAtuais.speed;
-    const hpAtual = statsAtuais.hp;
-    const defAtual = Math.round((statsAtuais.def + statsAtuais.spDef) / 2);
-    const poderCombateAtual = Math.round(danoAtual * 1.5 + speedAtual * 1.0 + hpAtual * 0.4 + defAtual * 0.4);
-    const poderFarmAtual = Math.round((danoAtual * 2.0 + speedAtual * 1.5) * (shiny ? 1.5 : 1.0) * (melhorFormaFinal.vocacao?.tag === 'farm' ? 1.2 : 1.0));
+    const mAtuais = calcularMetricasCombate(statsAtuais, { shiny, vocacao: melhorFormaFinal.vocacao });
+    const danoAtual = mAtuais.dano;
+    const speedAtual = mAtuais.speed;
+    const hpAtual = mAtuais.hp;
+    const defAtual = mAtuais.def;
+    const poderCombateAtual = mAtuais.poderCombate;
+    const poderFarmAtual = mAtuais.poderFarm;
 
     return {
       id: pk.id,
@@ -1262,6 +1318,244 @@
     };
   }
 
+  function parseNumeroCompacto(txt) {
+    const s = String(txt || '').trim().toLowerCase().replace(/\s+/g, '');
+    if (!s) return 0;
+    const m = s.match(/^([0-9]+(?:[.,][0-9]+)*)(mil|mi|bi|[kmb])?$/i);
+    if (!m) return Number(s.replace(/[^\d]/g, '')) || 0;
+    let numStr = m[1];
+    const suf = (m[2] || '').toLowerCase();
+    if (suf) {
+      // Com sufixo (ex: 2,1 mi ou 418 mil), ponto/vírgula único é decimal
+      numStr = numStr.replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
+    } else if (/^\d{1,3}(?:\.\d{3})+$/.test(numStr)) {
+      // Sem sufixo no formato milhar BR (ex: 1.200 ou 44.000.000)
+      numStr = numStr.replace(/\./g, '');
+    } else {
+      numStr = numStr.replace(/\.(?=\d{3}(?:\D|$))/g, '').replace(',', '.');
+    }
+    const base = parseFloat(numStr) || 0;
+    const mult = suf === 'bi' || suf === 'b'
+      ? 1e9
+      : suf === 'mi' || suf === 'm'
+        ? 1e6
+        : suf === 'mil' || suf === 'k'
+          ? 1e3
+          : 1;
+    return Math.round(base * mult);
+  }
+
+  function projetarTrocaSimulador({ candidato, atual = null, nivelAlvo = 2000, usarFormaFinal = true } = {}) {
+    if (!candidato) return null;
+    const nvAlvo = Math.max(1, Math.min(500000, Math.round(Number(nivelAlvo) || 2000)));
+    const nvCandAtual = Math.max(1, Math.round(Number(candidato.nivelAtual) || 100));
+    const avalCand = avaliarPokemon({
+      speciesId: candidato.speciesId,
+      quality: candidato.qualidade ?? candidato.quality ?? 1,
+      potencia: candidato.potencia ?? 1,
+      shiny: Boolean(candidato.shiny),
+      ivs: candidato.ivs
+    });
+    if (!avalCand) return null;
+
+    const espOrig = ESPECIES[Number(candidato.speciesId)] || ESPECIES[4];
+    const basesOrig = espOrig ? basesDe({
+      hp: espOrig.baseHp, atk: espOrig.baseAtk, def: espOrig.baseDef,
+      spAtk: espOrig.baseSpAtk, spDef: espOrig.baseSpDef, speed: espOrig.baseSpeed
+    }) : REF_BASE;
+    const formaAlvo = usarFormaFinal && avalCand.melhorFormaFinal
+      ? avalCand.melhorFormaFinal
+      : {
+          speciesId: espOrig.id,
+          nome: espOrig.nome,
+          tipos: espOrig.tipos || [],
+          bases: basesOrig,
+          notaFinal: avalCand.notaAtual,
+          megas: avalCand.melhorFormaFinal?.megas || [],
+          vocacao: avalCand.vocacao,
+          funcao: avalCand.funcao
+        };
+
+    const projCandNoAlvo = projetarCombateNivel({
+      speciesId: formaAlvo.speciesId,
+      bases: formaAlvo.bases,
+      tipos: formaAlvo.tipos,
+      attacks: candidato.attacks || [],
+      ivs: candidato.ivs,
+      qualidade: candidato.qualidade ?? candidato.quality ?? 1,
+      potencia: candidato.potencia ?? 1,
+      shiny: Boolean(candidato.shiny),
+      nivel: nvAlvo
+    });
+    const projCandNaLoja = projetarCombateNivel({
+      speciesId: espOrig.id,
+      bases: basesOrig,
+      ivs: candidato.ivs,
+      qualidade: candidato.qualidade ?? candidato.quality ?? 1,
+      potencia: candidato.potencia ?? 1,
+      shiny: Boolean(candidato.shiny),
+      nivel: nvCandAtual
+    });
+
+    // Fator de ganho caso o Pokémon comprado ainda vá evoluir para a forma final
+    const forçaLoja = Math.max(1, projCandNaLoja.dano * projCandNaLoja.speed);
+    const projFinalNoNvLoja = projetarCombateNivel({
+      speciesId: formaAlvo.speciesId,
+      bases: formaAlvo.bases,
+      ivs: candidato.ivs,
+      qualidade: candidato.qualidade ?? candidato.quality ?? 1,
+      potencia: candidato.potencia ?? 1,
+      shiny: Boolean(candidato.shiny),
+      nivel: nvCandAtual
+    });
+    const fatorEvolucao = usarFormaFinal && formaAlvo.speciesId !== espOrig.id
+      ? Math.max(1, (projFinalNoNvLoja.dano * projFinalNoNvLoja.speed) / forçaLoja)
+      : 1;
+
+    const pveLojaInformado = Number(candidato.poderPveAtual) || 0;
+    let pvePorNivelMin = 0;
+    let pvePorNivelMax = 0;
+    if (pveLojaInformado > 0) {
+      const razaoNv = nvAlvo / nvCandAtual;
+      pvePorNivelMin = Math.round(pveLojaInformado * (razaoNv ** 2) * fatorEvolucao);
+      pvePorNivelMax = Math.round(pveLojaInformado * (razaoNv ** 3) * fatorEvolucao);
+    }
+
+    let compAtual = null;
+    let pveProporcionalAoAtual = 0;
+    let veredito = { classe: 'neutro', titulo: `📊 Projeção no Nv. ${nvAlvo.toLocaleString('pt-BR')}`, detalhe: '' };
+
+    if (atual && (atual.speciesId || atual.bases)) {
+      const avalAtual = avaliarPokemon({
+        speciesId: atual.speciesId,
+        bases: atual.bases,
+        quality: atual.qualidade ?? atual.quality ?? 1,
+        potencia: atual.potencia ?? 1,
+        shiny: Boolean(atual.shiny),
+        ivs: atual.ivs,
+        nivel: atual.nivel || nvAlvo
+      });
+      const formaAtualRef = avalAtual?.melhorFormaFinal || { bases: atual.bases || REF_BASE, nome: atual.nome || 'Seu Pokémon', notaFinal: avalAtual?.notaFinal || 0 };
+      const projAtualNoAlvo = projetarCombateNivel({
+        speciesId: formaAtualRef.speciesId || atual.speciesId,
+        bases: formaAtualRef.bases,
+        ivs: atual.ivs,
+        qualidade: atual.qualidade ?? atual.quality ?? 1,
+        potencia: atual.potencia ?? 1,
+        shiny: Boolean(atual.shiny),
+        nivel: nvAlvo
+      });
+      const pct = (a, b) => (b > 0 ? Math.round(((a - b) / b) * 100) : 0);
+      const diffAtaquePct = pct(projCandNoAlvo.dano, projAtualNoAlvo.dano);
+      const diffSpeedPct = pct(projCandNoAlvo.speed, projAtualNoAlvo.speed);
+      const diffHpPct = pct(projCandNoAlvo.hpCombate, projAtualNoAlvo.hpCombate);
+      const diffDefPct = pct(projCandNoAlvo.def, projAtualNoAlvo.def);
+      const diffFarmPct = pct(projCandNoAlvo.poderFarm, projAtualNoAlvo.poderFarm);
+
+      const pveAtualInf = Number(atual.poderPve) || 0;
+      if (pveAtualInf > 0 && projAtualNoAlvo.dano > 0 && projAtualNoAlvo.speed > 0) {
+        const nvAtualReal = Math.max(1, Number(atual.nivel) || nvAlvo);
+        const razaoNvAtual = nvAlvo / nvAtualReal;
+        const pveAtualNoNvAlvo = pveAtualInf * (razaoNvAtual ** 2.5);
+        const razaoForca = (projCandNoAlvo.dano * projCandNoAlvo.speed) / (projAtualNoAlvo.dano * projAtualNoAlvo.speed);
+        pveProporcionalAoAtual = Math.round(pveAtualNoNvAlvo * razaoForca);
+      }
+
+      if (diffAtaquePct >= 5 && diffFarmPct >= 5) {
+        veredito = {
+          classe: 'aprovado',
+          titulo: `✅ COMPENSA TROCAR! (${diffAtaquePct >= 0 ? '+' : ''}${diffAtaquePct}% Ataque · ${diffSpeedPct >= 0 ? '+' : ''}${diffSpeedPct}% Velocidade no Nv. ${nvAlvo.toLocaleString('pt-BR')})`,
+          detalhe: `${formaAlvo.nome} supera ${atual.nome || 'seu atual'} quando os dois estão no Nv. ${nvAlvo.toLocaleString('pt-BR')}.`
+        };
+      } else if (diffAtaquePct <= -5 || diffFarmPct <= -5) {
+        veredito = {
+          classe: 'caro',
+          titulo: `🔴 NÃO COMPENSA TROCAR (${diffAtaquePct >= 0 ? '+' : ''}${diffAtaquePct}% Ataque · ${diffSpeedPct >= 0 ? '+' : ''}${diffSpeedPct}% Velocidade no Nv. ${nvAlvo.toLocaleString('pt-BR')})`,
+          detalhe: `${atual.nome || 'Seu Pokémon atual'} continua mais forte no mesmo nível.`
+        };
+      } else {
+        veredito = {
+          classe: 'alerta',
+          titulo: `🟡 MUITO PARECIDO (${diffAtaquePct >= 0 ? '+' : ''}${diffAtaquePct}% Ataque · ${diffSpeedPct >= 0 ? '+' : ''}${diffSpeedPct}% Velocidade)`,
+          detalhe: 'Diferença pequena: só troque se os golpes (AoE/STAB) ou custo valerem muito.'
+        };
+      }
+
+      compAtual = {
+        nome: atual.nome || formaAtualRef.nome || 'Seu Pokémon',
+        speciesId: atual.speciesId || formaAtualRef.speciesId,
+        nivelOriginal: Number(atual.nivel) || nvAlvo,
+        notaFinal: avalAtual?.notaFinal || 0,
+        poderPveInformado: pveAtualInf,
+        projNoAlvo: projAtualNoAlvo,
+        diffAtaquePct,
+        diffSpeedPct,
+        diffHpPct,
+        diffDefPct,
+        diffFarmPct
+      };
+    } else if (Number(atual?.poderPve) > 0 && pvePorNivelMax > 0) {
+      const pveAlvo = Number(atual.poderPve);
+      if (pvePorNivelMax > pveAlvo * 1.1) {
+        veredito = {
+          classe: 'aprovado',
+          titulo: `✅ PODE SUPERAR SEU ATUAL NO NV. ${nvAlvo.toLocaleString('pt-BR')}`,
+          detalhe: `Estimativa de PvE entre ${pvePorNivelMin.toLocaleString('pt-BR')} e ${pvePorNivelMax.toLocaleString('pt-BR')} contra ${pveAlvo.toLocaleString('pt-BR')} do seu atual (selecione seu Pokémon para comparar os stats exatos).`
+        };
+      } else if (pvePorNivelMax < pveAlvo * 0.9) {
+        veredito = {
+          classe: 'caro',
+          titulo: `🔴 PROVAVELMENTE FICA ABAIXO DO SEU ATUAL NO NV. ${nvAlvo.toLocaleString('pt-BR')}`,
+          detalhe: `Projeção até ${pvePorNivelMax.toLocaleString('pt-BR')} vs ${pveAlvo.toLocaleString('pt-BR')} do seu atual.`
+        };
+      } else {
+        veredito = {
+          classe: 'alerta',
+          titulo: `🟡 PRÓXIMO DO SEU ATUAL NO NV. ${nvAlvo.toLocaleString('pt-BR')}`,
+          detalhe: `Projeção próxima de ${pveAlvo.toLocaleString('pt-BR')}. Selecione seu Pokémon acima para comparar ATK, SPE e HP exatos.`
+        };
+      }
+    } else {
+      veredito = {
+        classe: avalCand.valeAPena ? 'aprovado' : 'alerta',
+        titulo: `${formaAlvo.nome} no Nv. ${nvAlvo.toLocaleString('pt-BR')} · Nota ${formaAlvo.notaFinal.toFixed(2)}`,
+        detalhe: `Ataque principal ${projCandNoAlvo.dano.toLocaleString('pt-BR')} · Velocidade ${projCandNoAlvo.speed.toLocaleString('pt-BR')} · HP de Combate ${projCandNoAlvo.hpCombate.toLocaleString('pt-BR')}.`
+      };
+    }
+
+    const megas = (avalCand.melhorFormaFinal?.megas || []).map((m) => {
+      const pm = projetarCombateNivel({
+        bases: m.bases,
+        tipos: m.tipos || [],
+        attacks: candidato.attacks || [],
+        ivs: candidato.ivs,
+        qualidade: candidato.qualidade ?? candidato.quality ?? 1,
+        potencia: candidato.potencia ?? 1,
+        shiny: Boolean(candidato.shiny),
+        nivel: nvAlvo
+      });
+      const pctAtq = projCandNoAlvo.dano > 0 ? Math.round(((pm.dano - projCandNoAlvo.dano) / projCandNoAlvo.dano) * 100) : 0;
+      const pctSpe = projCandNoAlvo.speed > 0 ? Math.round(((pm.speed - projCandNoAlvo.speed) / projCandNoAlvo.speed) * 100) : 0;
+      return { ...m, proj: pm, pctAtq, pctSpe };
+    });
+
+    return {
+      nivelAlvo: nvAlvo,
+      nivelLoja: nvCandAtual,
+      avaliacao: avalCand,
+      formaAlvo,
+      projNoAlvo: projCandNoAlvo,
+      pveLojaInformado,
+      pvePorNivelMin,
+      pvePorNivelMax,
+      pveProporcionalAoAtual,
+      fatorEvolucao,
+      compAtual,
+      veredito,
+      megas
+    };
+  }
+
   function parsearFichaTexto(texto) {
     const raw = String(texto || '').trim();
     if (!raw) return null;
@@ -1283,8 +1577,8 @@
       }
     }
 
-    const mNv = raw.match(/(?:Nv\.?|N[ií]vel|Lv\.?)\s*(\d+)/i);
-    const nivel = mNv ? Math.max(1, Number(mNv[1])) : 100;
+    const mNv = raw.match(/(?:Nv\.?|N[ií]vel|Lv\.?)\s*(\d+(?:\.\d{3})*)/i);
+    const nivel = mNv ? Math.max(1, Number(mNv[1].replace(/\./g, ''))) : 100;
 
     const mPot = raw.match(/\bP([1-5])\b/i);
     const potencia = mPot ? Number(mPot[1]) : 1;
@@ -1304,13 +1598,13 @@
       return null;
     };
 
-    const ivs = {
-      hp: extrairIv([/\bHP\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i, /\bIV\s*HP\s*[:\-]?\s*(\d{1,2})/i]),
-      atk: extrairIv([/\bATK\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i, /\bAtaque\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i]),
-      def: extrairIv([/\bDEF\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i, /\bDefesa\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i]),
+    const ivsBrutos = {
+      hp: extrairIv([/(?<![A-Za-z.])HP\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i, /\bIV\s*HP\s*[:\-]?\s*(\d{1,2})/i]),
+      atk: extrairIv([/(?<!SP\.?\s*)(?<![A-Za-z.])ATK\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i, /\bAtaque\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i]),
+      def: extrairIv([/(?<!SP\.?\s*)(?<![A-Za-z.])DEF\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i, /\bDefesa\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i]),
       spAtk: extrairIv([/\bSP\.?\s*ATK\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i]),
       spDef: extrairIv([/\bSP\.?\s*DEF\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i]),
-      speed: extrairIv([/\bSPD\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i, /\bVelocidade\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i])
+      speed: extrairIv([/(?<![A-Za-z.])(?:SPD|SPE)\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i, /\bVelocidade\b[\s\S]{0,24}?\bIV\s*(\d{1,2})/i])
     };
 
     // Formato compacto: 31/31/20/11/23/21
@@ -1318,13 +1612,37 @@
     if (mBarra) {
       const ks = ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed'];
       ks.forEach((k, idx) => {
-        if (ivs[k] == null) ivs[k] = Math.max(1, Math.min(32, Number(mBarra[idx + 1])));
+        if (ivsBrutos[k] == null) ivsBrutos[k] = Math.max(1, Math.min(32, Number(mBarra[idx + 1])));
       });
     }
 
+    const ivsEncontrados = STAT_KEYS.filter((k) => ivsBrutos[k] != null).length;
+    const ivs = { ...ivsBrutos };
     for (const k of STAT_KEYS) if (ivs[k] == null) ivs[k] = 16;
 
-    return { speciesId, nivel, potencia, quality, shiny, tmAoe, tmElemental, ivs };
+    const mPve = raw.match(/Poder\s+no\s+PvE\s*[\r\n]*\s*⚔?\s*([0-9.,]+\s*(?:mil|mi|bi|[kmb])?)/i);
+    const poderPve = mPve ? parseNumeroCompacto(mPve[1]) : 0;
+
+    return {
+      speciesId,
+      nivel,
+      potencia,
+      quality,
+      shiny,
+      tmAoe,
+      tmElemental,
+      poderPve,
+      ivs,
+      encontrados: {
+        especie: speciesId != null,
+        nivel: Boolean(mNv),
+        potencia: Boolean(mPot),
+        qualidade: Boolean(mQual),
+        shiny,
+        poderPve: Boolean(mPve && poderPve > 0),
+        ivs: ivsEncontrados
+      }
+    };
   }
 
   function avaliarCompraOferta({
@@ -1457,6 +1775,9 @@
     ivsDeSoma,
     somaStatsNascimento,
     calcularStatsNivel,
+    projetarCombateNivel,
+    projetarTrocaSimulador,
+    parseNumeroCompacto,
     fatiasNascimentoPorStat,
     scoreForca,
     limitesScoreEspecie,

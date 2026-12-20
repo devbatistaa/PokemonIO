@@ -27,7 +27,8 @@ function notificarTelegramEvento(i, tipo, dados) {
 
   if (tipo === 'colecaoAdicionada') {
     if (tg.notificarColecao !== false) {
-      const textoCol = dados?.nome || dados?.msg || 'Pokémon';
+      const espCol = dados?.pokeId ? window.PokemonCalc?.ESPECIES?.[Number(dados.pokeId)] : null;
+      const textoCol = dados?.nome || espCol?.nome || dados?.msg || 'Pokémon';
       window.central.enviarTelegram({ texto: `${contaNome} - 📚 Adicionado à Coleção: ${textoCol}` });
     }
     return;
@@ -70,6 +71,16 @@ function notificarTelegramEvento(i, tipo, dados) {
     return;
   }
 
+  if (tipo === 'outlandTierUp') {
+    if (tg.notificarOutlandTier === false) return;
+    const nvStr = dados?.nivel ? `Nv ${Number(dados.nivel).toLocaleString('pt-BR')} · ` : '';
+    const multStr = dados?.mult ? `×${dados.mult} drops` : '';
+    window.central.enviarTelegram({
+      texto: `${contaNome} - 🏝️ ${dados?.rotulo || 'Outland'} liberada! (${nvStr}${multStr})`
+    });
+    return;
+  }
+
   if (tipo === 'topCatchMarco') {
     if (tg.notificarTopCatchMarcos === false) return;
     const total = Number(dados?.total) || 0;
@@ -103,7 +114,8 @@ function garantirSnapshotRelatorio(i, tel) {
   const atual = relatorioTgEstado.snapshots[i];
   const inicioTel = Number(tel.inicio) || 0;
   if (!atual || (atual.inicioSessao && inicioTel && atual.inicioSessao !== inicioTel)) {
-    relatorioTgEstado.snapshots[i] = window.RelatorioTelegram.criarSnapshot(tel);
+    const tcQtd = Object.keys(window.config?.topCatch?.contas?.[i]?.capturados || {}).length;
+    relatorioTgEstado.snapshots[i] = window.RelatorioTelegram.criarSnapshot(tel, Date.now(), { topCatchQtd: tcQtd });
   }
 }
 
@@ -111,8 +123,9 @@ function registrarDropNoRelatorio(i, nome, qtd = 1) {
   if (!nome || !(Number(qtd) > 0)) return;
   const tel = window.contas?.[i]?.estado?.tel;
   if (!relatorioTgEstado.snapshots[i]) {
+    const tcQtd = Object.keys(window.config?.topCatch?.contas?.[i]?.capturados || {}).length;
     relatorioTgEstado.snapshots[i] = window.RelatorioTelegram
-      ? window.RelatorioTelegram.criarSnapshot(tel)
+      ? window.RelatorioTelegram.criarSnapshot(tel, Date.now(), { topCatchQtd: tcQtd })
       : { em: Date.now(), inicioSessao: Number(tel?.inicio) || 0, drops: {}, extras: {} };
   }
   const ex = relatorioTgEstado.snapshots[i].extras || (relatorioTgEstado.snapshots[i].extras = {});
@@ -136,14 +149,23 @@ async function enviarRelatorioTelegram({ manual = false, token = null, chatId = 
     const c = window.contas?.[idx];
     const e = c?.estado || {};
     const tel = e.tel || null;
+    const tc = window.config?.topCatch?.contas?.[idx];
+    const sn = window.config?.sniper?.contas?.[idx];
     const nomeCfg = window.config?.contas?.[idx]?.nome;
     const nome = (nomeCfg && !/^Conta \d+$/i.test(nomeCfg)) ? nomeCfg : (tel?.nick || nomeCfg || `Conta ${idx + 1}`);
     const habilitada = !Array.isArray(tg.contas) || tg.contas[idx] !== false;
+    const especiesSemana = Object.keys(tc?.capturados || {}).length;
     return {
       idx,
       nome,
       habilitada,
       conectado: Boolean(e.conectado),
+      gold: e.gold,
+      gemas: e.gemas,
+      diamantes: e.diamantes,
+      captura: e.captura || null,
+      topCatch: tc ? { ativo: Boolean(tc.ativo), pausadoShiny: Boolean(tc.pausadoShiny), especiesSemana } : null,
+      sniper: { ativo: Boolean(e.ativo || sn?.ativo), agendados: Number(e.agendados) || 0 },
       tel,
       snapshot: relatorioTgEstado.snapshots[idx]
     };
@@ -154,7 +176,9 @@ async function enviarRelatorioTelegram({ manual = false, token = null, chatId = 
   if (r?.ok && !manual) {
     for (const item of contasInfo) {
       if (item.conectado && item.tel) {
-        relatorioTgEstado.snapshots[item.idx] = window.RelatorioTelegram.criarSnapshot(item.tel, agora);
+        relatorioTgEstado.snapshots[item.idx] = window.RelatorioTelegram.criarSnapshot(item.tel, agora, {
+          topCatchQtd: item.topCatch?.especiesSemana || 0
+        });
       }
     }
   }
@@ -198,8 +222,12 @@ function aoMotor(i, tipo, dados) {
     }
     const prevBuffs = conta.estado?.tel?.buffs;
     const prevAtivoNivel = Number(conta.estado?.tel?.ativo?.nivel) || 0;
+    const prevNivelTr = Number(conta.estado?.tel?.nivel) || 0;
     conta.estado = { ...dados, recebidoEm: Date.now() };
     if (dados.conectado && dados.tel) garantirSnapshotRelatorio(i, dados.tel);
+    if (typeof window.aoAtualizarStatusFarmDrops === 'function') {
+      window.aoAtualizarStatusFarmDrops(i, dados, prevNivelTr);
+    }
     if (conta.info) {
       conta.info.textContent = dados.conectado
         ? `${window.fmt(dados.gold)} Coins · ${window.fmt(dados.gemas)} Gemas · ${window.fmt(dados.diamantes)} 💎` +
@@ -505,7 +533,6 @@ function atualizarResumo() {
     if (typeof window.montarConfigSom === 'function') window.montarConfigSom();
     if (typeof window.montarCaptura === 'function') window.montarCaptura();
     if (typeof window.montarTopCatch === 'function') window.montarTopCatch();
-    if (typeof window.montarPainelCelular === 'function') window.montarPainelCelular();
     if (typeof window.montarHunts === 'function') window.montarHunts();
     if (typeof window.montarLives === 'function') window.montarLives();
     if (typeof window.montarMercado === 'function') window.montarMercado();

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import pkg from '../src/pokemon-calc.js';
+import pkg from '../src/renderer/pokemon-calc.js';
 const { calcularPrecoVendaFlip, analisarDestinoPokemon } = pkg;
 
 test('Flip por Conta: Cálculo e Paridade Estrita de Moedas (Coins e Gemas)', () => {

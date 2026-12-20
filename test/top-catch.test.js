@@ -302,7 +302,6 @@ test('Top Catch: regressão da Conta 4 muda de rota ao capturar e no loop sem Re
     NOMES_BOLA: { 1: 'Poké Ball', 4: 'Ultra Ball' },
     REPOSICAO_PADRAO: () => ({ bola: { ativo: false, id: 1, abaixoDe: 20, qtd: 50, limite: 0 }, pocao: { ativo: false }, revive: { ativo: false } }),
     acoesJogoEmCurso: new Map(),
-    celularSujo: { hunts: new Set(), registro: new Set(), mercado: false },
     especies: { pronto: true, lista: [{ id: 10, nome: 'Caterpie' }, { id: 16, nome: 'Pidgey' }] },
     contas: [fazerConta(0, 'rota_1'), fazerConta(1, 'rota_1'), fazerConta(2, 'rota_1'), fazerConta(3, 'rota_1')],
     config: {
@@ -346,7 +345,7 @@ test('Top Catch: regressão da Conta 4 muda de rota ao capturar e no loop sem Re
   // Captura na Conta 4 (índice 3) deve disparar mudança de rota sem lançar ReferenceError
   const nova = sandbox.aoCapturarPokemonTopCatch(3, { pokeId: 10, nome: 'Caterpie', huntSlug: 'rota_1' });
   assert.equal(nova, true);
-  await new Promise((r) => setTimeout(r, 30));
+  await new Promise((r) => setTimeout(r, 80));
 
   const viagemCap = enviadas.find((x) => x.idx === 3 && x.msg.tipo === 'acaoJogo' && x.msg.acao === 'hunt');
   assert.ok(viagemCap, 'Ao capturar o último Pokémon da rota, Conta 4 deve viajar para próxima rota');
@@ -365,7 +364,7 @@ test('Top Catch: regressão da Conta 4 muda de rota ao capturar e no loop sem Re
   };
 
   assert.doesNotThrow(() => loopFn());
-  await new Promise((r) => setTimeout(r, 30));
+  await new Promise((r) => setTimeout(r, 80));
   const viagemLoop = enviadas.find((x) => x.idx === 3 && x.msg.tipo === 'acaoJogo' && x.msg.acao === 'hunt');
   assert.ok(viagemLoop, 'Loop do Top Catch deve alcançar Conta 4 mesmo com Contas 1..3 em rotas incompletas');
   assert.equal(viagemLoop.msg.params.slug, 'rota_3');

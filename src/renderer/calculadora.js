@@ -12,11 +12,17 @@ const calculadora = {
     busca: ''
   },
   simulador: {
-    speciesId: 4,
-    qualidade: 1.400,
-    potencia: 2,
+    speciesId: 609,
+    nivelAtual: 100,
+    poderPveAtual: '',
+    nivel: 2000,
+    qualidade: 1.600,
+    potencia: 5,
     shiny: false,
-    ivs: { hp: 25, atk: 25, def: 25, spAtk: 25, spDef: 25, speed: 25 }
+    evoluir: true,
+    meuPokemonUid: '',
+    meuPve: '',
+    ivs: { hp: 16, atk: 16, def: 16, spAtk: 16, spDef: 16, speed: 16 }
   }
 };
 
@@ -159,6 +165,8 @@ function montarCardPokemon(p) {
         class: 'destaque',
         onclick: () => {
           calculadora.simulador.speciesId = p.speciesId;
+          calculadora.simulador.nivelAtual = Math.max(1, Number(p.nivel) || 100);
+          calculadora.simulador.nivel = Math.max(2000, Number(p.nivel) || 2000);
           calculadora.simulador.qualidade = p.qualidade;
           calculadora.simulador.potencia = p.potencia;
           calculadora.simulador.shiny = p.shiny;
@@ -317,20 +325,25 @@ function renderizarPesosStats(containerId, pkObj) {
   );
 }
 
+function fmtPveJogo(n) {
+  const v = Number(n) || 0;
+  if (v <= 0) return '—';
+  if (v >= 1e9) return `${(v / 1e9).toFixed(2).replace('.', ',')} bi`;
+  if (v >= 1e6) return `${(v / 1e6).toFixed(1).replace('.', ',')} mi`;
+  if (v >= 1e4) return `${Math.round(v / 1e3).toLocaleString('pt-BR')} mil`;
+  return Math.round(v).toLocaleString('pt-BR');
+}
+
 function desenharSimulador() {
   if (!window.PokemonCalc) return;
   const sim = calculadora.simulador;
-  const esp = window.PokemonCalc.ESPECIES[sim.speciesId] || window.PokemonCalc.ESPECIES[4];
+  const esp = window.PokemonCalc.ESPECIES[sim.speciesId] || window.PokemonCalc.ESPECIES[609] || window.PokemonCalc.ESPECIES[4];
   if (!esp) return;
 
-  const res = window.PokemonCalc.avaliarPokemon({
-    speciesId: esp.id,
-    nome: esp.nome,
-    quality: sim.qualidade,
-    potencia: sim.potencia,
-    shiny: sim.shiny,
-    ivs: sim.ivs
-  });
+  const nvAtual = Math.max(1, Math.min(500000, Math.round(Number(sim.nivelAtual) || 100)));
+  const nvAlvo = Math.max(1, Math.min(500000, Math.round(Number(sim.nivel) || 2000)));
+  sim.nivelAtual = nvAtual;
+  sim.nivel = nvAlvo;
 
   const elNome = $('#calc-sim-nome');
   if (elNome) elNome.textContent = `${esp.nome} #${esp.id}`;
@@ -349,6 +362,18 @@ function desenharSimulador() {
   const elBases = $('#calc-sim-bases');
   if (elBases) elBases.textContent = `Bases: HP ${esp.baseHp} · ATK ${esp.baseAtk} · DEF ${esp.baseDef} · SPA ${esp.baseSpAtk} · SPD ${esp.baseSpDef} · SPE ${esp.baseSpeed}`;
 
+  const elNvAtualInp = $('#calc-sim-nivel-atual');
+  if (elNvAtualInp && Number(elNvAtualInp.value) !== nvAtual) elNvAtualInp.value = String(nvAtual);
+  const elPveAtualInp = $('#calc-sim-pve-atual');
+  if (elPveAtualInp && elPveAtualInp.value !== String(sim.poderPveAtual || '')) elPveAtualInp.value = String(sim.poderPveAtual || '');
+  const elNvVal = $('#calc-sim-nivel-val');
+  if (elNvVal) elNvVal.textContent = `Nv. ${nvAlvo.toLocaleString('pt-BR')}`;
+  const elNvInp = $('#calc-sim-nivel');
+  if (elNvInp && Number(elNvInp.value) !== nvAlvo) elNvInp.value = String(nvAlvo);
+  document.querySelectorAll('#calc-sim-nivel-presets button').forEach((b) => {
+    b.classList.toggle('ativa', Number(b.dataset.nivel) === nvAlvo);
+  });
+
   const elQVal = $('#calc-sim-qualidade-val');
   if (elQVal) elQVal.textContent = sim.qualidade.toFixed(3);
   const elQInp = $('#calc-sim-qualidade');
@@ -362,7 +387,9 @@ function desenharSimulador() {
   });
 
   const elShiny = $('#calc-sim-shiny');
-  if (elShiny) elShiny.checked = sim.shiny;
+  if (elShiny) elShiny.checked = Boolean(sim.shiny);
+  const elEvoluir = $('#calc-sim-evoluir');
+  if (elEvoluir) elEvoluir.checked = sim.evoluir !== false;
 
   const keys = ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed'];
   const rotulos = { hp: 'HP', atk: 'Ataque', def: 'Defesa', spAtk: 'Sp. Atk', spDef: 'Sp. Def', speed: 'Velocidade' };
@@ -391,101 +418,192 @@ function desenharSimulador() {
     }));
   }
 
-  const veredictoBox = $('#calc-sim-veredicto');
-  const melhor = res.melhorFormaFinal;
-  const tagFuncaoHtml = res.funcao ? `<span class="calc-badge-funcao funcao-${res.funcao.id}">${res.funcao.rotulo}</span> · ` : '';
-  if (veredictoBox) {
-    if (res.valeAPena) {
-      veredictoBox.className = 'calc-sim-veredicto-caixa aprovado';
-      veredictoBox.innerHTML = `✅ <strong>VALE A PENA TREINAR!</strong><br><small>Atinge <strong>Nota ${melhor.notaFinal.toFixed(3)}</strong> na forma final <strong>${melhor.nome}</strong> (supera o critério mínimo de 3.5).</small><div class="calc-sim-vocacao-destaque">${tagFuncaoHtml}${res.vocacao?.titulo || ''} · <span class="nota">${res.vocacao?.desc || ''}</span></div>`;
-    } else {
-      veredictoBox.className = 'calc-sim-veredicto-caixa reprovado';
-      veredictoBox.innerHTML = `❌ <strong>NÃO COMPENSA TREINAR</strong><br><small>Atinge apenas <strong>Nota ${melhor.notaFinal.toFixed(3)}</strong> na forma final <strong>${melhor.nome}</strong> (mínimo necessário é 3.5).</small><div class="calc-sim-vocacao-destaque">${tagFuncaoHtml}${res.vocacao?.titulo || ''} · <span class="nota">${res.vocacao?.desc || ''}</span></div>`;
+  // Lista dos Pokémon do usuário para comparar lado a lado
+  const todosPks = obterTodosPokemonsCapturados()
+    .slice()
+    .sort((a, b) => Number(b.naEquipe) - Number(a.naEquipe) || (b.poderCombateAtual || 0) - (a.poderCombateAtual || 0));
+  const selMeu = $('#calc-sim-meu-pokemon');
+  if (selMeu) {
+    const opts = [el('option', { value: '' }, 'Só informar PvE manualmente')];
+    for (const p of todosPks.slice(0, 60)) {
+      const tagLoc = p.naEquipe ? `Time #${(p.slot ?? 0) + 1}` : 'Depósito';
+      const contaNm = config?.contas?.[p.contaIndex]?.nome || `C${p.contaIndex + 1}`;
+      opts.push(el('option', { value: p.uid }, `[${contaNm} · ${tagLoc}] ${p.nome} Nv.${p.nivel} (P${p.potencia} · Q${p.qualidade.toFixed(2)}${p.shiny ? ' ✨' : ''})`));
+    }
+    selMeu.replaceChildren(...opts);
+    if (sim.meuPokemonUid && todosPks.some((p) => p.uid === sim.meuPokemonUid)) {
+      selMeu.value = sim.meuPokemonUid;
+    } else if (!sim.meuPokemonUid && todosPks.length) {
+      selMeu.value = '';
     }
   }
+  const elMeuPveInp = $('#calc-sim-meu-pve');
+  if (elMeuPveInp && elMeuPveInp.value !== String(sim.meuPve || '')) elMeuPveInp.value = String(sim.meuPve || '');
 
-  const cardAtual = $('#calc-sim-card-atual');
-  if (cardAtual) {
-    const statsAtual = window.PokemonCalc.calcularStatsNivel({
-      bases: { hp: esp.baseHp, atk: esp.baseAtk, def: esp.baseDef, spAtk: esp.baseSpAtk, spDef: esp.baseSpDef, speed: esp.baseSpeed },
-      ivs: sim.ivs,
+  const meuPkObj = sim.meuPokemonUid ? todosPks.find((p) => p.uid === sim.meuPokemonUid) : null;
+  const parseCompacto = window.PokemonCalc.parseNumeroCompacto || ((x) => Number(x) || 0);
+  const pveLojaNum = parseCompacto(sim.poderPveAtual);
+  const pveMeuNum = parseCompacto(sim.meuPve);
+
+  const espAlvoDados = typeof especies !== 'undefined' && Array.isArray(especies?.lista)
+    ? especies.lista.find((x) => Number(x.id) === Number(sim.speciesId))
+    : null;
+  const troc = window.PokemonCalc.projetarTrocaSimulador({
+    candidato: {
+      speciesId: esp.id,
+      nivelAtual: nvAtual,
+      poderPveAtual: pveLojaNum,
       qualidade: sim.qualidade,
       potencia: sim.potencia,
       shiny: sim.shiny,
-      nivel: 100
-    });
+      ivs: sim.ivs,
+      attacks: espAlvoDados?.attacks || []
+    },
+    atual: meuPkObj
+      ? { ...meuPkObj, poderPve: pveMeuNum }
+      : (pveMeuNum > 0 ? { poderPve: pveMeuNum } : null),
+    nivelAlvo: nvAlvo,
+    usarFormaFinal: sim.evoluir !== false
+  });
+  if (!troc) return;
 
-    cardAtual.replaceChildren(
-      el('div', { class: 'calc-comp-topo' },
-        spriteDaEspecie(esp.id, 'calc-comp-sprite'),
-        el('div', {},
-          el('div', { class: 'calc-comp-nome' }, `${esp.nome} #${esp.id}`),
-          el('div', { class: 'calc-comp-nota-linha' },
-            el('span', { class: 'calc-comp-nota-rotulo' }, 'Nota:'),
-            el('span', { class: 'calc-comp-nota-val' }, res.notaAtual.toFixed(3))
+  const { avaliacao: res, formaAlvo, projNoAlvo, compAtual, veredito } = troc;
+
+  const veredictoBox = $('#calc-sim-veredicto');
+  if (veredictoBox) {
+    const clsMap = { aprovado: 'aprovado', caro: 'reprovado', alerta: 'alerta', neutro: 'aprovado' };
+    veredictoBox.className = `calc-sim-veredicto-caixa ${clsMap[veredito.classe] || 'aprovado'}`;
+    veredictoBox.replaceChildren(
+      el('div', { style: 'font-size:15px; font-weight:700;' }, veredito.titulo),
+      veredito.detalhe ? el('small', { style: 'display:block; margin-top:4px; font-weight:500;' }, veredito.detalhe) : null
+    );
+  }
+
+  const pveResumo = $('#calc-sim-pve-resumo');
+  if (pveResumo) {
+    let textoPve = 'Informe o PvE da loja ao lado';
+    let subPve = `Ex: 1.200 no Nv. ${nvAtual}`;
+    if (troc.pveProporcionalAoAtual > 0) {
+      textoPve = `~${fmtPveJogo(troc.pveProporcionalAoAtual)}`;
+      subPve = `Comparado direto ao seu (${fmtPveJogo(pveMeuNum)}) no Nv. ${nvAlvo.toLocaleString('pt-BR')}`;
+    } else if (troc.pvePorNivelMax > 0) {
+      textoPve = troc.pvePorNivelMin !== troc.pvePorNivelMax
+        ? `${fmtPveJogo(troc.pvePorNivelMin)} – ${fmtPveJogo(troc.pvePorNivelMax)}`
+        : fmtPveJogo(troc.pvePorNivelMax);
+      subPve = `De ${fmtPveJogo(pveLojaNum)} (Nv.${nvAtual}) p/ Nv.${nvAlvo.toLocaleString('pt-BR')}`;
+    }
+
+    pveResumo.replaceChildren(
+      el('div', { class: 'calc-av-metrica', title: subPve },
+        el('small', {}, `🔥 PvE Estimado (Nv. ${nvAlvo.toLocaleString('pt-BR')})`),
+        el('b', {}, textoPve),
+        el('small', { style: 'margin-top:2px;' }, subPve)),
+      el('div', { class: 'calc-av-metrica' },
+        el('small', {}, `⚔️ Ataque Principal (${projNoAlvo.tierMain?.statChave || 'ATK/SPA'})`),
+        el('b', {}, projNoAlvo.dano.toLocaleString('pt-BR')),
+        el('small', { style: 'margin-top:2px;' }, `Main: ${projNoAlvo.tierMain?.valor || 0} (${projNoAlvo.tierMain?.rotulo || '—'})`)),
+      el('div', { class: 'calc-av-metrica' },
+        el('small', {}, `⚡ Velocidade (SPE)`),
+        el('b', {}, projNoAlvo.speed.toLocaleString('pt-BR')),
+        el('small', { style: 'margin-top:2px;' }, `Nota Final: ${formaAlvo.notaFinal.toFixed(2)}/10`)),
+      el('div', { class: 'calc-av-metrica' },
+        el('small', {}, `❤️ HP de Combate`),
+        el('b', {}, projNoAlvo.hpCombate.toLocaleString('pt-BR')),
+        el('small', { style: 'margin-top:2px;' }, `HP base ${projNoAlvo.stats.hp.toLocaleString('pt-BR')} × 12`))
+    );
+  }
+
+  const tabWrap = $('#calc-sim-comparativo-tabela');
+  if (tabWrap) {
+    if (compAtual) {
+      tabWrap.hidden = false;
+      const fmtDiff = (v) => el('span', { class: `calc-diff-pill ${v > 0 ? 'pos' : v < 0 ? 'neg' : ''}` }, `${v >= 0 ? '+' : ''}${v}%`);
+      const linha = (rotulo, valLoja, valMeu, diffPct) => el('tr', {},
+        el('td', {}, rotulo),
+        el('td', {}, el('b', {}, valLoja)),
+        el('td', {}, valMeu),
+        el('td', {}, diffPct != null ? fmtDiff(diffPct) : '—')
+      );
+      tabWrap.replaceChildren(
+        el('table', { class: 'calc-sim-tabela' },
+          el('thead', {},
+            el('tr', {},
+              el('th', {}, `No Nv. ${nvAlvo.toLocaleString('pt-BR')}`),
+              el('th', {}, `${formaAlvo.nome} (Loja)`),
+              el('th', {}, `${compAtual.nome} (Seu)`),
+              el('th', {}, 'Diferença')
+            )),
+          el('tbody', {},
+            linha('⚔️ Ataque Principal', projNoAlvo.dano.toLocaleString('pt-BR'), compAtual.projNoAlvo.dano.toLocaleString('pt-BR'), compAtual.diffAtaquePct),
+            linha('⚡ Velocidade (SPE)', projNoAlvo.speed.toLocaleString('pt-BR'), compAtual.projNoAlvo.speed.toLocaleString('pt-BR'), compAtual.diffSpeedPct),
+            linha('❤️ HP de Combate', projNoAlvo.hpCombate.toLocaleString('pt-BR'), compAtual.projNoAlvo.hpCombate.toLocaleString('pt-BR'), compAtual.diffHpPct),
+            linha('🛡️ Defesa Média', projNoAlvo.def.toLocaleString('pt-BR'), compAtual.projNoAlvo.def.toLocaleString('pt-BR'), compAtual.diffDefPct),
+            linha('⭐ Nota (0–10)', formaAlvo.notaFinal.toFixed(2), compAtual.notaFinal.toFixed(2), null),
+            troc.pveProporcionalAoAtual > 0
+              ? linha('🔥 PvE Estimado', `~${fmtPveJogo(troc.pveProporcionalAoAtual)}`, fmtPveJogo(compAtual.poderPveInformado), Math.round(((troc.pveProporcionalAoAtual - compAtual.poderPveInformado) / Math.max(1, compAtual.poderPveInformado)) * 100))
+              : null
           )
         )
-      ),
-      el('div', { class: 'calc-comp-stats-lista' },
-        el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'HP:'), el('b', {}, String(statsAtual.hp))),
-        el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'ATK:'), el('b', {}, String(statsAtual.atk))),
-        el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'DEF:'), el('b', {}, String(statsAtual.def))),
-        el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPA:'), el('b', {}, String(statsAtual.spAtk))),
-        el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPD:'), el('b', {}, String(statsAtual.spDef))),
-        el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPE:'), el('b', {}, String(statsAtual.speed)))
-      )
-    );
+      );
+    } else {
+      tabWrap.hidden = true;
+      tabWrap.replaceChildren();
+    }
+  }
+
+  const cabFinal = $('#calc-sim-cab-final');
+  if (cabFinal) {
+    cabFinal.textContent = `${formaAlvo.nome} — Status Completos no Nv. ${nvAlvo.toLocaleString('pt-BR')}`;
   }
 
   const cardFinal = $('#calc-sim-card-final');
   if (cardFinal) {
-    const statsFinal = melhor.stats100 || {};
+    const sf = projNoAlvo.stats;
     cardFinal.replaceChildren(
       el('div', { class: 'calc-comp-topo' },
-        spriteDaEspecie(melhor.speciesId, 'calc-comp-sprite'),
+        spriteDaEspecie(formaAlvo.speciesId, 'calc-comp-sprite'),
         el('div', {},
-          el('div', { class: 'calc-comp-nome' }, `${melhor.nome} #${melhor.speciesId}`),
+          el('div', { class: 'calc-comp-nome' }, `${formaAlvo.nome} #${formaAlvo.speciesId}`),
           el('div', { class: 'calc-comp-nota-linha' },
-            el('span', { class: 'calc-comp-nota-rotulo' }, 'Nota Projetada:'),
-            el('span', { class: `calc-comp-nota-val ${melhor.notaFinal >= 3.5 ? '' : 'reprovada'}` }, melhor.notaFinal.toFixed(3))
+            el('span', { class: 'calc-comp-nota-rotulo' }, 'Nota / Função:'),
+            el('span', { class: `calc-comp-nota-val ${formaAlvo.notaFinal >= 3.5 ? '' : 'reprovada'}` }, `${formaAlvo.notaFinal.toFixed(2)} · ${res.funcao?.rotulo || ''}`)
           )
         )
       ),
       el('div', { class: 'calc-comp-stats-lista' },
-        el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'HP:'), el('b', {}, String(statsFinal.hp || 0))),
-        el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'ATK:'), el('b', {}, String(statsFinal.atk || 0))),
-        el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'DEF:'), el('b', {}, String(statsFinal.def || 0))),
-        el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPA:'), el('b', {}, String(statsFinal.spAtk || 0))),
-        el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPD:'), el('b', {}, String(statsFinal.spDef || 0))),
-        el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPE:'), el('b', {}, String(statsFinal.speed || 0)))
+        el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'HP:'), el('b', {}, sf.hp.toLocaleString('pt-BR'))),
+        el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'ATK:'), el('b', {}, sf.atk.toLocaleString('pt-BR'))),
+        el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'DEF:'), el('b', {}, sf.def.toLocaleString('pt-BR'))),
+        el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPA:'), el('b', {}, sf.spAtk.toLocaleString('pt-BR'))),
+        el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPD:'), el('b', {}, sf.spDef.toLocaleString('pt-BR'))),
+        el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPE:'), el('b', {}, sf.speed.toLocaleString('pt-BR')))
       )
     );
   }
 
   const megaSimWrap = $('#calc-sim-mega-wrap');
   if (megaSimWrap) {
-    if (res.temMega && res.megas.length > 0) {
+    if (troc.megas.length > 0) {
       megaSimWrap.hidden = false;
-      const megaCards = res.megas.map((m) => {
+      const sinal = (v) => (v >= 0 ? `+${v}%` : `${v}%`);
+      const megaCards = troc.megas.map((m) => {
+        const sm = m.proj.stats;
         return el('div', { class: 'calc-comp-bloco calc-mega-sim-bloco' },
           el('div', { class: 'calc-comp-topo' },
             spriteDaEspecie(m.id, 'calc-comp-sprite'),
             el('div', {},
-              el('div', { class: 'calc-comp-nome' }, m.nome),
-              el('div', { class: 'calc-mega-pedra-linha' }, `Pedra: ${m.pedra}`),
-              el('div', { class: 'calc-comp-nota-linha' },
-                el('span', { class: 'calc-comp-nota-rotulo' }, 'Nota Mega:'),
-                el('span', { class: 'calc-comp-nota-val' }, m.notaMega.toFixed(3))
-              )
+              el('div', { class: 'calc-comp-nome' }, `${m.nome} (Nv. ${nvAlvo.toLocaleString('pt-BR')})`),
+              el('div', { class: 'calc-mega-pedra-linha' }, `Pedra: ${m.pedra} · HP Combate: ${m.proj.hpCombate.toLocaleString('pt-BR')}`),
+              el('small', { class: 'nota' }, `Ataque ${sinal(m.pctAtq)} (${m.proj.dano.toLocaleString('pt-BR')}) · Velocidade ${sinal(m.pctSpe)} (${m.proj.speed.toLocaleString('pt-BR')})`)
             )
           ),
           el('div', { class: 'calc-comp-stats-lista' },
-            el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'HP:'), el('b', {}, String(m.stats100.hp))),
-            el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'ATK:'), el('b', {}, String(m.stats100.atk))),
-            el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'DEF:'), el('b', {}, String(m.stats100.def))),
-            el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPA:'), el('b', {}, String(m.stats100.spAtk))),
-            el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPD:'), el('b', {}, String(m.stats100.spDef))),
-            el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPE:'), el('b', {}, String(m.stats100.speed)))
+            el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'HP:'), el('b', {}, sm.hp.toLocaleString('pt-BR'))),
+            el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'ATK:'), el('b', {}, sm.atk.toLocaleString('pt-BR'))),
+            el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'DEF:'), el('b', {}, sm.def.toLocaleString('pt-BR'))),
+            el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPA:'), el('b', {}, sm.spAtk.toLocaleString('pt-BR'))),
+            el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPD:'), el('b', {}, sm.spDef.toLocaleString('pt-BR'))),
+            el('div', { class: 'calc-comp-stat-item' }, el('span', {}, 'SPE:'), el('b', {}, sm.speed.toLocaleString('pt-BR')))
           )
         );
       });
@@ -514,7 +632,7 @@ function desenharSimulador() {
   }
 
   renderizarPesosStats('#calc-sim-pesos', {
-    speciesId: esp.id,
+    speciesId: formaAlvo.speciesId,
     quality: sim.qualidade,
     potencia: sim.potencia,
     shiny: sim.shiny,
@@ -760,6 +878,49 @@ function inicializarCalculadoraUI() {
     }
   });
 
+  $('#calc-sim-nivel-atual')?.addEventListener('input', (e) => {
+    const val = Number(e.target.value);
+    if (val >= 1) {
+      calculadora.simulador.nivelAtual = Math.min(500000, Math.round(val));
+      desenharSimulador();
+    }
+  });
+
+  $('#calc-sim-pve-atual')?.addEventListener('input', (e) => {
+    calculadora.simulador.poderPveAtual = e.target.value;
+    desenharSimulador();
+  });
+
+  $('#calc-sim-nivel')?.addEventListener('input', (e) => {
+    const val = Number(e.target.value);
+    if (val >= 1) {
+      calculadora.simulador.nivel = Math.min(500000, Math.round(val));
+      desenharSimulador();
+    }
+  });
+
+  $('#calc-sim-evoluir')?.addEventListener('change', (e) => {
+    calculadora.simulador.evoluir = e.target.checked;
+    desenharSimulador();
+  });
+
+  $('#calc-sim-meu-pokemon')?.addEventListener('change', (e) => {
+    calculadora.simulador.meuPokemonUid = e.target.value;
+    desenharSimulador();
+  });
+
+  $('#calc-sim-meu-pve')?.addEventListener('input', (e) => {
+    calculadora.simulador.meuPve = e.target.value;
+    desenharSimulador();
+  });
+
+  document.querySelectorAll('#calc-sim-nivel-presets button').forEach((b) => {
+    b.addEventListener('click', (e) => {
+      calculadora.simulador.nivel = Number(e.target.dataset.nivel) || 2000;
+      desenharSimulador();
+    });
+  });
+
   $('#calc-sim-qualidade')?.addEventListener('input', (e) => {
     calculadora.simulador.qualidade = Number(e.target.value);
     desenharSimulador();
@@ -798,6 +959,35 @@ function inicializarCalculadoraUI() {
     for (const k of ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed']) calculadora.simulador.ivs[k] = 32;
     desenharSimulador();
   });
+
+  const aplicarTextoNoSimulador = () => {
+    const txt = $('#calc-sim-colar')?.value || '';
+    const parsed = window.PokemonCalc?.parsearFichaTexto?.(txt);
+    const st = $('#calc-sim-colar-status');
+    if (!parsed) {
+      if (st) st.textContent = 'Cole os IVs ou a ficha do jogo primeiro.';
+      return;
+    }
+    const enc = parsed.encontrados || {};
+    if (enc.especie && parsed.speciesId) calculadora.simulador.speciesId = parsed.speciesId;
+    if (enc.nivel) calculadora.simulador.nivelAtual = parsed.nivel;
+    if (enc.poderPve && parsed.poderPve > 0) calculadora.simulador.poderPveAtual = String(parsed.poderPve);
+    if (enc.qualidade) calculadora.simulador.qualidade = parsed.quality;
+    if (enc.potencia) calculadora.simulador.potencia = parsed.potencia;
+    if (enc.shiny) calculadora.simulador.shiny = parsed.shiny;
+    if (enc.ivs > 0) {
+      calculadora.simulador.ivs = { ...parsed.ivs };
+    }
+    desenharSimulador();
+    if (st) {
+      const resumoIvs = ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed'].map((k) => parsed.ivs[k]).join('/');
+      st.textContent = enc.ivs > 0
+        ? `✅ ${enc.ivs} IV(s) aplicado(s): ${resumoIvs}${enc.poderPve ? ' · PvE lido' : ''}${enc.especie ? ' · ficha aplicada' : ''}`
+        : (enc.especie || enc.poderPve ? '✅ Dados da ficha aplicados!' : '⚠️ Nenhum IV ou dado identificado no texto colado.');
+    }
+  };
+  $('#calc-sim-btn-colar')?.addEventListener('click', aplicarTextoNoSimulador);
+  $('#calc-sim-colar')?.addEventListener('paste', () => setTimeout(aplicarTextoNoSimulador, 20));
 
   $('#calc-btn-abrir-comparador')?.addEventListener('click', () => abrirComparador());
   $('#calc-comparador-fechar')?.addEventListener('click', () => fecharComparador());

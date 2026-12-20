@@ -2,6 +2,16 @@
 // viu (uma vez por versão). Para a próxima atualização: acrescente a versão no topo da lista.
 window.NOVIDADES = [
   {
+    versao: '1.1.0',
+    itens: [
+      ['💎 Farm de Drops na Outland (Aba Captura)', 'Novo modo dedicado para farmar Boss Tokens, Fragmentos e Osso do Sacrifício: escolhe automaticamente rotas seguras 4× (ou 2×) ou um Pokémon específico da Outland, sobe sozinho para o maior degrau desbloqueado ao upar e avisa no Telegram.'],
+      ['📊 Relatório Horário & Coleção no Telegram', 'Resumo por conta e consolidado agora inclui avanço de nível (+X nv), XP para o próximo nível, saldos de Coins/Gemas/Bolas, buffs ativos com tempo restante, status de Top Catch/Sniper e aviso imediato quando um Pokémon vai para a Coleção.'],
+      ['🧮 Nova Calculadora de Status & Compra', 'Simulador direto para projetar qualquer Pokémon do nível atual até o Nv 2.000 (inclusive colando ficha/IVs direto do jogo), comparando o potencial real de PvE e valor de mercado antes de comprar.'],
+      ['⚡ Calibração de Hunts & Shiny/h + Kick', 'Previsões de captura, tempo por Shiny visto e seleção de rotas alinhadas aos dados reais do servidor, além de verificação automática de login/status online das lives na Kick pela extensão.'],
+      ['🧹 Remoção do Painel Local de Celular', 'Removido o servidor local antigo de controle pelo celular, mantendo o foco total na automação e controle via Telegram.']
+    ]
+  },
+  {
     versao: '1.0.0',
     itens: [
       ['🤖 Telegram Interativo, Relatório & Retorno de Compra', 'Relatório periódico automático (rota, gold/h, XP/h, XP p/ próximo nível e raros), aprovação de ofertas do Sniper direto pelo Telegram (botões ou "sim"/"não") com valor estimado, vendas 24h, tipo e retorno de sorteio/compra.'],
