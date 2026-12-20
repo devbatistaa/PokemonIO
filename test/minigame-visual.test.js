@@ -1,12 +1,17 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const MinigameVisual = require('../src/minigame-visual.js');
 
+const userDataDir = process.env.APPDATA
+  ? path.join(process.env.APPDATA, 'pokeidle-central')
+  : path.join(process.env.XDG_CONFIG_HOME || (process.env.HOME ? path.join(process.env.HOME, '.config') : os.tmpdir()), 'pokeidle-central');
+
 test('MinigameVisual decodifica PNG e extrai mscara', (t) => {
-  const mv = new MinigameVisual(path.join(process.env.APPDATA, 'pokeidle-central'));
-  const p133 = path.join(process.env.APPDATA, 'pokeidle-central', 'sprites', '133.txt');
+  const mv = new MinigameVisual(userDataDir);
+  const p133 = path.join(userDataDir, 'sprites', '133.txt');
   if (!fs.existsSync(p133)) return; // pula se ambiente sem cache
 
   const txt = fs.readFileSync(p133, 'utf8');
@@ -24,7 +29,7 @@ test('MinigameVisual decodifica PNG e extrai mscara', (t) => {
 });
 
 test('MinigameVisual reconhece silhueta de Eevee com 100% de preciso', (t) => {
-  const mv = new MinigameVisual(path.join(process.env.APPDATA, 'pokeidle-central'));
+  const mv = new MinigameVisual(userDataDir);
   const eeveePath = 'C:\\Users\\diego\\.gemini\\antigravity\\brain\\356769df-8d3d-4022-af2e-0a85cf2f6586\\scratch\\eevee-sombra.png';
   if (!fs.existsSync(eeveePath)) return;
 
@@ -42,7 +47,7 @@ test('MinigameVisual reconhece silhueta de Eevee com 100% de preciso', (t) => {
 });
 
 test('MinigameVisual reconhece recorte Zoom (template matching)', (t) => {
-  const mv = new MinigameVisual(path.join(process.env.APPDATA, 'pokeidle-central'));
+  const mv = new MinigameVisual(userDataDir);
   mv.carregarCacheDisco();
   if (!mv.index.has(133)) return;
 
@@ -71,7 +76,7 @@ test('MinigameVisual reconhece recorte Zoom (template matching)', (t) => {
 });
 
 test('MinigameVisual reconhece recorte real do servidor (rodada 9060 Beartic)', (t) => {
-  const mv = new MinigameVisual(path.join(process.env.APPDATA, 'pokeidle-central'));
+  const mv = new MinigameVisual(userDataDir);
   mv.carregarCacheDisco();
   if (!mv.index.has(614)) return;
 
