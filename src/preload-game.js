@@ -11,7 +11,7 @@ function motor() {
   const S = (window.__pcMotor = {
     ativo: false,
     regras: [],
-    margemMs: 800,
+    margemMs: 150,
     varreduraSeg: 20,
     ws: null,
     desvio: null,           // Date.now() - servidorAgora
@@ -191,26 +191,13 @@ function motor() {
   let ultimoUsoLojaManualEm = 0;
   function lojaAbertaNoDom() {
     try {
-      const visivel = (el) => {
-        if (!el) return false;
-        const st = window.getComputedStyle(el);
-        if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') return false;
-        const r = el.getBoundingClientRect();
-        return r.width > 0 && r.height > 0;
-      };
-      const modais = document.querySelectorAll('[role="dialog"], .modal, [class*="modal"]');
-      for (const m of modais) {
-        if (!visivel(m)) continue;
-        const txt = (m.querySelector('h1, h2, h3, [class*="title"], [class*="header"]')?.textContent || m.textContent || '').slice(0, 120);
-        if (/\b(loja|mercado|market|shop|pok[eé]\s*mart|meus\s+an[uú]ncios)\b/i.test(txt)) return true;
-      }
-      const titulos = document.querySelectorAll('h1, h2, h3, [class*="title"], [class*="header"]');
-      for (const h of titulos) {
-        if (h.closest('nav')) continue;
-        if (!visivel(h)) continue;
-        const txt = String(h.textContent || '').trim();
-        if (/^(loja|mercado(\s+da\s+comunidade)?|market|shop|pok[eé]\s*mart|meus\s+an[uú]ncios)$/i.test(txt)) return true;
-      }
+      const titulo = document.querySelector('#modal-titulo');
+      if (!titulo) return false;
+      const st = window.getComputedStyle(titulo);
+      if (st.display === 'none' || st.visibility === 'hidden') return false;
+      const r = titulo.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return false;
+      return /mercado da comunidade/i.test(String(titulo.textContent || ''));
     } catch { }
     return false;
   }
@@ -218,7 +205,7 @@ function motor() {
   let cacheLojaDomVal = false;
   function usuarioNaLojaOuMercado() {
     const agora = Date.now();
-    if (agora - ultimoUsoLojaManualEm < 25_000) return true;
+    if (agora - ultimoUsoLojaManualEm < 4_000) return true;
     if (agora - cacheLojaDomEm < 700) return cacheLojaDomVal;
     cacheLojaDomEm = agora;
     cacheLojaDomVal = lojaAbertaNoDom();
@@ -305,7 +292,11 @@ function motor() {
     if (p.campo && typeof p.campo === 'object') amostrar('campoKeys', Object.keys(p.campo));
     registrarSondaMob(mobsRecebidos);
     anotarCaidos(mobsRecebidos);
+    atualizarMobsTorre(mobsRecebidos);
     if (t === 'batalha' && Array.isArray(p.ev)) for (const e of p.ev) if (e) aoEventoBatalha(e);
+    if (perfil.torre && ROTINAS.torreAutoTrocar && (mobsRecebidos || t === 'batalha' || (est && 'torre' in est))) {
+      avaliarTrocaPokemonTorre();
+    }
 
     // Bônus Twitch/Kick armazenado no estado local
     const tw = (est && est.twitch) ?? p.twitch;
@@ -342,12 +333,27 @@ function motor() {
           id: it.id, name: it.name || it.nome || '', icon: it.icon || '', category: it.category || it.categoria || ''
         })));
       }
+      if (p.bosses) perfil.bossesCatalogo = p.bosses;
       status();
       if (S.ativo) setTimeout(varrer, 500);
       return;
     }
 
+    if (t === 'torre' && p.info && typeof p.info === 'object') {
+      perfil.torreInfo = p.info;
+    }
+    if (t === 'pvp') {
+      perfil.pvp = { ...(perfil.pvp || {}), ...p, atualizadoEm: Date.now() };
+    }
+    if (t === 'raid') {
+      perfil.raid = { ...(perfil.raid || {}), ...p, atualizadoEm: Date.now() };
+    }
+    if (t === 'showdown') {
+      perfil.showdown = { ...(perfil.showdown || {}), ...p, atualizadoEm: Date.now() };
+    }
+
     if (t === 'market' || t.startsWith('market.') || t.startsWith('market')) return aoMercado(p);
+    if (t === 'mktSorteio' || t === 'marketComprado') return tratarEventoSorteio(t, p);
 
     // Avisos do jogo (notificações de sorteio, entrada ou recusa)
     if (t === 'aviso' || t === 'alerta' || t === 'notificacao' || t === 'toast') {
@@ -376,16 +382,9 @@ function motor() {
     if (t === 'batalha' && Array.isArray(p.ev)) {
       for (const e of p.ev) {
         if (!e) continue;
-        if (String(e.k || e.t || '') === 'marketComprado') {
-          const d = S.ultimoDisparo;
-          const texto = d ? `Comprado: ${d.qtd}× ${d.nome} por ${preco(d.preco)} ${rotuloMoeda(d.moeda)}${d.qtd > 1 ? ' cada' : ''}` : (e.descricao || 'Compra confirmada');
-          log('comprado', texto, d ? { id: d.id } : {});
-          if (d) fecharSorteio(d.id, 'ganhou', e.descricao || '', { total: Number(e.total) > 0 ? Number(e.total) : undefined });
-          if (d && d.regraId && Date.now() - d.em < 25000) {
-            postar('comprado', { regraId: d.regraId, qtd: d.qtd });
-            const rUsada = regrasEmJogo().find((x) => x.id === d.regraId);
-            if (rUsada && rUsada.tipo === 'flip') setTimeout(() => enviar({ t: 'market.meus' }), 1200);
-          }
+        const ek = String(e.k || e.t || '');
+        if (ek === 'mktSorteio' || ek === 'marketComprado') {
+          tratarEventoSorteio(ek, e);
         }
       }
     }
@@ -417,6 +416,14 @@ function motor() {
 
     lerAtivo(est);
     lerEstoque(est);
+    if ('prey' in est && est.prey && typeof est.prey === 'object') perfil.prey = est.prey;
+    if (est.automation && 'preyCartela2' in est.automation) {
+      perfil.preyCartela2 = Number(est.automation.preyCartela2) > 0;
+    }
+    if ('torre' in est) {
+      perfil.torre = est.torre || null;
+      if (!perfil.torre) mobsVivosTorre.clear();
+    }
     if ('outlandTier' in est) perfil.outlandTier = Number(est.outlandTier) || 0;
     if (est.noCentro === true || est.huntSlug === 'centro_pokemon') perfil.huntSlug = 'centro_pokemon';
     else if (est.huntSlug) {
@@ -742,6 +749,178 @@ function motor() {
   // #8479…), renumeração da Outland legada para #2001+, looktypes do lab, auditoria dos atributos base e as
   // variantes da Outland herdando os atributos da espécie-base. Os módulos de /shared são os do próprio jogo.
   // Sem as formas e sem a renumeração, hunts com espécies novas davam erro no cálculo e sumiam da aba.
+    // ---------------------------------------------------------- Troca Automática por Vantagem na Torre Eterna
+    const ROTINAS = { torreAutoTrocar: true };
+    const mobsVivosTorre = new Map();
+    let ultimaTrocaTorreEm = 0;
+    let ultimaTrocaTorreId = 0;
+
+    const TABELA_TIPOS_TORRE = {
+      NORMAL: { ROCK: 0.5, GHOST: 0, STEEL: 0.5 },
+      FIRE: { FIRE: 0.5, WATER: 0.5, GRASS: 2, ICE: 2, BUG: 2, ROCK: 0.5, DRAGON: 0.5, STEEL: 2 },
+      WATER: { FIRE: 2, WATER: 0.5, GRASS: 0.5, GROUND: 2, ROCK: 2, DRAGON: 0.5 },
+      ELECTRIC: { WATER: 2, ELECTRIC: 0.5, GRASS: 0.5, GROUND: 0, FLYING: 2, DRAGON: 0.5 },
+      GRASS: { FIRE: 0.5, WATER: 2, GRASS: 0.5, POISON: 0.5, GROUND: 2, FLYING: 0.5, BUG: 0.5, ROCK: 2, DRAGON: 0.5, STEEL: 0.5 },
+      ICE: { FIRE: 0.5, WATER: 0.5, GRASS: 2, ICE: 0.5, GROUND: 2, FLYING: 2, DRAGON: 2, STEEL: 0.5 },
+      FIGHTING: { NORMAL: 2, ICE: 2, POISON: 0.5, FLYING: 0.5, PSYCHIC: 0.5, BUG: 0.5, ROCK: 2, GHOST: 0, DARK: 2, STEEL: 2, FAIRY: 0.5 },
+      POISON: { GRASS: 2, POISON: 0.5, GROUND: 0.5, ROCK: 0.5, GHOST: 0.5, STEEL: 0, FAIRY: 2 },
+      GROUND: { FIRE: 2, ELECTRIC: 2, GRASS: 0.5, POISON: 2, FLYING: 0, BUG: 0.5, ROCK: 2, STEEL: 2 },
+      FLYING: { ELECTRIC: 0.5, GRASS: 2, FIGHTING: 2, BUG: 2, ROCK: 0.5, STEEL: 0.5 },
+      PSYCHIC: { FIGHTING: 2, POISON: 2, PSYCHIC: 0.5, DARK: 0, STEEL: 0.5 },
+      BUG: { FIRE: 0.5, GRASS: 2, FIGHTING: 0.5, POISON: 0.5, FLYING: 0.5, PSYCHIC: 2, GHOST: 0.5, DARK: 2, STEEL: 0.5, FAIRY: 0.5 },
+      ROCK: { FIRE: 2, ICE: 2, FIGHTING: 0.5, GROUND: 0.5, FLYING: 2, BUG: 2, STEEL: 0.5 },
+      GHOST: { NORMAL: 0, PSYCHIC: 2, GHOST: 2, DARK: 0.5 },
+      DRAGON: { DRAGON: 2, STEEL: 0.5, FAIRY: 0 },
+      DARK: { FIGHTING: 0.5, PSYCHIC: 2, GHOST: 2, DARK: 0.5, FAIRY: 0.5 },
+      STEEL: { FIRE: 0.5, WATER: 0.5, ELECTRIC: 0.5, ICE: 2, ROCK: 2, STEEL: 0.5, FAIRY: 2 },
+      FAIRY: { FIRE: 0.5, FIGHTING: 2, POISON: 0.5, DRAGON: 2, DARK: 2, STEEL: 0.5 }
+    };
+    const DIAGONAL_TIPOS_TORRE = {
+      FIRE: 0.5, WATER: 0.5, ELECTRIC: 0.5, GRASS: 0.5, ICE: 0.5, POISON: 0.5, PSYCHIC: 0.5, DARK: 0.5, STEEL: 0.5,
+      GHOST: 2, DRAGON: 2
+    };
+
+    const extrairTiposEntidade = (obj) => {
+      if (!obj) return [];
+      const diretos = Array.isArray(obj.tipos) ? obj.tipos
+        : (Array.isArray(obj.types) ? obj.types : [obj.type1, obj.type2]);
+      const limpos = diretos
+        .map((t) => (typeof t === 'string' ? t : t?.type || t?.name || '').trim().toUpperCase())
+        .filter(Boolean);
+      if (limpos.length) return limpos;
+      const spId = primeiroNumero(obj.speciesId, obj.especieId, obj.pokeId, obj.especie_id);
+      if (spId && tiposDasEspecies?.has(spId)) {
+        return (tiposDasEspecies.get(spId).tipos || []).map((t) => String(t).toUpperCase()).filter(Boolean);
+      }
+      return [];
+    };
+
+    const multTipoTorre = (atq, def1, def2) => {
+      const tab = (dadosHunts.tabelaTipos && Object.keys(dadosHunts.tabelaTipos).length) ? dadosHunts.tabelaTipos : TABELA_TIPOS_TORRE;
+      const a = String(atq || '').toUpperCase();
+      if (!a || !def1) return 1;
+      const linha = tab[a] || {};
+      const contra = (d) => {
+        const u = String(d || '').toUpperCase();
+        if (!u) return 1;
+        return u === a ? (DIAGONAL_TIPOS_TORRE[a] ?? 1) : (linha[u] ?? 1);
+      };
+      let v = contra(def1);
+      if (def2 && def2 !== def1) v *= contra(def2);
+      return v;
+    };
+
+    function atualizarMobsTorre(mobs) {
+      if (!perfil.torre) {
+        if (mobsVivosTorre.size) mobsVivosTorre.clear();
+        return;
+      }
+      if (!Array.isArray(mobs)) return;
+      const agora = Date.now();
+      for (const m of mobs) {
+        if (!m || m.s == null) continue;
+        const slot = Number(m.s);
+        if (Number(m.xr) > 0 || (m.hp != null && Number(m.hp) <= 0)) {
+          mobsVivosTorre.delete(slot);
+        } else {
+          mobsVivosTorre.set(slot, { ...m, slot, em: agora });
+        }
+      }
+    }
+
+    function atualizarMobTorreSpawn(e) {
+      if (!perfil.torre || !e) return;
+      const slot = e.slot ?? e.s ?? e.pokemon?.s ?? e.pokemon?.slot;
+      if (slot == null) return;
+      const dadosMob = e.pokemon ? { ...e, ...e.pokemon } : e;
+      mobsVivosTorre.set(Number(slot), { ...dadosMob, slot: Number(slot), em: Date.now() });
+    }
+
+    function avaliarTrocaPokemonTorre() {
+      if (!perfil.torre || !ROTINAS.torreAutoTrocar) return;
+      if (!tiposDasEspecies && typeof fetch === 'function') {
+        carregarTipos().then(() => avaliarTrocaPokemonTorre()).catch(() => {});
+      }
+      const agora = Date.now();
+      if (agora - ultimaTrocaTorreEm < 1800) return;
+
+      const vivos = pokemonsDaConta().filter((pk) => {
+        if (!pk || pk.id == null || !naEquipe(pk)) return false;
+        const hp = primeiroNumero(pk.hp, pk.hpAtual, pk.vida);
+        return hp == null || hp > 0;
+      });
+      if (vivos.length < 2) return;
+
+      for (const [slot, reg] of mobsVivosTorre) {
+        if (agora - (reg.em || 0) > 120_000) mobsVivosTorre.delete(slot);
+      }
+      const inimigos = [...mobsVivosTorre.values()]
+        .filter((m) => !(Number(m.xr) > 0) && (m.hp == null || Number(m.hp) > 0))
+        .map((m) => ({
+          chefe: Boolean(m.chefe || m.boss || m.isBoss),
+          tipos: extrairTiposEntidade(m),
+          nome: m.nome || m.name || ''
+        }))
+        .filter((m) => m.tipos.length > 0);
+      if (!inimigos.length) return;
+
+      const servidorAtivoId = Number(ativoDaConta() || ativo.id || 0);
+      const ativoId = (ultimaTrocaTorreId && agora - ultimaTrocaTorreEm < 8000) ? ultimaTrocaTorreId : servidorAtivoId;
+      const maxNivel = Math.max(1, ...vivos.map((p) => Number(p.level ?? p.nivel ?? p.lvl) || 1));
+
+      const avaliados = vivos.map((pk) => {
+        const defTipos = extrairTiposEntidade(pk);
+        const spId = primeiroNumero(pk.speciesId, pk.especieId, pk.pokeId, pk.especie_id);
+        const esp = spId ? tiposDasEspecies?.get(spId) : null;
+        const ataquesRaw = Array.isArray(pk.attacks) ? pk.attacks : (Array.isArray(esp?.attacks) ? esp.attacks : []);
+        const atqSet = new Set([
+          ...ataquesRaw.map((a) => String(typeof a === 'string' ? a : (a?.type || '')).trim().toUpperCase()).filter(Boolean),
+          ...defTipos
+        ]);
+        if (!atqSet.size) atqSet.add('NORMAL');
+
+        let soma = 0;
+        let pesoTot = 0;
+        let melhorMult = 1;
+        for (const m of inimigos) {
+          let bestOff = 0.25;
+          for (const atq of atqSet) {
+            const mult = multTipoTorre(atq, m.tipos[0], m.tipos[1]);
+            const comStab = defTipos.includes(atq) ? mult * 1.15 : mult;
+            if (comStab > bestOff) bestOff = comStab;
+            if (mult > melhorMult) melhorMult = mult;
+          }
+          let worstDef = 1;
+          if (defTipos.length) {
+            worstDef = 0.25;
+            for (const mt of m.tipos) {
+              const md = multTipoTorre(mt, defTipos[0], defTipos[1]);
+              if (md > worstDef) worstDef = md;
+            }
+          }
+          const peso = m.chefe ? 1.6 : 1;
+          soma += (bestOff / Math.max(0.45, Math.sqrt(Math.max(0.25, worstDef)))) * peso;
+          pesoTot += peso;
+        }
+        const nv = Math.max(1, Number(pk.level ?? pk.nivel ?? pk.lvl) || 1);
+        const score = (soma / Math.max(1, pesoTot)) * (0.75 + 0.25 * (nv / maxNivel));
+        return { pk, id: Number(pk.id), score, melhorMult };
+      }).sort((a, b) => b.score - a.score);
+
+      const melhor = avaliados[0];
+      const atual = avaliados.find((x) => x.id === ativoId);
+      const deveTrocar = !atual || (melhor.id !== atual.id && melhor.score >= atual.score * 1.18);
+      if (!deveTrocar) return;
+
+      if (enviar({ t: 'team.active', pokemonId: melhor.id })) {
+        ultimaTrocaTorreEm = agora;
+        ultimaTrocaTorreId = melhor.id;
+        ativo.id = melhor.id;
+        const multFmt = melhor.melhorMult >= 2 ? `${melhor.melhorMult}×` : 'melhor cobertura';
+        log('info', `🗼 [Torre] Trocou para ${nomeDoPokemon(melhor.pk)} (${multFmt} contra os inimigos do andar ${perfil.torre?.andar || '?'}).`);
+      }
+    }
+
   let tiposDasEspecies = null;
   async function carregarTipos() {
     if (tiposDasEspecies) return tiposDasEspecies;
@@ -1065,6 +1244,11 @@ function motor() {
 
     // HP do nosso pokémon: o golpe do selvagem traz o HP que sobrou no alvo (o nosso).
     if (k === 'ataque' && e.por === 'selvagem' && typeof e.hpAlvo === 'number') ativo.hp = e.hpAlvo;
+    if (k === 'ataque' && e.por !== 'selvagem' && typeof e.hpAlvo === 'number' && e.hpAlvo <= 0) {
+      const slotAlvo = e.slot ?? e.s;
+      if (slotAlvo != null) mobsVivosTorre.delete(Number(slotAlvo));
+    }
+    if (k === 'spawn' && perfil.torre) atualizarMobTorreSpawn(e);
     if (k === 'levelup' && e.quem === 'pokemon' && (e.id == null || e.id === ativo.id) && typeof e.level === 'number') {
       ativo.nivel = e.level;
       postar('levelup', { id: e.id || ativo.id, nivel: e.level, quem: e.quem });
@@ -1075,6 +1259,15 @@ function motor() {
       if (e.ballId != null) T.gastos.porBola[e.ballId] = (T.gastos.porBola[e.ballId] || 0) + 1;
     }
     if (k === 'morte' && e.quem === 'selvagem' && e.slot != null && !e.safari) anotarCaidos([{ s: e.slot, xr: 30000 }]);
+    if ((k === 'morte' || k === 'kill' || k === 'derrota' || k === 'monstro_morto') && (!e.quem || e.quem === 'selvagem')) {
+      const slotMorreu = e.slot ?? e.s;
+      if (slotMorreu != null) mobsVivosTorre.delete(Number(slotMorreu));
+    }
+    if (k === 'morte' && e.quem === 'jogador' && perfil.torre) {
+      const pkMorreu = acharPokemonPorIdEstado(e.id || ativo.id);
+      if (pkMorreu) pkMorreu.hp = 0;
+      if ((e.id || ativo.id) === ativo.id) ativo.hp = 0;
+    }
     if (k === 'bola') aoResultadoBola(e);
     if (k === 'bola' && e.ballId != null) {
       estoque.ultimaBola = Number(e.ballId);
@@ -1097,6 +1290,16 @@ function motor() {
       const v = Number(e.qtd || e.valor || e.xp || 0);
       if (v > 0 && (e.tipo === 'treinador' || e.dest === 'treinador')) { if (!perfil.evXp) T.xpTreinador += v; }
       else if (v > 0) T.xpPokemon += v;
+    } else if (k === 'preyRoletou' || k === 'preyEscolheu') {
+      if (e.cartela != null && e.c) {
+        if (!perfil.prey || typeof perfil.prey !== 'object') perfil.prey = { dia: e.dia || '', cartelas: [] };
+        if (!Array.isArray(perfil.prey.cartelas)) perfil.prey.cartelas = [];
+        perfil.prey.cartelas[Number(e.cartela)] = e.c;
+      }
+    } else if (k === 'torreFim') {
+      perfil.torre = null;
+      mobsVivosTorre.clear();
+      if (perfil.torreInfo) perfil.torreInfo = { ...perfil.torreInfo, ativa: false, usadaHoje: true };
     } else if (k === 'drop' || k === 'item') {
       classificarDrop(e, Number(e.qtd || e.quantidade || 1));
     }
@@ -1178,8 +1381,8 @@ function motor() {
           log('info', `${d.nome}: servidor pediu aguardar liberação (${motivo}); tentando novamente em 450 ms...`, { id: d.id });
           setTimeout(() => {
             if (!S.ws || S.ws.readyState !== 1) return;
-            enviar({ t: 'market.comprar', id: d.id, qtd: d.qtd, preco: d.preco, moeda: d.moeda });
-          }, 450);
+            enviar({ t: 'market.comprar', id: d.id, qtd: d.qtd, preco: d.preco, moeda: d.moeda, sorteioUi: 1 });
+          }, 250);
           return;
         }
         const idAlvo = Number(p.id || p.anuncioId || p.offerId || d.id);
@@ -1429,6 +1632,7 @@ function motor() {
       potencia: Number(a.potencia || ficha.potencia || 1),
       nota: notaBruta == null ? null : Number(notaBruta),
       vendedor: String(a.vendedor || a.seller || a.autor || a.dono || a.nick || a.nomeVendedor || '').trim(),
+      eu: Boolean(a.eu || a.meu),
       aberto: !(a.estado && a.estado !== 'aberto') && !a.comprador
     };
   }
@@ -1805,6 +2009,7 @@ function motor() {
     for (const bruto of lista) {
       const an = lerAnuncio(bruto);
       if (!an.id || !an.aberto) continue;
+      if (an.eu || (perfil.nick && an.vendedor && norm(an.vendedor) === norm(perfil.nick))) continue;
       const existente = S.ofertas.get(an.id);
       if (existente) {
         if (existente.estado === 'sem_saldo' && agora - existente.em > 30_000) {
@@ -1952,6 +2157,61 @@ function motor() {
   // ---------------------------------------------------------- Histórico de sorteios
   const sorteios = new Map(); // offerId -> registro
 
+  function tratarEventoSorteio(kind, e = {}) {
+    const id = Number(e.id || e.anuncioId || e.offerId || (S.ultimoDisparo && S.ultimoDisparo.id) || 0);
+    if (kind === 'marketComprado') {
+      const d = (id && S.ultimoDisparo?.id === id) ? S.ultimoDisparo : S.ultimoDisparo;
+      const regSort = id ? sorteios.get(id) : null;
+      const nome = regSort?.nome || d?.nome || e.descricao || 'Oferta';
+      const qtd = Math.max(1, Number(e.qtd) || regSort?.qtd || d?.qtd || 1);
+      const precoUn = regSort?.preco || d?.preco || 0;
+      const moeda = regSort?.moeda || d?.moeda || 'gold';
+      const texto = precoUn > 0
+        ? `Comprado: ${qtd}× ${nome} por ${preco(precoUn)} ${rotuloMoeda(moeda)}${qtd > 1 ? ' cada' : ''}`
+        : (e.descricao || `Comprado: ${nome}`);
+      log('comprado', texto, id ? { id } : {});
+      if (id) fecharSorteio(id, 'ganhou', e.descricao || 'Compra confirmada', { total: Number(e.total) > 0 ? Number(e.total) : undefined, qtd });
+      const regraId = regSort?.regraId || (d && Date.now() - d.em < 90_000 ? d.regraId : null);
+      if (regraId) {
+        postar('comprado', { regraId, qtd, id, nome });
+        const rUsada = regrasEmJogo().find((x) => x.id === regraId);
+        if (rUsada && rUsada.tipo === 'flip') setTimeout(() => enviar({ t: 'market.meus' }), 1200);
+      }
+      return;
+    }
+    if (kind === 'mktSorteio') {
+      if (!id) return;
+      if (e.fase === 'entrou') {
+        const reg = sorteios.get(id);
+        if (reg) {
+          reg.tipo = 'sorteio';
+          const ate = Number(e.sorteioAte || e.fechaEm || 0);
+          if (ate > 0) {
+            clearTimeout(reg.timer);
+            const esperaMs = Math.max(10_000, (ate - agoraServidor()) + 15_000);
+            reg.timer = setTimeout(() => fecharSorteio(id, 'sem resposta', 'Sem resposta do servidor após fim do sorteio'), esperaMs);
+          }
+          if (!reg.entrouNotificado) {
+            reg.entrouNotificado = true;
+            log('info', `🎲 Entrou no sorteio de ${reg.nome}. Aguardando resultado...`, { id });
+          }
+        }
+        return;
+      }
+      if (e.fase === 'fim') {
+        if (e.ok) {
+          tratarEventoSorteio('marketComprado', { ...e, id });
+        } else if (e.perdeu) {
+          fecharSorteio(id, 'perdeu', e.msg || 'Não contemplado no sorteio');
+        } else {
+          const motivo = e.msg || e.chave || 'Recusado no sorteio';
+          fecharSorteio(id, 'recusado', motivo);
+          log('recusado', `${sorteios.get(id)?.nome || `#${id}`}: ${motivo}`, { id });
+        }
+      }
+    }
+  }
+
   function tratarAvisoMercado(msg, dados = {}) {
     const texto = String(msg || dados.msg || dados.mensagem || dados.texto || '');
     if (!texto) return;
@@ -1964,14 +2224,7 @@ function motor() {
       if (id) fecharSorteio(id, 'perdeu', texto || 'Sorteio não contemplado');
     }
     if (/marketComprado|compra realizada|comprou com sucesso|venceu o sorteio|ganhou o sorteio/i.test(texto) || dados.k === 'marketComprado') {
-      const d = S.ultimoDisparo;
-      const id = Number(dados.id || (d && d.id));
-      if (id) fecharSorteio(id, 'ganhou', dados.descricao || texto || 'Compra confirmada');
-      if (d && d.regraId && Date.now() - d.em < 25000) {
-        postar('comprado', { regraId: d.regraId, qtd: d.qtd });
-        const rUsada = regrasEmJogo().find((x) => x.id === d.regraId);
-        if (rUsada && rUsada.tipo === 'flip') setTimeout(() => enviar({ t: 'market.meus' }), 1200);
-      }
+      tratarEventoSorteio('marketComprado', { ...dados, descricao: dados.descricao || texto });
     }
   }
 
@@ -2046,7 +2299,7 @@ function motor() {
         const r = S.regras.find((x) => x.id === regra.id);
         if (!r || !r.ativa) { reg.estado = 'cancelado'; return; }
       }
-      const ok = enviar({ t: 'market.comprar', id: an.id, qtd, preco: an.preco, moeda: an.moeda });
+      const ok = enviar({ t: 'market.comprar', id: an.id, qtd, preco: an.preco, moeda: an.moeda, sorteioUi: 1 });
       reg.estado = ok ? 'disparado' : 'falhou';
       if (ok) reg.disparadoEm = Date.now();
       if (!ok) { log('erro', `Sem conexão para comprar ${an.nome}.`, { id: an.id }); return; }
@@ -2087,7 +2340,7 @@ function motor() {
     if (!S.ativo || !S.ws || S.ws.readyState !== 1) return;
     if (usuarioNaLojaOuMercado()) return;
     enviar({ t: 'market.meus' });
-    if (regrasAtivas('item').length) enviar({ t: 'market.itens' });
+    if (regrasAtivas('item').length) enviar({ t: 'market.itens', elementos: [], categoria: '' });
     const regrasPokeEFlip = [...regrasAtivas('pokemon'), ...regrasAtivas('flip')];
     const pedidosUnicos = [];
     const chavesVistas = new Set();
@@ -2102,17 +2355,26 @@ function motor() {
       const temGold = Number(r.maxGold) > 0;
       const temGemas = Number(r.maxGemas) > 0;
       const moedaFiltro = (temGold && !temGemas) ? 'gold' : (temGemas && !temGold) ? 'orb' : '';
+      const precoMaxFiltro = moedaFiltro === 'gold'
+        ? String(Math.floor(Number(r.maxGold)))
+        : (moedaFiltro === 'orb' ? String(Math.floor(Number(r.maxGemas))) : '');
       const tiposFiltro = !ehFlip
         ? (Array.isArray(r.tiposPokemon)
             ? r.tiposPokemon.map((t) => String(t || '').trim().toUpperCase()).filter(Boolean)
             : (r.tipoPokemon ? [String(r.tipoPokemon).trim().toUpperCase()] : []))
         : [];
       const elementos = tiposFiltro.length === 1 ? tiposFiltro : [];
-      const consultas = [
-        { ordem: 'recentes', pagina: 0 },
-        { ordem: 'recentes', pagina: 1 },
-        { ordem: 'preco', pagina: 0 }
-      ];
+      const buscaGenerica = !espId && !busca;
+      const consultas = buscaGenerica
+        ? [
+            { ordem: 'recentes', pagina: 0 },
+            { ordem: 'recentes', pagina: 1 },
+            { ordem: 'baratos', pagina: 0 }
+          ]
+        : [
+            { ordem: 'recentes', pagina: 0 },
+            { ordem: 'baratos', pagina: 0 }
+          ];
       for (const { ordem, pagina } of consultas) {
         const payload = {
           t: 'market.listar',
@@ -2122,6 +2384,7 @@ function motor() {
           busca,
           criterios: [],
           elementos,
+          tiposUnidos: true,
           categoria: '',
           soShiny: Boolean(!ehFlip && r.soShiny),
           soP5: Boolean(!ehFlip && r.soP5),
@@ -2135,6 +2398,8 @@ function motor() {
           ivMin: ehFlip ? '' : faixa(r.ivMin), ivMax: ehFlip ? '' : faixa(r.ivMax),
           qualidadeMin: ehFlip ? '' : faixa(r.qualidadeMin), qualidadeMax: ehFlip ? '' : faixa(r.qualidadeMax),
           notaMin: ehFlip ? '' : faixa(r.notaMin), notaMax: ehFlip ? '' : faixa(r.notaMax),
+          precoMin: '',
+          precoMax: ehFlip ? '' : precoMaxFiltro,
           pagina,
           especieId: espId
         };
@@ -2569,15 +2834,74 @@ function motor() {
         return mandar({ t: 'centro.ir' }, 'foi ao Centro Pokémon');
       case 'curar':
         return mandar({ t: 'centro.curar' }, 'curou os pokémons no Centro Pokémon');
+      case 'preyRoletar':
+        return mandar({ t: 'prey.roletar', cartela: Number(p.cartela) || 0, categoria: 'tudo', dia: String(p.dia || ''), n: 0 },
+          `roletou cartela ${Number(p.cartela || 0) + 1} do Prey`);
+      case 'preyEscolher':
+        if (!(Number(p.pk) > 0)) return falha('Pokémon do Prey inválido.');
+        return mandar({ t: 'prey.escolher', cartela: Number(p.cartela) || 0, dia: String(p.dia || ''), pk: Number(p.pk) },
+          `escolheu Pokémon #${Number(p.pk)} na cartela ${Number(p.cartela || 0) + 1} do Prey`);
+      case 'torreInfo':
+        if (!enviar({ t: 'torre.info' })) return falha('Conta sem conexão com o jogo.');
+        return { ok: true, motivo: null };
+      case 'torreEntrar':
+        return mandar({ t: 'torre.entrar', alvo: Number(p.alvo) || 20 }, `entrou na Torre Eterna (alvo ${Number(p.alvo) || 20})`);
+      case 'torreEscolher': {
+        const msgTorre = { t: 'torre.escolher', opcao: String(p.opcao || 'dano') };
+        if (p.pokemonId != null) msgTorre.pokemonId = Number(p.pokemonId);
+        return mandar(msgTorre, `escolheu ${msgTorre.opcao} na Torre Eterna`);
+      }
+      case 'passeResgatar':
+        return mandar({ t: 'passe.resgatar' }, 'solicitou resgate do Passe Diário');
+      case 'bossAuto':
+        return mandar({ t: 'boss.auto', ativo: Boolean(p.ativo), key: String(p.key || '') },
+          p.ativo ? `ativou Auto-Boss (${p.key})` : 'desativou Auto-Boss');
+      case 'safariEntrar':
+        return mandar({ t: 'safari.entrar', tickets: Math.max(6, Number(p.tickets) || 6) },
+          `entrou no Safari (${Math.max(6, Number(p.tickets) || 6)} tickets)`);
+      case 'misticoEntrar':
+        return mandar({ t: 'mistico.entrar' }, 'entrou no evento Místico');
+      case 'misticoBola':
+        return mandar({ t: 'mistico.bola', ballId: Number(p.ballId) || 4 }, `lançou bola #${Number(p.ballId) || 4} no Místico`);
+      case 'pvpEntrar':
+        return mandar({ t: 'pvp.fila.entrar' }, 'entrou na fila do PvP');
+      case 'pvpSair':
+        return mandar({ t: 'pvp.fila.sair' }, 'saiu da fila do PvP');
+      case 'pvpTimeSalvar':
+        return mandar({ t: 'pvp.time.salvar', pokemonIds: Array.isArray(p.pokemonIds) ? p.pokemonIds.map(Number) : [], casas: p.casas || {} },
+          'atualizou time automático do PvP');
+      case 'raidInscrever':
+        return mandar({ t: 'raid.inscrever' }, 'inscreveu na Raid');
+      case 'raidEquipe':
+        return mandar({ t: 'raid.equipe', pokemonIds: Array.isArray(p.pokemonIds) ? p.pokemonIds.map(Number) : [] },
+          'escalou equipe automática da Raid');
+      case 'showdownInscrever':
+        return mandar({ t: 'showdown.inscrever', id: Number(p.id) || 0 }, 'inscreveu no Showdown');
+      case 'casaUsar':
+        return mandar({ t: 'casa.usar', casaId: p.casaId, usar: p.usar !== false },
+          `${p.usar !== false ? 'ativou' : 'desativou'} casa ${p.casaId}`);
+      case 'pokemonEvoluir':
+        return mandar({ t: 'pokemon.evoluir', pokemonId: Number(p.pokemonId), alvoId: Number(p.alvoId) },
+          `evoluiu Pokémon #${p.pokemonId}`);
+      case 'marketEstender':
+        return mandar({ t: 'market.estender', id: p.id, dias: Number(p.dias) || 1 },
+          `estendeu anúncio #${p.id} por ${Number(p.dias) || 1}d`);
       default:
         return falha('Ação desconhecida.');
     }
   }
 
+  const PRECOS_POCAO_GASTO = { 200: 50, 201: 150, 202: 400, 203: 800, 204: 1500, 70070: 2500 };
+
   // ---------------------------------------------------------- Status e comandos da central
   function status() {
     let agendados = 0;
     for (const o of S.ofertas.values()) if (o.estado === 'agendado') agendados++;
+    let custoConsumiveis = (T.gastos.revives || 0) * 600;
+    for (const [id, qtd] of Object.entries(T.gastos.porPocao || {})) {
+      custoConsumiveis += (Number(qtd) || 0) * (PRECOS_POCAO_GASTO[Number(id)] || 150);
+    }
+    const goldLiquido = T.goldGanho - custoConsumiveis;
     postar('status', {
       tel: {
         inicio: T.inicio,
@@ -2589,6 +2913,8 @@ function motor() {
         xpH: porHora('xp'),
         goldH: porHora('gold'),
         goldGanho: T.goldGanho,
+        goldLiquido,
+        torreTokens: estoqueDe('item', 70000) ?? perfil.torreInfo?.tokens ?? 0,
         xpTreinador: T.xpTreinador,
         xpPokemon: T.xpPokemon,
         xpAtual: perfil.ultimoXp,
@@ -2611,7 +2937,14 @@ function motor() {
         },
         estoque: { pocao: estoque.pocao, bola: estoque.bola },
         gastos: T.gastos,
-        buffs: { xpTr: buffs.xpTr, xpPk: buffs.xpPk, itens: buffs.itens, agoraServidor: agoraServidor() }
+        buffs: {
+          xpTr: buffs.xpTr,
+          xpPk: buffs.xpPk,
+          itens: buffs.itens,
+          agoraServidor: agoraServidor(),
+          twitchBonus: (S.twitch && S.twitch.bonus) || null,
+          kickBonus: (S.kick && S.kick.bonus) || null
+        }
       },
       conectado: Boolean(S.ws && S.ws.readyState === 1),
       captura: {
@@ -2630,7 +2963,34 @@ function motor() {
       diamantes: S.diamantes,
       ativo: S.ativo,
       agendados,
-      huntSlug: perfil.huntSlug
+      huntSlug: perfil.huntSlug,
+      prey: perfil.prey ? {
+        dia: perfil.prey.dia || '',
+        liberadas: perfil.preyCartela2 ? 2 : 1,
+        cartelas: Array.isArray(perfil.prey.cartelas) ? perfil.prey.cartelas : []
+      } : null,
+      torre: perfil.torre || null,
+      torreInfo: perfil.torreInfo || null,
+      extras: {
+        noCentro: Boolean(estadoCompleto?.noCentro),
+        passe: estadoCompleto?.passe || null,
+        boss: estadoCompleto?.boss || null,
+        bosses: perfil.bossesCatalogo || estadoCompleto?.bosses || null,
+        safari: estadoCompleto?.safari || null,
+        mistico: estadoCompleto?.mistico || null,
+        pvp: perfil.pvp || estadoCompleto?.pvp || null,
+        raid: perfil.raid || estadoCompleto?.raid || null,
+        showdown: perfil.showdown || estadoCompleto?.showdown || null,
+        casa: estadoCompleto?.casa ? { lista: estadoCompleto.casa.lista || [], dentro: Boolean(estadoCompleto.casa.dentro) } : null,
+        meusAnuncios: Array.isArray(estadoCompleto?.meusAnuncios) ? estadoCompleto.meusAnuncios : null,
+        pokedexQtd: estadoCompleto?.pokedex && typeof estadoCompleto.pokedex === 'object' ? Object.keys(estadoCompleto.pokedex).length : 0,
+        itensEspeciais: {
+          ticketMistico: estoqueDe('item', 70090) || 0,
+          ticketSafari: estoqueDe('item', 70095) || 0,
+          tokensBoss: estoqueDe('item', 70000) || 0,
+          pedras: { ...(estadoCompleto?.items || itensInventario) }
+        }
+      }
     });
   }
   setInterval(status, 3000);
@@ -2778,6 +3138,12 @@ function motor() {
       if (qtd <= 0) { log('aviso', `${an.nome}: saldo insuficiente para comprar.`, { id: an.id }); return; }
       log('info', `Compra direta pelo catálogo: ${qtd}× ${an.nome}.`, { id: an.id });
       reivindicar(an, { id: 'catalogo_direto', aprovar: false, __aprovado: true }, qtd);
+    } else if (c.tipo === 'rotinas') {
+      ROTINAS.torreAutoTrocar = c.torreAutoTrocar !== false;
+      if (ROTINAS.torreAutoTrocar && perfil.torre) {
+        if (!tiposDasEspecies && typeof fetch === 'function') carregarTipos().then(() => avaliarTrocaPokemonTorre()).catch(() => {});
+        else avaliarTrocaPokemonTorre();
+      }
     } else if (c.tipo === 'pedirControle') {
       controleEnviado = null;
       controleEm = 0;

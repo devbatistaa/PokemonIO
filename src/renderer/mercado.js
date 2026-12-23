@@ -1049,7 +1049,8 @@ function trocarSubabaMercado(subabaNome) {
     precos: $('#subsecao-mercado-precos'),
     meus: $('#subsecao-mercado-meus'),
     radar: $('#subsecao-mercado-radar'),
-    global: $('#subsecao-mercado-global')
+    global: $('#subsecao-mercado-global'),
+    consultor: $('#subsecao-mercado-consultor')
   };
 
   for (const [nome, elSecao] of Object.entries(secoes)) {
@@ -1071,7 +1072,48 @@ function trocarSubabaMercado(subabaNome) {
   } else if (subabaNome === 'global') {
     desenharHistoricoGlobal();
     pedirHistoricoGlobal();
+  } else if (subabaNome === 'consultor') {
+    desenharConsultorMercado();
   }
+}
+
+function desenharConsultorMercado() {
+  const host = $('#mercado-consultor-grid');
+  if (!host) return;
+  const i = Number($('#mercado-conta')?.value) || 0;
+  const c = contas?.[i];
+  const d = window.hunts?.dados?.[i];
+  if (!c?.estado?.conectado || !d?.pokemons?.length) {
+    if (c?.pronta && typeof window.pedirHunts === 'function') window.pedirHunts(i);
+    host.replaceChildren(el('p', { class: 'vazio' }, c?.estado?.conectado ? 'Carregando elenco desta conta… clique novamente em Analisar Carteira em 2s.' : 'Conecte a conta selecionada para analisar a carteira.'));
+    return;
+  }
+  if (!window.AutomacoesExtras) return;
+  const recs = window.AutomacoesExtras.analisarCarteiraMercado(d.pokemons, window.PokemonCalc).slice(0, 60);
+  if (!recs.length) {
+    host.replaceChildren(el('p', { class: 'vazio' }, 'Nenhum Pokémon avaliável encontrado nesta conta.'));
+    return;
+  }
+  const badgeAcao = {
+    anunciar: ['💰 Anunciar', 'on'],
+    sacrificar: ['🔥 Sacrificar', ''],
+    proteger: ['🛡️ Proteger', 'on'],
+    avaliar: ['🔎 Avaliar', '']
+  };
+  host.replaceChildren(...recs.map((r) => {
+    const [rotAcao, cls] = badgeAcao[r.acao] || ['🔎', ''];
+    const precoTxt = r.precoSugeridoCoins
+      ? `~${fmt(r.precoSugeridoCoins)} C${r.precoSugeridoGemas ? ` / ${fmt(r.precoSugeridoGemas)} G` : ''}`
+      : 'Sem referência';
+    return el('div', { class: 'consultor-card' },
+      el('div', { class: 'consultor-topo' },
+        el('strong', {}, `${r.shiny ? '✨ ' : ''}${r.nome} (Nv ${fmt(r.nivel)})`),
+        el('span', { class: `selo ${cls}` }, rotAcao)),
+      el('small', { class: 'nota' }, r.motivo),
+      el('div', { class: 'consultor-preco' },
+        el('span', {}, `Nota: ${r.nota ? r.nota.toFixed(1) : '—'}`),
+        el('b', {}, precoTxt)));
+  }));
 }
 
 function aoAbrirMercado() {
@@ -1173,6 +1215,27 @@ function montarMercado() {
   $('#mercado-meus-atualizar')?.addEventListener('click', () => {
     pedirMeusAnunciosContas();
     desenharMeusAnuncios();
+  });
+
+  $('#mercado-consultor-atualizar')?.addEventListener('click', () => {
+    const i = Number($('#mercado-conta')?.value) || 0;
+    if (typeof window.pedirHunts === 'function') window.pedirHunts(i);
+    setTimeout(desenharConsultorMercado, 300);
+  });
+
+  $('#mercado-estender-btn')?.addEventListener('click', async () => {
+    const i = Number($('#mercado-conta')?.value) || 0;
+    const c = contas?.[i];
+    const anuncios = c?.estado?.extras?.meusAnuncios || c?.mercado?.anuncios || [];
+    const lista = window.AutomacoesExtras?.listarAnunciosParaEstender?.(anuncios) || [];
+    if (!lista.length) {
+      if (typeof window.adicionarLog === 'function') window.adicionarLog(i, { nivel: 'info', msg: '⏳ [Mercado] Nenhum anúncio com menos de 6h restantes.' });
+      return;
+    }
+    for (const a of lista) {
+      await window.executarAcaoJogo?.(i, 'marketEstender', { id: a.id, dias: 1 }, 6000);
+    }
+    if (typeof window.adicionarLog === 'function') window.adicionarLog(i, { nivel: 'sucesso', msg: `⏳ [Mercado] Solicitada extensão (+1d) para ${lista.length} anúncio(s).` });
   });
 
   const fecharVendedores = () => { const m = $('#modal-mercado-vendedores'); if (m) m.hidden = true; };

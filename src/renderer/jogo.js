@@ -1,11 +1,136 @@
 // ------------------------------------------------------------------ 🎮 NEXO Jogo: Gerenciamento dos Webviews das Contas
-// Controla os 4 webviews, áudio, zoom e redimensionamento.
+// Controla os 4 webviews, layouts da grade, zoom adaptativo, áudio e redimensionamento.
+
+let layoutAnteriorAoSolo = '2x2';
+let timerZoomAuto = null;
+
+function obterLayoutAtual() {
+  const bruto = config?.layoutJogo || '2x2';
+  return window.ViewportJogo ? window.ViewportJogo.normalizarLayoutJogo(bruto) : bruto;
+}
+
+function obterDestaqueAtual() {
+  const n = Number(config?.contaDestaqueJogo);
+  return Number.isInteger(n) && n >= 0 && n < 4 ? n : 0;
+}
+
+function aplicarZoomNaConta(conta, i) {
+  if (!conta?.pronta || !conta.webview) return;
+  const auto = config?.zoomAutoJogo !== false;
+  if (auto && window.ViewportJogo) {
+    const ret = conta.webview.getBoundingClientRect();
+    if (ret.width > 20 && ret.height > 20) {
+      const z = window.ViewportJogo.calcularZoomViewportSlot(ret.width, ret.height);
+      if (conta._ultimoZoomAuto !== z) {
+        conta._ultimoZoomAuto = z;
+        conta.webview.setZoomFactor(z);
+      }
+      return;
+    }
+  }
+  conta._ultimoZoomAuto = null;
+  conta.webview.setZoomFactor((config?.zoom && config.zoom[i]) || 1);
+}
+
+function agendarZoomAuto() {
+  clearTimeout(timerZoomAuto);
+  timerZoomAuto = setTimeout(() => {
+    contas.forEach((c, i) => aplicarZoomNaConta(c, i));
+  }, 85);
+}
+
+function desenharBarraLayoutJogo() {
+  const barBtns = $('#jogo-layout-botoes');
+  const focoBox = $('#jogo-foco-contas');
+  const btnZoomAuto = $('#jogo-zoom-auto');
+  const btnCompacto = $('#jogo-barras-compactas');
+  const layout = obterLayoutAtual();
+  const destaque = obterDestaqueAtual();
+  const zoomAuto = config?.zoomAutoJogo !== false;
+  const compacto = Boolean(config?.barrasCompactasJogo);
+
+  if (barBtns && window.ViewportJogo) {
+    barBtns.replaceChildren(...window.ViewportJogo.LAYOUTS_JOGO.map((item) => el('button', {
+      type: 'button',
+      class: 'jogo-layout-btn' + (layout === item.id ? ' on' : ''),
+      title: item.desc,
+      onclick: () => aplicarLayoutJogo(item.id, destaque)
+    }, `${item.icone} ${item.rotulo}`)));
+  }
+
+  const precisaFoco = layout === 'destaque-esq' || layout === 'destaque-topo' || layout === 'solo';
+  if (focoBox) {
+    focoBox.hidden = !precisaFoco;
+    if (precisaFoco) {
+      focoBox.replaceChildren(
+        el('span', { class: 'jogo-foco-lbl' }, layout === 'solo' ? 'Tela:' : 'Destaque:'),
+        ...[0, 1, 2, 3].map((idx) => {
+          const nomeCurto = contas[idx]?.estado?.tel?.nick || config?.contas?.[idx]?.nome || `C${idx + 1}`;
+          return el('button', {
+            type: 'button',
+            class: 'jogo-layout-btn jogo-foco-btn' + (destaque === idx ? ' on' : ''),
+            title: `Colocar ${nomeCurto} em foco`,
+            onclick: () => aplicarLayoutJogo(layout, idx)
+          }, nomeCurto);
+        })
+      );
+    }
+  }
+
+  if (btnZoomAuto) {
+    btnZoomAuto.classList.toggle('on', zoomAuto);
+    btnZoomAuto.textContent = zoomAuto ? '🔍 Zoom Auto' : '🔍 Zoom Manual';
+  }
+  if (btnCompacto) {
+    btnCompacto.classList.toggle('on', compacto);
+  }
+}
+
+function aplicarLayoutJogo(novoLayout = null, destaqueIdx = null, { salvarConfig = true } = {}) {
+  const grade = $('#grade');
+  if (!grade) return;
+  const anterior = obterLayoutAtual();
+  const layout = novoLayout != null
+    ? (window.ViewportJogo ? window.ViewportJogo.normalizarLayoutJogo(novoLayout) : novoLayout)
+    : anterior;
+  if (layout === 'solo' && anterior !== 'solo') {
+    layoutAnteriorAoSolo = anterior;
+  }
+  const destaque = destaqueIdx != null && destaqueIdx >= 0 && destaqueIdx < 4
+    ? Number(destaqueIdx)
+    : obterDestaqueAtual();
+
+  if (config) {
+    config.layoutJogo = layout;
+    config.contaDestaqueJogo = destaque;
+    if (salvarConfig && typeof salvar === 'function') {
+      salvar({ layoutJogo: layout, contaDestaqueJogo: destaque });
+    }
+  }
+
+  grade.classList.remove('layout-2x2', 'layout-colunas', 'layout-linhas', 'layout-destaque-esq', 'layout-destaque-topo', 'solo', 'compacto');
+  grade.classList.add(layout === 'solo' ? 'solo' : `layout-${layout}`);
+  if (config?.barrasCompactasJogo) grade.classList.add('compacto');
+
+  contas.forEach((c, idx) => {
+    c.el.classList.toggle('foco', idx === destaque);
+  });
+
+  desenharBarraLayoutJogo();
+  agendarZoomAuto();
+  garantirVerificacao();
+}
 
 function montarContas() {
   const grade = $('#grade');
   if (!grade) return;
   PARTICOES.forEach((particao, i) => {
-    const webview = el('webview', { src: GAME_URL, partition: particao, allowpopups: true });
+    const webview = el('webview', {
+      src: GAME_URL,
+      partition: particao,
+      allowpopups: true,
+      webpreferences: 'backgroundThrottling=yes'
+    });
     const info = el('span', { class: 'info' }, 'carregando…');
     const tagSniper = el('span', { class: 'tag-sniper' });
     const nome = el('input', { class: 'nome', value: config?.contas?.[i]?.nome || `Conta ${i + 1}`, maxlength: 20 });
@@ -14,22 +139,32 @@ function montarContas() {
       salvar({ contas: lista });
       if (typeof window.atualizarSeletorConta === 'function') window.atualizarSeletorConta();
       if (typeof window.desenharDockContas === 'function') window.desenharDockContas();
+      desenharBarraLayoutJogo();
     });
 
     const zoom = (delta) => {
-      const zAtual = (config.zoom && config.zoom[i]) || 1;
-      const z = Math.min(2, Math.max(0.4, Math.round((zAtual + delta) * 10) / 10));
+      if (config) config.zoomAutoJogo = false;
+      const baseZoom = (config?.zoom && config.zoom[i]) || contas[i]?._ultimoZoomAuto || 1;
+      const z = Math.min(2, Math.max(0.4, Math.round((baseZoom + delta) * 10) / 10));
+      contas[i]._ultimoZoomAuto = null;
       webview.setZoomFactor(z);
-      salvar({ zoom: (config.zoom || [1, 1, 1, 1]).map((v, j) => (j === i ? z : v)) });
+      salvar({ zoomAutoJogo: false, zoom: (config.zoom || [1, 1, 1, 1]).map((v, j) => (j === i ? z : v)) });
+      desenharBarraLayoutJogo();
     };
 
     const botaoSom = el('button', { title: 'Mutar o som deste jogo', onclick: () => definirMudo(i, !(config.mudo || [])[i]) });
+    const btnDestaque = el('button', {
+      title: 'Destacar esta conta no layout 1+3',
+      onclick: () => {
+        const atual = obterLayoutAtual();
+        const alvoLayout = (atual === 'destaque-esq' || atual === 'destaque-topo') ? atual : 'destaque-esq';
+        aplicarLayoutJogo(alvoLayout, i);
+      }
+    }, '★');
     const foco = el('button', { title: 'Tela cheia nesta conta' }, '⤢');
     foco.addEventListener('click', () => {
-      const solo = grade.classList.contains('solo') && cartao.classList.contains('foco');
-      grade.classList.toggle('solo', !solo);
-      contas.forEach((c) => c.el.classList.toggle('foco', !solo && c.el === cartao));
-      garantirVerificacao();
+      const estaSoloFoco = obterLayoutAtual() === 'solo' && obterDestaqueAtual() === i;
+      aplicarLayoutJogo(estaSoloFoco ? layoutAnteriorAoSolo : 'solo', i);
     });
 
     const cartao = el('div', { class: 'conta' },
@@ -48,6 +183,7 @@ function montarContas() {
             else webview.reload();
           }
         }, '↻'),
+        btnDestaque,
         foco),
       webview);
 
@@ -57,12 +193,13 @@ function montarContas() {
     webview.addEventListener('dom-ready', () => {
       conta.pronta = true;
       conta.carregouVisivel = contaVisivel(conta);
-      webview.setZoomFactor(config?.zoom?.[i] || 1);
+      aplicarZoomNaConta(conta, i);
       const silenciar = Boolean(config?.som?.silenciarJogo);
       webview.setAudioMuted(silenciar || Boolean((config?.mudo || [])[i]));
       enviarSniper();
       if (typeof window.enviarCatalogoWebviews === 'function') window.enviarCatalogoWebviews(i);
       if (typeof window.enviarCaptura === 'function') window.enviarCaptura(i);
+      if (typeof window.enviarRotinas === 'function') window.enviarRotinas(i);
       webview.send('central', { tipo: 'pedirLives' });
     });
 
@@ -89,7 +226,32 @@ function montarContas() {
 
     grade.append(cartao);
   });
+
+  $('#jogo-zoom-auto')?.addEventListener('click', () => {
+    const novo = !(config?.zoomAutoJogo !== false);
+    if (config) config.zoomAutoJogo = novo;
+    if (typeof salvar === 'function') salvar({ zoomAutoJogo: novo });
+    desenharBarraLayoutJogo();
+    agendarZoomAuto();
+  });
+
+  $('#jogo-barras-compactas')?.addEventListener('click', () => {
+    const novo = !Boolean(config?.barrasCompactasJogo);
+    if (config) config.barrasCompactasJogo = novo;
+    if (typeof salvar === 'function') salvar({ barrasCompactasJogo: novo });
+    aplicarLayoutJogo(obterLayoutAtual(), obterDestaqueAtual(), { salvarConfig: false });
+  });
+
+  if (typeof ResizeObserver === 'function') {
+    const obs = new ResizeObserver(() => agendarZoomAuto());
+    obs.observe(grade);
+  }
+
+  aplicarLayoutJogo(obterLayoutAtual(), obterDestaqueAtual(), { salvarConfig: false });
 }
+
+window.aplicarLayoutJogo = aplicarLayoutJogo;
+window.desenharBarraLayoutJogo = desenharBarraLayoutJogo;
 
 function desenharSom() {
   const mudo = config?.mudo || [];

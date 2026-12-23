@@ -81,6 +81,14 @@ function notificarTelegramEvento(i, tipo, dados) {
     return;
   }
 
+  if (tipo === 'alertaFarm') {
+    if (tg.notificarAlertasFarm === false) return;
+    window.central.enviarTelegram({
+      texto: `${contaNome} - 🚨 ${dados?.titulo || 'Alerta'}: ${dados?.msg || ''}`
+    });
+    return;
+  }
+
   if (tipo === 'topCatchMarco') {
     if (tg.notificarTopCatchMarcos === false) return;
     const total = Number(dados?.total) || 0;
@@ -224,9 +232,29 @@ function aoMotor(i, tipo, dados) {
     const prevAtivoNivel = Number(conta.estado?.tel?.ativo?.nivel) || 0;
     const prevNivelTr = Number(conta.estado?.tel?.nivel) || 0;
     conta.estado = { ...dados, recebidoEm: Date.now() };
+    if (dados.conectado && dados.tel) {
+      window.historicoRendimento?.registrar?.(i, dados.tel);
+    }
+    if (dados.conectado && dados.tel?.buffs) {
+      window.central?.buffsLivesLeves?.(i, dados.tel.buffs);
+    }
     if (dados.conectado && dados.tel) garantirSnapshotRelatorio(i, dados.tel);
     if (typeof window.aoAtualizarStatusFarmDrops === 'function') {
       window.aoAtualizarStatusFarmDrops(i, dados, prevNivelTr);
+    }
+    if (window._monitorSaudeFarm) {
+      const capCfg = window.config?.captura?.contas?.[i] || {};
+      const fdCfg = window.config?.farmDrops?.contas?.[i] || {};
+      const alertas = window._monitorSaudeFarm.avaliar(i, dados, { ...capCfg, lancarBolas: fdCfg.lancarBolas });
+      for (const al of alertas) {
+        if (typeof window.adicionarLog === 'function') {
+          window.adicionarLog(i, { nivel: 'aviso', msg: `🚨 [${al.titulo}] ${al.msg}` });
+        }
+        notificarTelegramEvento(i, 'alertaFarm', al);
+      }
+    }
+    if (dados.torre?.escolha && typeof window.executarCicloRotinas === 'function') {
+      window.executarCicloRotinas(i);
     }
     if (conta.info) {
       conta.info.textContent = dados.conectado
@@ -235,7 +263,9 @@ function aoMotor(i, tipo, dados) {
         : 'desconectado';
     }
     atualizarResumo();
-    if (typeof window.pedirDashboard === 'function') window.pedirDashboard();
+    if (!window.janelaOculta && document.querySelector('#vista-dashboard')?.classList.contains('ativa')) {
+      if (typeof window.pedirDashboard === 'function') window.pedirDashboard();
+    }
 
     const novosBuffs = dados.tel?.buffs;
     const novoAtivoNivel = Number(dados.tel?.ativo?.nivel) || 0;
@@ -562,6 +592,29 @@ function atualizarResumo() {
     }
 
     if (typeof window.mostrarNovidades === 'function') window.mostrarNovidades();
+    if (window.FarmAlerts && !window._monitorSaudeFarm) {
+      window._monitorSaudeFarm = window.FarmAlerts.criarMonitorSaudeFarm();
+    }
+
+    const atualizarVisibilidade = (visivel) => {
+      window.janelaOculta = !visivel;
+      document.body.classList.toggle('janela-oculta', window.janelaOculta);
+      if (visivel) {
+        if (document.querySelector('#vista-dashboard')?.classList.contains('ativa') && typeof window.desenharDashboard === 'function') {
+          window.desenharDashboard();
+        }
+        if (document.querySelector('#vista-captura')?.classList.contains('ativa') && typeof window.desenharCaptura === 'function') {
+          window.desenharCaptura(true);
+        }
+      }
+    };
+    window.janelaOculta = Boolean(document.hidden);
+    document.addEventListener('visibilitychange', () => atualizarVisibilidade(!document.hidden));
+    window.addEventListener('focus', () => {
+      if (!document.hidden && window.janelaOculta) atualizarVisibilidade(true);
+    });
+    window.central?.onVisibilidadeJanela?.((visivel) => atualizarVisibilidade(Boolean(visivel)));
+
     reiniciarRelatorioTelegram();
 
     window.central?.onAcaoTelegramSniper?.((acao) => {

@@ -32,7 +32,7 @@ describe('Sniper: árbitro entre contas (reivindicação à central)', () => {
   test('compra quando a central confirma a reivindicação (ok: true)', async () => {
     const m = await comAnuncioAguardando();
     m.comando({ tipo: 'reivindicacao', id: 9001, ok: true });
-    assert.deepEqual(comprasDo(m), [{ t: 'market.comprar', id: 9001, qtd: 1, preco: 1000, moeda: 'gold' }]);
+    assert.deepEqual(comprasDo(m), [{ t: 'market.comprar', id: 9001, qtd: 1, preco: 1000, moeda: 'gold', sorteioUi: 1 }]);
   });
 
   test('não compra quando outra conta já tem o anúncio (ok: false)', async () => {

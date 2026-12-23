@@ -214,9 +214,13 @@ async function entrar(i, servico, aviso) {
   if (servico === 'pokeidle') {
     irPara('contas');
     webview = contas[i].webview;
-    const grade = $('#grade');
-    grade.classList.add('solo');
-    contas.forEach((c, j) => c.el.classList.toggle('foco', j === i));
+    if (typeof window.aplicarLayoutJogo === 'function') {
+      window.aplicarLayoutJogo('solo', i);
+    } else {
+      const grade = $('#grade');
+      grade.classList.add('solo');
+      contas.forEach((c, j) => c.el.classList.toggle('foco', j === i));
+    }
   } else {
     irPara('lives');
     return;
@@ -264,7 +268,7 @@ async function montarConfig() {
       const est = $('#estado-atualizacao');
       btnDiag.disabled = true;
       try {
-        const logsContas = (window.contas || []).map((c) => (c?.logLinhas || []).slice(-60));
+        const logsContas = [0, 1, 2, 3].map((idx) => (window.historicoContas?.[idx] || []).slice(0, 60));
         const resumoContas = (window.contas || []).map((c, idx) => ({
           conta: idx + 1,
           nome: cfg?.contas?.[idx]?.nome || `Conta ${idx + 1}`,
@@ -363,6 +367,7 @@ function montarConfigTelegram(cfg) {
   const elColecao = $('#tg-colecao');
   const elDrops = $('#tg-drops');
   const elOutlandTier = $('#tg-outland-tier');
+  const elAlertasFarm = $('#tg-alertas-farm');
   const elTcMarcos = $('#tg-tc-marcos');
   const elSniper = $('#tg-sniper');
   const elAprovarSniper = $('#tg-aprovar-sniper');
@@ -386,6 +391,7 @@ function montarConfigTelegram(cfg) {
   if (elColecao) elColecao.checked = tg.notificarColecao !== false;
   elDrops.checked = tg.notificarDropsRaros !== false;
   if (elOutlandTier) elOutlandTier.checked = tg.notificarOutlandTier !== false;
+  if (elAlertasFarm) elAlertasFarm.checked = tg.notificarAlertasFarm !== false;
   if (elTcMarcos) elTcMarcos.checked = tg.notificarTopCatchMarcos !== false;
   elSniper.checked = Boolean(tg.notificarSniper);
   if (elAprovarSniper) elAprovarSniper.checked = Boolean(tg.aprovarSniperTelegram);
@@ -417,6 +423,7 @@ function montarConfigTelegram(cfg) {
       notificarColecao: elColecao ? elColecao.checked : true,
       notificarDropsRaros: elDrops.checked,
       notificarOutlandTier: elOutlandTier ? elOutlandTier.checked : true,
+      notificarAlertasFarm: elAlertasFarm ? elAlertasFarm.checked : true,
       notificarTopCatchMarcos: elTcMarcos ? elTcMarcos.checked : true,
       notificarSniper: elSniper.checked,
       aprovarSniperTelegram: elAprovarSniper ? elAprovarSniper.checked : false,
@@ -431,7 +438,7 @@ function montarConfigTelegram(cfg) {
     });
   };
 
-  for (const inp of [elAtivo, elShinyVisto, elShinyCap, elColecao, elDrops, elOutlandTier, elTcMarcos, elSniper, elAprovarSniper, elRelAtivo, elRelIntervalo, ...elsContas].filter(Boolean)) {
+  for (const inp of [elAtivo, elShinyVisto, elShinyCap, elColecao, elDrops, elOutlandTier, elAlertasFarm, elTcMarcos, elSniper, elAprovarSniper, elRelAtivo, elRelIntervalo, ...elsContas].filter(Boolean)) {
     inp.addEventListener('change', salvarTg);
   }
   for (const inp of [elToken, elChat, elItens, elTipos, elTcMarcosLista].filter(Boolean)) {

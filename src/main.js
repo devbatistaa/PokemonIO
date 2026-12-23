@@ -36,6 +36,7 @@ const sessaoNavegador = require('./sessao-navegador');
 const navegadores = require('./navegadores');
 const armazem = require('./armazem');
 const livesOnline = require('./lives-online');
+const { criarMotorLivesLeves } = require('./lives-leves');
 const MinigameVisual = require('./minigame-visual');
 const minigameVisual = new MinigameVisual(app.getPath('userData'));
 
@@ -50,8 +51,12 @@ const DEFAULT_CONFIG = {
   contas: [{ nome: 'Conta 1' }, { nome: 'Conta 2' }, { nome: 'Conta 3' }, { nome: 'Conta 4' }],
   zoom: [1, 1, 1, 1],
   mudo: [false, false, false, false],
+  layoutJogo: '2x2',
+  contaDestaqueJogo: 0,
+  zoomAutoJogo: true,
+  barrasCompactasJogo: false,
   sniper: {
-    margemMs: 800,
+    margemMs: 150,
     varreduraSeg: 20,
     // Ligado por padrão: todas as contas configuradas entram no mesmo sorteio para maximizar chances
     mesmoSorteio: true,
@@ -106,10 +111,47 @@ const DEFAULT_CONFIG = {
       busca: ''
     }))
   },
+  // Rotinas diárias e avançadas por conta: Auto-Prey por região, Torre Eterna, Passe, Boss/Safari, PvP, Raid, Treinador e Objetivos
+  rotinasAuto: {
+    contas: [0, 1, 2, 3].map(() => ({
+      preyAuto: false,
+      preyRegiao: 'todas',
+      torreAutoEscolher: false,
+      torreAutoEntrar: false,
+      torreAutoTrocar: true,
+      torreAlvo: 20,
+      torreRegiao: '',
+      torreEscolhaComum: 'dano',
+      torreEscolhaChefe: 'cura',
+      torreEscolhaChefePokemonId: 0,
+      passeAuto: true,
+      bossAutoAtivo: false,
+      bossPremio: 'mega',
+      safariAutoAtivo: false,
+      safariReserva: 6,
+      misticoAutoAtivo: false,
+      pvpAutoFila: false,
+      pvpAutoTime: false,
+      raidAutoInscrever: false,
+      raidAutoTime: false,
+      showdownAutoInscrever: false,
+      treinadorAtivarCasas: false,
+      treinadorAutoEvoluir: false,
+      autoEstenderAnuncios: false,
+      objetivos: { modo: 'off', foco: 'xp', fila: [], idxAtual: 0, abatesBase: 0, inicioEm: 0 }
+    }))
+  },
   // Última versão cujo cartão de novidades você já viu.
   novidadesVistas: null,
-  // Qualidade das lives da Twitch: 'chat' (só o chat, sem vídeo), '160p30', '360p30', '480p30' ou 'auto'.
+  // Qualidade das lives da Twitch (Modo Visual): 'chat', '160p30', '360p30', '480p30' ou 'auto'.
   qualidadeLives: '160p30',
+  // Modo de Lives: 'leve' (protocolo sem vídeo, consumo mínimo) ou 'visual' (webview 160p30).
+  livesModo: 'leve',
+  livesAutoBau: true,
+  livesAutoRecompensa: 'auto',
+  livesBonusTipos: ['xp'],
+  livesMetaHoras: 3,
+  livesModoMeta: 'buffer',
   // Navegador/perfil que o "Pelo navegador" abre, por conta ('padrao' = o do Windows).
   navegadorLogin: ['padrao', 'padrao', 'padrao', 'padrao'],
   // Conta em que "Assistir" e "Abrir todas" abrem as lives.
@@ -138,6 +180,7 @@ const DEFAULT_CONFIG = {
     notificarColecao: true,
     notificarDropsRaros: true,
     notificarOutlandTier: true,
+    notificarAlertasFarm: true,
     notificarTopCatchMarcos: true,
     notificarSniper: false,
     aprovarSniperTelegram: false,
@@ -262,6 +305,15 @@ function loadConfig() {
         ...(c || {})
       }));
     }
+    const rotinasAuto = { ...DEFAULT_CONFIG.rotinasAuto, ...(raw.rotinasAuto || {}) };
+    if (!Array.isArray(rotinasAuto.contas) || rotinasAuto.contas.length !== 4) {
+      rotinasAuto.contas = structuredClone(DEFAULT_CONFIG.rotinasAuto.contas);
+    } else {
+      rotinasAuto.contas = rotinasAuto.contas.map((c, idx) => ({
+        ...DEFAULT_CONFIG.rotinasAuto.contas[idx],
+        ...(c || {})
+      }));
+    }
     const som = {
       ...DEFAULT_CONFIG.som,
       ...(raw.som || {}),
@@ -269,7 +321,7 @@ function loadConfig() {
     };
     const { sniperConta, painelCelular: _pcLegado, ...resto } = raw;
     return {
-      ...DEFAULT_CONFIG, ...resto, sniper, topCatch, farmDrops, som,
+      ...DEFAULT_CONFIG, ...resto, sniper, topCatch, farmDrops, rotinasAuto, som,
       escalaInterface: escalaValida(resto.escalaInterface),
       janela: janelaValida(resto.janela),
       minigame: { ...DEFAULT_CONFIG.minigame, ...(raw.minigame || {}) },
@@ -411,7 +463,8 @@ function createWindow() {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
-      webviewTag: true
+      webviewTag: true,
+      backgroundThrottling: true
     }
   });
   win.setMenuBarVisibility(false);
@@ -419,6 +472,8 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   // Mostra quando a interface estiver pronta; se o evento não vier, mostra depois de 3 s.
   let mostrada = false;
+  const avisarJanela = () => { if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('janela:estado', { maximizada: win.isMaximized() }); };
+  const avisarVisibilidade = (visivel) => { if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('janela:visibilidade', Boolean(visivel)); };
   const mostrar = () => {
     if (mostrada || !win || win.isDestroyed()) return;
     mostrada = true;
@@ -426,14 +481,22 @@ function createWindow() {
     // Maximizada na última vez: maximize() já mostra a janela (no Windows ela apareceria antes da hora se viesse antes).
     if (r.maximizada) win.maximize();
     else win.show();
+    avisarVisibilidade(true);
   };
   win.once('ready-to-show', mostrar);
   setTimeout(mostrar, 3000);
   // Maximizada, a janela perde os cantos arredondados (encosta nas bordas da tela).
-  const avisarJanela = () => { if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('janela:estado', { maximizada: win.isMaximized() }); };
-  win.on('maximize', avisarJanela);
+  win.on('maximize', () => { avisarJanela(); avisarVisibilidade(true); });
   win.on('unmaximize', avisarJanela);
-  win.webContents.on('did-finish-load', () => { aplicarEscala(); avisarJanela(); });
+  win.on('minimize', () => avisarVisibilidade(false));
+  win.on('restore', () => avisarVisibilidade(true));
+  win.on('hide', () => avisarVisibilidade(false));
+  win.on('show', () => avisarVisibilidade(true));
+  win.webContents.on('did-finish-load', () => {
+    aplicarEscala();
+    avisarJanela();
+    if (win.isVisible() && !win.isMinimized()) avisarVisibilidade(true);
+  });
   // A escala Automática depende do monitor: recalcula só quando a janela troca de monitor.
   let idMonitor = screen.getDisplayMatching(win.getBounds()).id;
   const verificarMonitor = () => {
@@ -447,9 +510,14 @@ function createWindow() {
   win.on('resize', aoMudarJanela);
   win.on('maximize', agendarSalvarJanela);
   win.on('unmaximize', agendarSalvarJanela);
-  win.on('focus', () => { if (win && !win.isDestroyed()) win.flashFrame(false); });
+  win.on('focus', () => {
+    if (win && !win.isDestroyed()) {
+      win.flashFrame(false);
+      if (!win.isMinimized()) avisarVisibilidade(true);
+    }
+  });
   win.on('close', () => { clearTimeout(timerJanela); salvarJanela(); flushConfigSync(); });
-  win.on('closed', () => { win = null; });
+  win.on('closed', () => { livesLeves.pararTodos(); win = null; });
 }
 
 // A janela transparente não redimensiona pela borda do Windows: as alças do app pedem o tamanho novo aqui.
@@ -549,6 +617,41 @@ ipcMain.handle('lives:verificarOnline', async (_e, { twitch = [], kick = [], con
   ]);
   return { twitch: resTw, kick: resKk };
 });
+
+const livesLeves = criarMotorLivesLeves({
+  getSession: (contaIdx) => {
+    const p = GAME_PARTITIONS[Number(contaIdx)] || GAME_PARTITIONS[0];
+    return p ? session.fromPartition(p) : null;
+  },
+  onEstado: (estado) => {
+    if (win && !win.isDestroyed() && win.webContents && !win.webContents.isDestroyed()) {
+      win.webContents.send('lives:estadoLeve', estado);
+    }
+  }
+});
+
+ipcMain.handle('lives:leveIniciar', (_e, dados = {}) => {
+  const contaIdx = Number(dados.contaIdx ?? config.contaLives ?? 0) || 0;
+  return livesLeves.iniciar(contaIdx, {
+    twitch: dados.twitch || [],
+    kick: dados.kick || [],
+    config: dados.config || {}
+  });
+});
+ipcMain.handle('lives:leveParar', (_e, contaIdx) => (
+  contaIdx == null ? livesLeves.pararTodos() : livesLeves.parar(Number(contaIdx) || 0)
+));
+ipcMain.handle('lives:leveStatus', () => livesLeves.obterEstado());
+ipcMain.handle('lives:leveConfig', (_e, { contaIdx = null, config: cfg } = {}) => {
+  livesLeves.atualizarConfig(contaIdx, cfg || {});
+  return livesLeves.obterEstado();
+});
+ipcMain.on('lives:leveBuffs', (_e, contaIdx, buffs) => {
+  livesLeves.atualizarBuffsJogo(Number(contaIdx) || 0, buffs || {});
+});
+ipcMain.handle('lives:leveResgatar', (_e, { contaIdx = 0, plataforma, canal, tipos } = {}) => (
+  livesLeves.resgatarAgora(Number(contaIdx) || 0, { plataforma, canal, tipos })
+));
 // Buffers em memória + escrita assíncrona com debounce para nunca bloquear o processo principal.
 const debugBuffers = new Map();
 const debugTimers = new Map();

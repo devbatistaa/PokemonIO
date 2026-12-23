@@ -1881,7 +1881,7 @@ function montarSniper() {
   }
 
   const sn = config?.sniper || {};
-  if ($('#sn-margem')) $('#sn-margem').value = sn.margemMs || 800;
+  if ($('#sn-margem')) $('#sn-margem').value = sn.margemMs ?? 150;
   if ($('#sn-varredura')) $('#sn-varredura').value = sn.varreduraSeg || 20;
   if ($('#sn-mesmo')) $('#sn-mesmo').checked = sn.mesmoSorteio !== false;
   if ($('#sn-notificacoes')) $('#sn-notificacoes').checked = sn.notificacoes !== false;
@@ -1894,7 +1894,7 @@ function montarSniper() {
   };
 
   $('#sn-margem')?.addEventListener('change', (e) => {
-    const val = Math.min(2500, Math.max(0, Number(e.target.value) || 800));
+    const val = Math.min(2500, Math.max(0, Number(e.target.value) || 0));
     e.target.value = val;
     aplicar({ margemMs: val, delayAposLiberarMs: val });
   });

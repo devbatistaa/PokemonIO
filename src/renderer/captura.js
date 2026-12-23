@@ -1431,9 +1431,28 @@ function enviarCaptura(i) {
   }
 }
 
+function salvarConfigCapturaSegura(parcial) {
+  try {
+    const p = salvar(parcial);
+    if (p && typeof p.catch === 'function') {
+      p.catch((err) => console.error('[captura] Erro ao salvar config:', err));
+    }
+    return p;
+  } catch (err) {
+    console.error('[captura] Erro ao salvar config:', err);
+    return Promise.resolve();
+  }
+}
+
 async function mudarCaptura(i, parcial) {
-  config.captura.contas[i] = { ...config.captura.contas[i], ...parcial };
+  const prev = config.captura.contas[i] || {};
+  const prox = { ...prev, ...parcial };
+  if ('modo' in parcial && (parcial.modo === 'capturar' || parcial.modo === 'sempre')) {
+    prox.continuarAposCapturar = parcial.modo === 'sempre';
+  }
+  config.captura.contas[i] = prox;
   const cfg = config.captura.contas[i];
+  const extras = { captura: config.captura };
 
   if ('ativo' in parcial || 'modo' in parcial) {
     config.topCatch = config.topCatch || { contas: [0, 1, 2, 3].map(() => PADRAO_TOP_CATCH()) };
@@ -1453,12 +1472,13 @@ async function mudarCaptura(i, parcial) {
       setTimeout(() => executarCicloFarmDrops(i), 150);
     }
 
-    await salvar({ topCatch: config.topCatch, farmDrops: config.farmDrops });
+    extras.topCatch = config.topCatch;
+    extras.farmDrops = config.farmDrops;
   }
 
-  await salvar({ captura: config.captura });
   enviarCaptura(i);
-  desenharCaptura();
+  desenharCaptura(true);
+  await salvarConfigCapturaSegura(extras);
 }
 
 function textoCaptura(cfg, e, cap, i = 0) {
@@ -1570,8 +1590,71 @@ function linhasReposicao(i, cfg, cap, on) {
 }
 
 let capturaContaSelecionada = 0;
+let capturaUltimoDesenhoEm = 0;
+let capturaInteragindoAte = 0;
 
-function desenharCaptura() {
+const PADRAO_ROTINAS_AUTO = () => ({
+  preyAuto: false,
+  preyRegiao: 'todas',
+  torreAutoEscolher: false,
+  torreAutoEntrar: false,
+  torreAutoTrocar: true,
+  torreAlvo: 20,
+  torreRegiao: '',
+  torreEscolhaComum: 'dano',
+  torreEscolhaChefe: 'cura',
+  torreEscolhaChefePokemonId: 0,
+  passeAuto: true,
+  bossAutoAtivo: false,
+  bossPremio: 'mega',
+  safariAutoAtivo: false,
+  safariReserva: 6,
+  misticoAutoAtivo: false,
+  pvpAutoFila: false,
+  pvpAutoTime: false,
+  raidAutoInscrever: false,
+  raidAutoTime: false,
+  showdownAutoInscrever: false,
+  treinadorAtivarCasas: false,
+  treinadorAutoEvoluir: false,
+  autoEstenderAnuncios: false,
+  objetivos: { modo: 'off', foco: 'xp', fila: [], idxAtual: 0, abatesBase: 0, inicioEm: 0 }
+});
+
+function garantirRotinasConta(i) {
+  if (!config) return PADRAO_ROTINAS_AUTO();
+  config.rotinasAuto = config.rotinasAuto || { contas: [0, 1, 2, 3].map(() => PADRAO_ROTINAS_AUTO()) };
+  if (!Array.isArray(config.rotinasAuto.contas)) config.rotinasAuto.contas = [0, 1, 2, 3].map(() => PADRAO_ROTINAS_AUTO());
+  const base = PADRAO_ROTINAS_AUTO();
+  const prev = config.rotinasAuto.contas[i] || {};
+  config.rotinasAuto.contas[i] = {
+    ...base,
+    ...prev,
+    objetivos: { ...base.objetivos, ...(prev.objetivos || {}) }
+  };
+  return config.rotinasAuto.contas[i];
+}
+
+function enviarRotinas(i) {
+  const c = contas[i];
+  if (!c || !c.pronta) return;
+  const rt = garantirRotinasConta(i);
+  c.webview.send('central', {
+    tipo: 'rotinas',
+    torreAutoTrocar: rt.torreAutoTrocar !== false
+  });
+}
+
+async function mudarRotinasAuto(i, parcial, redesenhar = true) {
+  const rt = garantirRotinasConta(i);
+  Object.assign(rt, parcial);
+  if ('torreAutoTrocar' in parcial) enviarRotinas(i);
+  setTimeout(() => executarCicloRotinas(i), 120);
+  if (redesenhar) desenharCaptura(true);
+  await salvarConfigCapturaSegura({ rotinasAuto: config.rotinasAuto });
+}
+
+function desenharCaptura(forcar = true) {
   const grade = $('#captura-grade');
   if (!grade) return;
   if (!config) config = window.config || {};
@@ -1585,29 +1668,58 @@ function desenharCaptura() {
     selo.hidden = !ligadas;
   }
   if (!$('#vista-captura')?.classList.contains('ativa')) return;
-  const foco = document.activeElement;
-  if (foco && grade.contains(foco) && foco.classList.contains('rep-num')) return;
+
+  const agora = Date.now();
+  if (!forcar) {
+    if (window.janelaOculta || (typeof document !== 'undefined' && document.hidden)) return;
+    if (agora < capturaInteragindoAte) return;
+    if (agora - capturaUltimoDesenhoEm < 900) return;
+    const foco = document.activeElement;
+    if (foco && grade.contains(foco) && /^(INPUT|SELECT|TEXTAREA)$/.test(foco.tagName)) return;
+  } else if (typeof document !== 'undefined' && !document.hidden) {
+    window.janelaOculta = false;
+  }
+  capturaUltimoDesenhoEm = agora;
 
   const listaContas = (Array.isArray(contas) && contas.length) ? contas : [0, 1, 2, 3].map(() => ({ estado: {} }));
   if (capturaContaSelecionada >= listaContas.length) capturaContaSelecionada = 0;
 
   const navAbas = $('#captura-abas-contas');
   if (navAbas) {
-    navAbas.replaceChildren(...listaContas.map((c, idx) => {
-      const cfgIdx = config.captura.contas[idx] || {};
-      const tcIdx = config?.topCatch?.contas?.[idx] || {};
-      const nomeIdx = c?.estado?.tel?.nick || config?.contas?.[idx]?.nome || `Conta ${idx + 1}`;
-      const ativa = idx === capturaContaSelecionada;
-      const badge = cfgIdx.ativo ? (cfgIdx.modo === 'topCatch' && tcIdx.ativo ? '🏆' : '🟢') : '⚪';
-      return el('button', {
-        type: 'button',
-        class: `cfg-subaba-btn${ativa ? ' ativa' : ''}`,
-        onclick: () => {
-          capturaContaSelecionada = idx;
-          desenharCaptura();
-        }
-      }, `${badge} ${nomeIdx}`);
-    }));
+    const botoesExistentes = navAbas.children.length === listaContas.length
+      && Array.from(navAbas.children).every((b) => b.tagName === 'BUTTON');
+    if (botoesExistentes) {
+      listaContas.forEach((c, idx) => {
+        const btn = navAbas.children[idx];
+        const cfgIdx = config.captura.contas[idx] || {};
+        const tcIdx = config?.topCatch?.contas?.[idx] || {};
+        const nomeIdx = c?.estado?.tel?.nick || config?.contas?.[idx]?.nome || `Conta ${idx + 1}`;
+        const badge = cfgIdx.ativo
+          ? (cfgIdx.modo === 'topCatch' && tcIdx.ativo ? '🏆' : (cfgIdx.modo === 'farmDrops' ? '💎' : '🟢'))
+          : '⚪';
+        btn.classList.toggle('ativa', idx === capturaContaSelecionada);
+        const novoRotulo = `${badge} ${nomeIdx}`;
+        if (btn.textContent !== novoRotulo) btn.textContent = novoRotulo;
+      });
+    } else {
+      navAbas.replaceChildren(...listaContas.map((c, idx) => {
+        const cfgIdx = config.captura.contas[idx] || {};
+        const tcIdx = config?.topCatch?.contas?.[idx] || {};
+        const nomeIdx = c?.estado?.tel?.nick || config?.contas?.[idx]?.nome || `Conta ${idx + 1}`;
+        const ativa = idx === capturaContaSelecionada;
+        const badge = cfgIdx.ativo
+          ? (cfgIdx.modo === 'topCatch' && tcIdx.ativo ? '🏆' : (cfgIdx.modo === 'farmDrops' ? '💎' : '🟢'))
+          : '⚪';
+        return el('button', {
+          type: 'button',
+          class: `cfg-subaba-btn${ativa ? ' ativa' : ''}`,
+          onclick: () => {
+            capturaContaSelecionada = idx;
+            desenharCaptura(true);
+          }
+        }, `${badge} ${nomeIdx}`);
+      }));
+    }
   }
 
   const iconesBola = typeof ICONE_BOLA !== 'undefined' ? ICONE_BOLA : {};
@@ -1619,6 +1731,7 @@ function desenharCaptura() {
       const cfg = config.captura.contas[i] || { ativo: false, modo: 'capturar', ballId: 1, reposicao: REPOSICAO_PADRAO() };
       const tc = config?.topCatch?.contas?.[i] || PADRAO_TOP_CATCH();
       const fd = garantirFarmDropsConta(i);
+      const rt = garantirRotinasConta(i);
       const e = c?.estado || {};
       const t = e.tel || {};
       const cap = e.captura || {};
@@ -1631,10 +1744,44 @@ function desenharCaptura() {
       if (on && c?.pronta && (!d || !Array.isArray(d.hunts) || !d.hunts.length) && Date.now() - (hunts.pedidoEm[i] || 0) > 10_000) {
         pedirHunts(i);
       }
-      const modo3Col = cfg.modo === 'topCatch' || cfg.modo === 'farmDrops';
+      const rotinasAtivas = Boolean(rt.preyAuto || rt.torreAutoEscolher || rt.torreAutoEntrar);
+      const modoNormalPadrao = cfg.continuarAposCapturar ? 'sempre' : 'capturar';
+      const tcAtivo = Boolean(cfg.ativo && cfg.modo === 'topCatch' && tc.ativo);
+      const fdAtivo = Boolean(cfg.ativo && cfg.modo === 'farmDrops' && fd.ativo);
       const classeModoCard = cfg.modo === 'topCatch'
         ? ' modo-top-catch'
         : (cfg.modo === 'farmDrops' ? ' modo-farm-drops' : '');
+
+      const criarSwitch = (ligado, titulo, aoTrocar) => el('button', {
+        type: 'button',
+        class: 'chave' + (ligado ? ' on' : ''),
+        role: 'switch',
+        'aria-checked': String(Boolean(ligado)),
+        title: titulo,
+        onclick: aoTrocar
+      });
+
+      const linhasCapturaSwitch = el('div', { class: 'cap-switches-bloco' },
+        el('div', { class: 'cap-switch-row' },
+          el('div', { class: 'cap-switch-txt' },
+            el('strong', {}, '⚾ Lançar Bolas Automático'),
+            el('small', {}, cfg.ativo ? 'Ativo nesta conta' : 'Desligado nesta conta')),
+          criarSwitch(cfg.ativo, cfg.ativo ? 'Desligar captura nesta conta' : 'Ligar captura nesta conta', () => mudarCaptura(i, { ativo: !cfg.ativo }))),
+        el('div', { class: 'cap-switch-row' },
+          el('div', { class: 'cap-switch-txt' },
+            el('strong', {}, '🔁 Jogar pra sempre'),
+            el('small', {}, (cfg.modo === 'sempre' || (cfg.modo !== 'capturar' && cfg.continuarAposCapturar))
+              ? 'Continua lançando sem parar após capturar'
+              : 'Para automaticamente na 1ª captura')),
+          criarSwitch(
+            cfg.modo === 'sempre' || (cfg.modo !== 'capturar' && Boolean(cfg.continuarAposCapturar)),
+            'Alternar entre Jogar pra sempre e Parar ao capturar',
+            () => {
+              const estavaSempre = cfg.modo === 'sempre' || (cfg.modo !== 'capturar' && Boolean(cfg.continuarAposCapturar));
+              const proximo = estavaSempre ? 'capturar' : 'sempre';
+              mudarCaptura(i, { modo: proximo, continuarAposCapturar: proximo === 'sempre' });
+            }
+          )));
 
       return el('div', { class: 'cap cap-aba-unica' + (on ? '' : ' off') + classeModoCard },
         el('div', { class: 'cap-topo' },
@@ -1643,25 +1790,19 @@ function desenharCaptura() {
           el('span', { class: 'status ' + (on ? 'on' : 'off') }, on ? 'Online' : 'Offline'),
           el('span', { class: 'selo-nv' }, nome),
           el('label', { class: 'direita' }, cfg.ativo ? 'Ligado' : 'Desligado',
-            el('button', {
-              class: 'chave' + (cfg.ativo ? ' on' : ''), role: 'switch', 'aria-checked': String(cfg.ativo), title: cfg.ativo ? 'Desligar nesta conta' : 'Ligar nesta conta',
-              onclick: () => mudarCaptura(i, { ativo: !cfg.ativo })
-            }))),
+            criarSwitch(cfg.ativo, cfg.ativo ? 'Desligar nesta conta' : 'Ligar nesta conta', () => mudarCaptura(i, { ativo: !cfg.ativo })))),
         cap.vip ? el('div', { class: 'aviso-vip' }, el('b', {}, 'Esta conta tem VIP. '), 'Lançamento automático do jogo em vigor.') : null,
-        el('div', { class: modo3Col ? 'cap-corpo-grid-3' : 'cap-corpo-simples' },
+        el('div', { class: 'cap-corpo-grid-3 cap-tela-unica-grid' },
           el('div', { class: 'cap-col-esquerda' },
             el('div', { class: 'cap-secao-modos' },
-              el('div', { class: 'rotulo' }, 'Modo de Captura'),
-              el('div', { class: 'modos' },
-                el('button', { class: cfg.modo === 'capturar' ? 'on' : '', title: 'Desliga sozinho na primeira captura', onclick: () => mudarCaptura(i, { modo: 'capturar' }) }, 'Jogar até capturar'),
-                el('button', { class: cfg.modo === 'sempre' ? 'on' : '', title: 'Continua lançando até você desligar', onclick: () => mudarCaptura(i, { modo: 'sempre' }) }, 'Jogar pra sempre'),
-                el('button', { class: 'btn-modo-tc' + (cfg.modo === 'topCatch' ? ' on' : ''), title: 'Farm automático do Top Catch: caça 1 de cada espécie rota por rota', onclick: () => alternarModoTopCatch(i) }, '🏆 Farm Top Catch'),
-                el('button', { class: 'btn-modo-fd' + (cfg.modo === 'farmDrops' ? ' on' : ''), title: 'Vai automaticamente para a maior Outland desbloqueada (4× → 2× ou alvo escolhido) e sobe de degrau ao upar', onclick: () => alternarModoFarmDrops(i) }, '💎 Farm de Drops'))),
-            el('div', { class: 'cap-secao-bolas' + (cfg.modo === 'farmDrops' && !fd.lancarBolas ? ' apagada' : '') },
-              el('div', { class: 'rotulo' }, cfg.modo === 'farmDrops' && !fd.lancarBolas ? 'Bola para Lançamento (inativo — apenas drops)' : 'Bola para Lançamento nos Caídos'),
+              el('div', { class: 'rotulo' }, 'Controles de Captura'),
+              linhasCapturaSwitch),
+            el('div', { class: 'cap-secao-bolas' + (fdAtivo && !fd.lancarBolas ? ' apagada' : '') },
+              el('div', { class: 'rotulo' }, fdAtivo && !fd.lancarBolas ? 'Bola para Lançamento (inativo — apenas drops)' : 'Bola para Lançamento nos Caídos'),
               el('div', { class: 'bolas' }, ...(ids.length ? ids : [1]).map((id) => {
                 const q = bolas[id] || 0;
                 return el('button', {
+                  type: 'button',
                   class: 'bola' + (id === cfg.ballId ? ' on' : '') + (q ? '' : ' vazia'), title: `${NOMES_BOLA[id]}: você tem ${fmt(q)}`,
                   onclick: () => {
                     const parcial = { ballId: id };
@@ -1678,13 +1819,30 @@ function desenharCaptura() {
               }))),
             linhasReposicao(i, cfg, cap, on)
           ),
-          cfg.modo === 'topCatch'
-            ? el('div', { class: 'cap-col-centro' }, renderizarConfigTopCatch(i, tc))
-            : (cfg.modo === 'farmDrops' ? el('div', { class: 'cap-col-centro' }, renderizarConfigFarmDrops(i, fd, d, on)) : null),
-          cfg.modo === 'topCatch'
-            ? el('div', { class: 'cap-col-direita' }, renderizarCardTopCatch(i, cfg, tc, on, d))
-            : (cfg.modo === 'farmDrops' ? el('div', { class: 'cap-col-direita' }, renderizarResumoFarmDrops(i, cfg, fd, on, d)) : null)
+          el('div', { class: 'cap-col-centro' },
+            el('div', { class: 'cap-switch-card-topo' + (tcAtivo ? ' on tc' : '') },
+              el('div', { class: 'cap-switch-txt' },
+                el('strong', {}, '🏆 Farm Top Catch'),
+                el('small', {}, tcAtivo ? 'Ativo: caçando 1 de cada espécie por rota' : (modoNormalPadrao === 'sempre' ? 'Desligado (fallback: jogar pra sempre)' : 'Desligado'))),
+              criarSwitch(tcAtivo, tcAtivo ? 'Desligar Farm Top Catch' : 'Ativar Farm Top Catch', () => alternarModoTopCatch(i))),
+            renderizarCardTopCatch(i, cfg, tc, on, d),
+            renderizarConfigTopCatch(i, tc)
+          ),
+          el('div', { class: 'cap-col-direita' },
+            el('div', { class: 'cap-switch-card-topo' + (fdAtivo ? ' on fd' : '') },
+              el('div', { class: 'cap-switch-txt' },
+                el('strong', {}, '💎 Farm de Drops (Outland)'),
+                el('small', {}, fdAtivo ? 'Ativo: subindo Outland automaticamente' : 'Desligado')),
+              criarSwitch(fdAtivo, fdAtivo ? 'Desligar Farm de Drops' : 'Ativar Farm de Drops', () => alternarModoFarmDrops(i))),
+            renderizarResumoFarmDrops(i, cfg, fd, on, d),
+            renderizarConfigFarmDrops(i, fd, d, on)
+          )
         ),
+        el('div', { class: 'cap-rotinas-secao' },
+          el('div', { class: 'cap-rotinas-cabeca' },
+            el('strong', {}, `🗡️ Prey, Torre, Eventos & Fila /hunt${e.torre ? ` (Andar ${e.torre.andar})` : (rotinasAtivas ? ' · Auto' : '')}`),
+            el('small', { class: 'nota' }, 'Ative ou desative cada rotina independente usando os switches abaixo.')),
+          renderizarPainelRotinas(i, rt, e, on, d)),
         el('div', { class: 'cap-rodape ' + status.classe }, el('span', { class: 'ponto' }), ...status.txt));
     } catch (err) {
       console.error('[captura] Erro ao renderizar conta', i, err);
@@ -1699,22 +1857,15 @@ function desenharCaptura() {
 
 async function alternarModoTopCatch(i) {
   const cap = config.captura.contas[i];
-  const eraTc = cap.modo === 'topCatch';
-  const novoModo = eraTc ? 'capturar' : 'topCatch';
-  config.topCatch = config.topCatch || { contas: [0, 1, 2, 3].map(() => PADRAO_TOP_CATCH()) };
-  config.topCatch.contas[i] = config.topCatch.contas[i] || PADRAO_TOP_CATCH();
-  config.topCatch.contas[i].ativo = cap.ativo && novoModo === 'topCatch';
+  const tcAtual = config?.topCatch?.contas?.[i] || PADRAO_TOP_CATCH();
+  const estavaAtivo = Boolean(cap.ativo && cap.modo === 'topCatch' && tcAtual.ativo);
+  const novoModo = estavaAtivo ? (cap.continuarAposCapturar ? 'sempre' : 'capturar') : 'topCatch';
+  const novoAtivo = estavaAtivo ? cap.ativo : true;
   if (novoModo === 'topCatch') {
     verificarSemanaTopCatch(i);
     pedirHunts(i);
-    if (cap.ativo) {
-      config.topCatch.contas[i].huntInicioEm = Date.now();
-      config.topCatch.contas[i].huntsPularTemp = [];
-      setTimeout(() => executarCicloTopCatch(i), 200);
-    }
   }
-  await salvar({ topCatch: config.topCatch });
-  await mudarCaptura(i, { modo: novoModo });
+  await mudarCaptura(i, { ativo: novoAtivo, modo: novoModo });
 }
 
 function pularHuntTopCatch(i) {
@@ -2567,22 +2718,548 @@ function iniciarLoopTopCatch() {
   timerTopCatch = setInterval(() => {
     for (let i = 0; i < 4; i++) {
       const cap = config?.captura?.contas?.[i];
-      if (!cap || !cap.ativo) continue;
-      if (cap.modo === 'topCatch' && config?.topCatch?.contas?.[i]?.ativo) {
-        try {
-          executarCicloTopCatch(i);
-        } catch (err) {
-          console.error('[Top Catch] Erro no ciclo da conta', i, err);
+      if (cap && cap.ativo) {
+        if (cap.modo === 'topCatch' && config?.topCatch?.contas?.[i]?.ativo) {
+          try {
+            executarCicloTopCatch(i);
+          } catch (err) {
+            console.error('[Top Catch] Erro no ciclo da conta', i, err);
+          }
+        } else if (cap.modo === 'farmDrops') {
+          try {
+            executarCicloFarmDrops(i);
+          } catch (err) {
+            console.error('[Farm Drops] Erro no ciclo da conta', i, err);
+          }
         }
-      } else if (cap.modo === 'farmDrops') {
-        try {
-          executarCicloFarmDrops(i);
-        } catch (err) {
-          console.error('[Farm Drops] Erro no ciclo da conta', i, err);
-        }
+      }
+      try {
+        executarCicloRotinas(i);
+      } catch (err) {
+        console.error('[Rotinas] Erro no ciclo da conta', i, err);
       }
     }
   }, 4000);
+}
+
+// ==================================================================
+// ROTINAS DIÁRIAS: AUTO-PREY E TORRE ETERNA
+// ==================================================================
+async function executarCicloRotinas(i, { forcarPrey = false } = {}) {
+  const c = contas[i];
+  if (!c || !c.pronta || !c.estado || !c.estado.conectado || !window.RotinasAuto) return;
+  const rt = garantirRotinasConta(i);
+  const e = c.estado;
+  const d = hunts.dados[i];
+  const agora = Date.now();
+
+  // 1) Auto-Prey diário + Prey por Região
+  if ((rt.preyAuto || forcarPrey) && e.prey && (!c._ultimoPreyEm || agora - c._ultimoPreyEm > 6000)) {
+    const huntSlugAtual = e.huntSlug || e.tel?.huntSlug || '';
+    const huntAtual = d?.hunts?.find((h) => h.slug === huntSlugAtual);
+    let acao = window.RotinasAuto.decidirAcaoPrey(e.prey, {
+      huntAtualEspecies: (huntAtual?.especies || []).map((x) => x.pokeId),
+      hunts: d?.hunts || []
+    });
+    if (acao && acao.tipo === 'escolher' && window.AutomacoesExtras && Array.isArray(e.prey.cartelas?.[acao.cartela]?.lista)) {
+      const outra = e.prey.cartelas?.[1 - acao.cartela];
+      const pkPorRegiao = window.AutomacoesExtras.escolherPreyPorRegiao(e.prey.cartelas[acao.cartela].lista, {
+        regiaoPreferida: rt.preyRegiao || 'todas',
+        outraCartelaPk: outra?.pk,
+        huntAtualEspecies: (huntAtual?.especies || []).map((x) => x.pokeId),
+        hunts: d?.hunts || []
+      });
+      if (pkPorRegiao) acao = { ...acao, pk: pkPorRegiao };
+    }
+    if (acao) {
+      c._ultimoPreyEm = agora;
+      if (acao.tipo === 'roletarGratis') {
+        const r = await executarAcaoJogo(i, 'preyRoletar', { cartela: acao.cartela, dia: acao.dia }, 8000);
+        if (r?.ok) {
+          adicionarLog(i, { nivel: 'sucesso', msg: `🎲 [Prey] Roletou cartela ${acao.cartela + 1} grátis do dia.` });
+        }
+      } else if (acao.tipo === 'escolher') {
+        const r = await executarAcaoJogo(i, 'preyEscolher', { cartela: acao.cartela, dia: acao.dia, pk: acao.pk }, 8000);
+        if (r?.ok) {
+          const nomePk = (typeof especies !== 'undefined' && especies.lista?.find((x) => Number(x.id) === acao.pk)?.nome) || `#${acao.pk}`;
+          adicionarLog(i, { nivel: 'sucesso', msg: `🎯 [Prey] Escolheu ${nomePk} na cartela ${acao.cartela + 1} (${rt.preyRegiao || 'todas'}).` });
+        }
+      }
+    }
+  }
+
+  // 2) Torre Eterna: consulta info periódica + escolha automática por andar + entrada diária
+  if ((rt.torreAutoEntrar || rt.torreAutoEscolher) && !e.torre && (!c._ultimaTorreInfoEm || agora - c._ultimaTorreInfoEm > 60_000)) {
+    c._ultimaTorreInfoEm = agora;
+    executarAcaoJogo(i, 'torreInfo', {}, 5000);
+  }
+
+  if (rt.torreAutoEscolher && e.torre?.escolha) {
+    const esc = window.RotinasAuto.decidirEscolhaTorre(
+      e.torre,
+      {
+        escolhaComum: rt.torreEscolhaComum,
+        escolhaChefe: rt.torreEscolhaChefe,
+        escolhaChefePokemonId: rt.torreEscolhaChefePokemonId
+      },
+      d?.pokemons || []
+    );
+    if (esc && c._ultimaTorreEscolhaChave !== esc.chave) {
+      c._ultimaTorreEscolhaChave = esc.chave;
+      const rEsc = await executarAcaoJogo(i, 'torreEscolher', { opcao: esc.opcao, pokemonId: esc.pokemonId }, 8000);
+      if (rEsc?.ok) {
+        const alvoTxt = esc.pokemonNome ? ` em ${esc.pokemonNome}` : '';
+        adicionarLog(i, { nivel: 'info', msg: `🗼 [Torre] Andar ${esc.andar}: escolheu "${esc.opcao}"${alvoTxt}.` });
+      }
+    }
+  }
+
+  if (rt.torreAutoEntrar && !e.torre && e.torreInfo && (!c._ultimaTorreEntradaEm || agora - c._ultimaTorreEntradaEm > 30_000)) {
+    const tokens = Number(e.tel?.torreTokens ?? e.torreInfo?.tokens) || 0;
+    const pode = window.RotinasAuto.podeEntrarNaTorre(e.torre, e.torreInfo, tokens, rt.torreAlvo);
+    if (pode.ok) {
+      c._ultimaTorreEntradaEm = agora;
+      const rEntrar = await executarAcaoJogo(i, 'torreEntrar', { alvo: pode.alvo }, 8000);
+      if (rEntrar?.ok) {
+        adicionarLog(i, { nivel: 'sucesso', msg: `🗼 [Torre] Entrada automática iniciada (alvo: andar ${pode.alvo} · ${pode.custo} tokens).` });
+      }
+    }
+  }
+
+  const ext = e.extras || {};
+  const autoEx = window.AutomacoesExtras;
+  if (!autoEx) return;
+
+  // 3) Passe Diário automático
+  if (rt.passeAuto && ext.passe && (!c._ultimoPasseEm || agora - c._ultimoPasseEm > 45_000)) {
+    const pSt = autoEx.avaliarPasseDiario(ext.passe, e.tel?.nivel, agora);
+    if (pSt.podeResgatar) {
+      c._ultimoPasseEm = agora;
+      const rP = await executarAcaoJogo(i, 'passeResgatar', {}, 8000);
+      if (rP?.ok) adicionarLog(i, { nivel: 'sucesso', msg: '🎫 [Passe Diário] Recompensa diária resgatada!' });
+    }
+  }
+
+  // 4) Auto-Boss (melhor boss desbloqueado pelo prêmio escolhido)
+  if (rt.bossAutoAtivo && (!c._ultimoBossEm || agora - c._ultimoBossEm > 45_000)) {
+    const melhorBoss = autoEx.escolherMelhorBoss(ext.bosses, e.tel?.nivel, rt.bossPremio || 'mega');
+    const ativoKey = ext.boss?.auto ? (ext.boss?.key || ext.boss?.autoKey) : null;
+    if (melhorBoss && melhorBoss.key && ativoKey !== melhorBoss.key) {
+      c._ultimoBossEm = agora;
+      const rB = await executarAcaoJogo(i, 'bossAuto', { ativo: true, key: melhorBoss.key }, 8000);
+      if (rB?.ok) adicionarLog(i, { nivel: 'sucesso', msg: `👹 [Boss] Auto-Boss configurado para ${melhorBoss.nome}.` });
+    }
+  }
+
+  // 5) Safari & Místico inteligentes
+  if ((rt.safariAutoAtivo || rt.misticoAutoAtivo) && !e.torre && (!c._ultimoEventoTempoEm || agora - c._ultimoEventoTempoEm > 15_000)) {
+    const acaoEv = autoEx.avaliarEventosTemporarios(ext, e.captura, {
+      autoSafari: Boolean(rt.safariAutoAtivo),
+      safariReserva: Number(rt.safariReserva || 6),
+      autoMistico: Boolean(rt.misticoAutoAtivo)
+    }, agora);
+    if (acaoEv) {
+      c._ultimoEventoTempoEm = agora;
+      const rEv = await executarAcaoJogo(i, acaoEv.tipo, acaoEv, 8000);
+      if (rEv?.ok) {
+        adicionarLog(i, {
+          nivel: 'sucesso',
+          msg: acaoEv.tipo === 'safariEntrar'
+            ? `🌿 [Safari] Entrou automaticamente com ${acaoEv.tickets} tickets.`
+            : (acaoEv.tipo === 'misticoEntrar' ? '🌠 [Místico] Entrou automaticamente no evento Místico!' : `⚾ [Místico] Lançou bola #${acaoEv.ballId}.`)
+        });
+      }
+    }
+  }
+
+  // 6) Fila PvP, Raid & Showdown + Escalação
+  if ((rt.pvpAutoFila || rt.raidAutoInscrever || rt.showdownAutoInscrever) && (!c._ultimoPvpRaidEm || agora - c._ultimoPvpRaidEm > 20_000)) {
+    const acs = autoEx.avaliarPvpERaid(ext, rt, agora, e.tel?.nivel || 0);
+    if (acs.length) c._ultimoPvpRaidEm = agora;
+    for (const a of acs) {
+      await executarAcaoJogo(i, a.tipo, a, 8000);
+    }
+    if (rt.pvpAutoTime && d?.pokemons?.length && !ext.pvp?.na && (!c._ultimoPvpTimeEm || agora - c._ultimoPvpTimeEm > 120_000)) {
+      c._ultimoPvpTimeEm = agora;
+      const melhores = autoEx.selecionarMelhoresTime(d.pokemons, 5).map((p) => p.id);
+      if (melhores.length) await executarAcaoJogo(i, 'pvpTimeSalvar', { pokemonIds: melhores }, 8000);
+    }
+    if (rt.raidAutoTime && d?.pokemons?.length && ext.raid?.eu?.inscrito && !ext.raid?.eu?.equipeIds?.length && (!c._ultimoRaidTimeEm || agora - c._ultimoRaidTimeEm > 120_000)) {
+      c._ultimoRaidTimeEm = agora;
+      const melhores = autoEx.selecionarMelhoresTime(d.pokemons, 5).map((p) => p.id);
+      if (melhores.length) await executarAcaoJogo(i, 'raidEquipe', { pokemonIds: melhores }, 8000);
+    }
+  }
+
+  // 7) Treinador (Casas livres + Auto-Evolução) & Extender Anúncios < 6h
+  if ((rt.treinadorAtivarCasas || rt.treinadorAutoEvoluir) && (!c._ultimoTreinadorEm || agora - c._ultimoTreinadorEm > 30_000)) {
+    c._ultimoTreinadorEm = agora;
+    const acsTr = autoEx.avaliarTreinadorAuto(ext, d?.pokemons || [], rt);
+    for (const a of acsTr) await executarAcaoJogo(i, a.tipo, a, 8000);
+  }
+
+  if (rt.autoEstenderAnuncios && ext.meusAnuncios && (!c._ultimoExtenderEm || agora - c._ultimoExtenderEm > 60_000)) {
+    const paraEstender = autoEx.listarAnunciosParaEstender(ext.meusAnuncios, agora);
+    if (paraEstender.length) {
+      c._ultimoExtenderEm = agora;
+      for (const item of paraEstender) await executarAcaoJogo(i, 'marketEstender', { id: item.id, dias: 1 }, 8000);
+    }
+  }
+
+  // 8) Modos de Objetivos / Fila /hunt (só atua se Top Catch e Farm Drops não estiverem assumindo a conta)
+  const capConta = config?.captura?.contas?.[i];
+  const ocupadoPorOutroFarm = Boolean(capConta?.ativo && (capConta.modo === 'topCatch' || capConta.modo === 'farmDrops'));
+  if (!ocupadoPorOutroFarm && rt.objetivos?.modo && rt.objetivos.modo !== 'off' && !e.torre && (!c._ultimoObjEm || agora - c._ultimoObjEm > 12_000)) {
+    c._ultimoObjEm = agora;
+    const dec = autoEx.avaliarFilaObjetivos(rt.objetivos, e, d, agora);
+    if (dec.acao === 'avancar') {
+      rt.objetivos.idxAtual = dec.novoIdx;
+      rt.objetivos.abatesBase = Number(e.tel?.abates || 0);
+      rt.objetivos.inicioEm = agora;
+      await salvar({ rotinasAuto: config.rotinasAuto });
+      const rH = await viajarParaHuntComCura(i, dec.slug);
+      if (rH?.ok) adicionarLog(i, { nivel: 'sucesso', msg: `🎯 [Objetivo] Avançou na fila para ${dec.nome}.` });
+    } else if (dec.acao === 'mudar' && dec.slug) {
+      if (!rt.objetivos.inicioEm) {
+        rt.objetivos.inicioEm = agora;
+        rt.objetivos.abatesBase = Number(e.tel?.abates || 0);
+        await salvar({ rotinasAuto: config.rotinasAuto });
+      }
+      const rH = await viajarParaHuntComCura(i, dec.slug);
+      if (rH?.ok) adicionarLog(i, { nivel: 'info', msg: `🎯 [Objetivo] Movendo para ${dec.nome}.` });
+    } else if (dec.acao === 'concluida') {
+      rt.objetivos.modo = 'off';
+      await salvar({ rotinasAuto: config.rotinasAuto });
+      adicionarLog(i, { nivel: 'sucesso', msg: '🏁 [Objetivo] Fila de hunts concluída!' });
+    }
+  }
+}
+
+function nomeEspecieRotina(id) {
+  const n = Number(id);
+  if (!n) return '—';
+  const ach = typeof especies !== 'undefined' && Array.isArray(especies.lista)
+    ? especies.lista.find((x) => Number(x.id) === n)
+    : null;
+  return ach ? ach.nome : `#${n}`;
+}
+
+function renderizarPainelRotinas(i, rt, e, on, d) {
+  const prey = e.prey;
+  const torre = e.torre;
+  const torreInfo = e.torreInfo;
+  const tokens = Number(e.tel?.torreTokens ?? torreInfo?.tokens) || 0;
+  const alvosTorre = window.RotinasAuto?.TORRE_ALVOS || [10, 20, 30, 40, 50, 60, 100];
+  const custoAlvo = window.RotinasAuto?.custoTokensTorre(rt.torreAlvo) ?? 2;
+
+  const cartelasEl = [];
+  const liberadas = Math.max(1, Number(prey?.liberadas) || 1);
+  for (let idx = 0; idx < liberadas; idx++) {
+    const cPrey = prey?.cartelas?.[idx];
+    const texto = !cPrey || !cPrey.bonus
+      ? 'Aguardando roletada grátis de hoje'
+      : cPrey.pk != null
+        ? `Ativo: ${nomeEspecieRotina(cPrey.pk)} (${cPrey.bonus.toUpperCase()} · ${'★'.repeat(Number(cPrey.est) || 1)})`
+        : `Roletado (${cPrey.bonus.toUpperCase()} ${'★'.repeat(Number(cPrey.est) || 1)}): escolha pendente entre ${(cPrey.lista || []).length} opções`;
+    cartelasEl.push(
+      el('div', { class: 'rotina-status-linha' },
+        el('b', {}, `Cartela ${idx + 1}:`),
+        el('span', {}, texto))
+    );
+  }
+
+  let estadoTorreTxt = on ? 'Carregando status da Torre…' : 'Conecte a conta para consultar a Torre Eterna.';
+  if (torre) {
+    estadoTorreTxt = `Em combate: Andar ${torre.andar} / ${torre.alvo}${torre.escolha ? ` (escolhendo: ${torre.escolha.tipo})` : ''}`;
+  } else if (torreInfo) {
+    if (torreInfo.usadaHoje) estadoTorreTxt = `Entrada de hoje já realizada (melhor andar: ${torreInfo.hoje?.andarMax || torreInfo.hoje?.andar || '—'}).`;
+    else if (torreInfo.ligada === false) estadoTorreTxt = 'Torre fechada no momento no servidor.';
+    else estadoTorreTxt = `Livre hoje · Alvo ${rt.torreAlvo} custa ${custoAlvo} token(s).`;
+  }
+
+  const regioesPrey = window.AutomacoesExtras?.REGIOES_PREY || [['todas', 'Todas as regiões'], ['atual', 'Só hunt atual']];
+  const ext = e.extras || {};
+  const obj = rt.objetivos || { modo: 'off', foco: 'xp', fila: [], idxAtual: 0 };
+  const filaObj = Array.isArray(obj.fila) ? obj.fila : [];
+  const pvpInf = ext.pvp || {};
+  const statusPasse = window.AutomacoesExtras?.avaliarPasseDiario?.(ext.passe, e.tel?.nivel, Date.now());
+  const rotuloPasse = !on ? 'Offline' : (statusPasse?.podeResgatar ? '🟢 Disponível para resgate!' : (statusPasse?.motivo === 'ja_resgatado' ? '✅ Já resgatado hoje' : '⏳ Aguardando liberação'));
+
+  const equipeTime = (d?.pokemons || [])
+    .filter((p) => p && p.id != null && p.slot != null)
+    .sort((a, b) => a.slot - b.slot);
+  const previsaoTorre = window.RotinasAuto?.estimarProbabilidadeAndaresTorre?.(
+    equipeTime.length ? equipeTime : (d?.pokemons || []),
+    torreInfo,
+    {
+      regiao: rt.torreRegiao || torreInfo?.regiao || torreInfo?.region || '',
+      hunts: d?.hunts || [],
+      tabelaTipos: d?.tabelaTipos || null,
+      diaSazonal: d?.diaSazonal || window.diaSazonalAtual?.tipo || null
+    }
+  );
+  const regiaoTorreAtual = rt.torreRegiao || torreInfo?.regiao || torreInfo?.region || '';
+
+  return el('div', { class: 'rotinas-auto-box rotinas-grid-amplo' },
+    el('div', { class: 'rotina-card' },
+      el('div', { class: 'rotina-topo' },
+        el('div', {},
+          el('h4', {}, '🎲 Auto-Prey Diário & Região'),
+          el('small', { class: 'nota' }, `Faz a roletada grátis do dia${prey?.dia ? ` (${prey.dia})` : ''} priorizando a região escolhida.`)),
+        el('label', { class: 'rotina-chk' },
+          el('input', {
+            type: 'checkbox',
+            checked: Boolean(rt.preyAuto),
+            onchange: (ev) => mudarRotinasAuto(i, { preyAuto: ev.target.checked })
+          }),
+          el('span', {}, 'Automático'))),
+      el('div', { class: 'rotina-grid' },
+        el('label', { style: 'grid-column: 1 / -1;' }, 'Região Preferida do Prey',
+          el('select', {
+            onchange: (ev) => mudarRotinasAuto(i, { preyRegiao: ev.target.value })
+          }, ...regioesPrey.map(([id, rot]) => el('option', { value: id, selected: (rt.preyRegiao || 'todas') === id }, rot))))),
+      el('div', { class: 'rotina-status-bloco' }, ...cartelasEl),
+      el('div', { class: 'rotina-acoes' },
+        el('button', {
+          type: 'button',
+          class: 'tc-btn-acao destaque',
+          disabled: !on,
+          onclick: () => executarCicloRotinas(i, { forcarPrey: true })
+        }, '🎲 Rodar Prey Agora'))),
+
+    el('div', { class: 'rotina-card' },
+      el('div', { class: 'rotina-topo' },
+        el('div', {},
+          el('h4', {}, '🗼 Torre Eterna'),
+          el('small', { class: 'nota' }, `Tokens disponíveis: ${fmt(tokens)} · Escolhe bônus nos andares e permite entrar automático 1×/dia.`)),
+        el('span', { class: 'rotina-tokens-badge' }, `🎟️ ${fmt(tokens)} tokens`)),
+      el('div', { class: 'rotina-status-bloco' },
+        el('div', { class: 'rotina-status-linha' },
+          el('b', {}, 'Status:'),
+          el('span', {}, estadoTorreTxt)),
+        previsaoTorre ? el('div', { class: 'torre-previsao-box' },
+          el('div', { class: 'torre-previsao-topo' },
+            el('span', { class: 'torre-previsao-resumo' }, `🧭 ${previsaoTorre.resumo}`),
+            el('select', {
+              class: 'torre-rotacao-select',
+              title: 'Simular ou fixar região da rotação da Torre',
+              onchange: (ev) => mudarRotinasAuto(i, { torreRegiao: ev.target.value })
+            },
+            el('option', { value: '', selected: !regiaoTorreAtual }, 'Rotação (Auto)'),
+            ...REGIOES_HUNT.map(([id, nome]) => el('option', { value: id, selected: regiaoTorreAtual === id }, nome)))),
+          el('div', { class: 'torre-prob-pills' }, ...previsaoTorre.andares.map((a) =>
+            el('button', {
+              type: 'button',
+              class: `torre-prob-pill ${a.classe}${Number(rt.torreAlvo) === a.andar ? ' selecionada' : ''}`,
+              title: `Andar ${a.andar}: ${a.chance}% (${a.rotulo}) · Clique para definir como alvo`,
+              onclick: () => mudarRotinasAuto(i, { torreAlvo: a.andar })
+            },
+            el('span', {}, `A${a.andar}`),
+            el('b', {}, `${a.chance}%`))))) : null),
+      el('div', { class: 'rotina-grid' },
+        el('label', {}, 'Alvo da Torre',
+          el('select', {
+            onchange: (ev) => mudarRotinasAuto(i, { torreAlvo: Number(ev.target.value) || 20 })
+          }, ...alvosTorre.map((a) => {
+            const custo = window.RotinasAuto?.custoTokensTorre(a) ?? Math.floor(a / 10);
+            return el('option', { value: String(a), selected: Number(rt.torreAlvo) === a }, `Andar ${a} (${custo} tokens)`);
+          }))),
+        el('label', {}, 'Escolha Andar Comum',
+          el('select', {
+            onchange: (ev) => mudarRotinasAuto(i, { torreEscolhaComum: ev.target.value })
+          },
+          el('option', { value: 'dano', selected: rt.torreEscolhaComum !== 'defesa' }, '⚔️ +10% Dano'),
+          el('option', { value: 'defesa', selected: rt.torreEscolhaComum === 'defesa' }, '🛡️ +10% Defesa'))),
+        el('label', {}, 'Escolha Chefe (10, 20…)',
+          el('select', {
+            onchange: (ev) => mudarRotinasAuto(i, { torreEscolhaChefe: ev.target.value })
+          },
+          el('option', { value: 'cura', selected: rt.torreEscolhaChefe === 'cura' || !rt.torreEscolhaChefe }, '💚 Cura 15% HP'),
+          el('option', { value: 'reviver', selected: rt.torreEscolhaChefe === 'reviver' }, '💊 Reviver (ou Cura)'),
+          el('option', { value: 'aoe', selected: rt.torreEscolhaChefe === 'aoe' }, '💥 AoE 3×3'))),
+        (rt.torreEscolhaChefe === 'reviver' || rt.torreEscolhaChefe === 'aoe') ? el('label', { style: 'grid-column: 1 / -1;' }, 'Pokémon Alvo da Recompensa do Chefe',
+          el('select', {
+            onchange: (ev) => mudarRotinasAuto(i, { torreEscolhaChefePokemonId: Number(ev.target.value) || 0 })
+          },
+          el('option', { value: '0', selected: !(Number(rt.torreEscolhaChefePokemonId) > 0) },
+            rt.torreEscolhaChefe === 'reviver' ? 'Automático (1º caído da equipe)' : 'Automático (Pokémon ativo em campo)'),
+          ...equipeTime.map((pk) => el('option', {
+            value: String(pk.id),
+            selected: Number(rt.torreEscolhaChefePokemonId) === Number(pk.id)
+          }, `Slot ${Number(pk.slot) + 1}: ${pk.nome} (Nv ${fmt(pk.nivel)})${pk.ativo ? ' ★' : ''}`)))) : null),
+      el('div', { class: 'rotina-toggles' },
+        el('label', { class: 'rotina-chk' },
+          el('input', {
+            type: 'checkbox',
+            checked: rt.torreAutoTrocar !== false,
+            onchange: (ev) => mudarRotinasAuto(i, { torreAutoTrocar: ev.target.checked })
+          }),
+          el('span', {}, '🔄 Trocar Pokémon automaticamente por vantagem de tipo contra o mapa')),
+        el('label', { class: 'rotina-chk' },
+          el('input', {
+            type: 'checkbox',
+            checked: Boolean(rt.torreAutoEscolher),
+            onchange: (ev) => mudarRotinasAuto(i, { torreAutoEscolher: ev.target.checked })
+          }),
+          el('span', {}, '🤖 Responder escolhas da Torre automaticamente')),
+        el('label', { class: 'rotina-chk' },
+          el('input', {
+            type: 'checkbox',
+            checked: Boolean(rt.torreAutoEntrar),
+            onchange: (ev) => mudarRotinasAuto(i, { torreAutoEntrar: ev.target.checked })
+          }),
+          el('span', {}, '🚪 Entrar automaticamente 1×/dia quando tiver tokens'))),
+      el('div', { class: 'rotina-acoes' },
+        el('button', {
+          type: 'button',
+          class: 'tc-btn-acao',
+          disabled: !on,
+          onclick: async () => {
+            await executarAcaoJogo(i, 'torreInfo', {}, 5000);
+            setTimeout(desenharCaptura, 400);
+          }
+        }, '🔄 Atualizar Torre'),
+        el('button', {
+          type: 'button',
+          class: 'tc-btn-acao destaque',
+          disabled: !on || Boolean(torre),
+          onclick: async () => {
+            const r = await executarAcaoJogo(i, 'torreEntrar', { alvo: rt.torreAlvo || 20 }, 8000);
+            if (r?.ok) {
+              adicionarLog(i, { nivel: 'sucesso', msg: `🗼 [Torre] Entrou na Torre Eterna (alvo ${rt.torreAlvo || 20}).` });
+              setTimeout(() => executarAcaoJogo(i, 'torreInfo', {}, 5000), 600);
+            } else {
+              adicionarLog(i, { nivel: 'aviso', msg: `🗼 [Torre] Não foi possível entrar: ${r?.motivo || 'verifique tokens/horário'}` });
+            }
+          }
+        }, `🗼 Entrar na Torre (Alvo ${rt.torreAlvo || 20})`))),
+
+    el('div', { class: 'rotina-card' },
+      el('div', { class: 'rotina-topo' },
+        el('div', {},
+          el('h4', {}, '🎫 Passe Diário, Bosses & Safari'),
+          el('small', { class: 'nota' }, `Tickets: Safari ${fmt(ext.itensEspeciais?.ticketSafari || 0)} · Místico ${fmt(ext.itensEspeciais?.ticketMistico || 0)}`))),
+      el('div', { class: 'rotina-status-bloco' },
+        el('div', { class: 'rotina-status-linha' }, el('b', {}, 'Passe Diário:'), el('span', {}, rotuloPasse))),
+      el('div', { class: 'rotina-grid' },
+        el('label', {}, 'Prêmio Boss',
+          el('select', { onchange: (ev) => mudarRotinasAuto(i, { bossPremio: ev.target.value }) },
+            el('option', { value: 'mega', selected: (rt.bossPremio || 'mega') === 'mega' }, 'Mega Stone'),
+            el('option', { value: 'tm', selected: rt.bossPremio === 'tm' }, 'TM Disk'),
+            el('option', { value: 'tickets', selected: rt.bossPremio === 'tickets' }, 'Tickets'),
+            el('option', { value: 'any', selected: rt.bossPremio === 'any' }, 'Mais forte'))),
+        el('label', {}, 'Reserva Safari',
+          el('input', {
+            type: 'number', min: '0', value: String(rt.safariReserva ?? 6),
+            onchange: (ev) => mudarRotinasAuto(i, { safariReserva: Math.max(0, Number(ev.target.value) || 0) })
+          }))),
+      el('div', { class: 'rotina-toggles' },
+        el('label', { class: 'rotina-chk' },
+          el('input', { type: 'checkbox', checked: rt.passeAuto !== false, onchange: (ev) => mudarRotinasAuto(i, { passeAuto: ev.target.checked }) }),
+          el('span', {}, '🎫 Resgatar Passe Diário automático')),
+        el('label', { class: 'rotina-chk' },
+          el('input', { type: 'checkbox', checked: Boolean(rt.bossAutoAtivo), onchange: (ev) => mudarRotinasAuto(i, { bossAutoAtivo: ev.target.checked }) }),
+          el('span', {}, '👹 Auto-Boss (ativa o melhor liberado)')),
+        el('label', { class: 'rotina-chk' },
+          el('input', { type: 'checkbox', checked: Boolean(rt.safariAutoAtivo), onchange: (ev) => mudarRotinasAuto(i, { safariAutoAtivo: ev.target.checked }) }),
+          el('span', {}, '🌿 Entrar no Safari automaticamente (lotes ×6)')),
+        el('label', { class: 'rotina-chk' },
+          el('input', { type: 'checkbox', checked: Boolean(rt.misticoAutoAtivo), onchange: (ev) => mudarRotinasAuto(i, { misticoAutoAtivo: ev.target.checked }) }),
+          el('span', {}, '🌠 Entrar no Evento Místico e lançar bola')))),
+
+    el('div', { class: 'rotina-card' },
+      el('div', { class: 'rotina-topo' },
+        el('div', {},
+          el('h4', {}, '⚔️ Fila PvP, Raid & Showdown'),
+          el('small', { class: 'nota' }, `PvP: ${pvpInf.na ? '🟢 Na fila' : 'Fora da fila'}${pvpInf.wins != null ? ` · ${pvpInf.wins}V / ${pvpInf.losses || 0}D` : ''}`))),
+      el('div', { class: 'rotina-toggles' },
+        el('label', { class: 'rotina-chk' },
+          el('input', { type: 'checkbox', checked: Boolean(rt.pvpAutoFila), onchange: (ev) => mudarRotinasAuto(i, { pvpAutoFila: ev.target.checked }) }),
+          el('span', {}, '🥊 Manter na Fila PvP automática')),
+        el('label', { class: 'rotina-chk' },
+          el('input', { type: 'checkbox', checked: Boolean(rt.pvpAutoTime), onchange: (ev) => mudarRotinasAuto(i, { pvpAutoTime: ev.target.checked }) }),
+          el('span', {}, '🧩 Escalar melhores 5 no PvP automaticamente')),
+        el('label', { class: 'rotina-chk' },
+          el('input', { type: 'checkbox', checked: Boolean(rt.raidAutoInscrever), onchange: (ev) => mudarRotinasAuto(i, { raidAutoInscrever: ev.target.checked }) }),
+          el('span', {}, '🐉 Auto-inscrever + escalar Raid semanal')),
+        el('label', { class: 'rotina-chk' },
+          el('input', { type: 'checkbox', checked: Boolean(rt.showdownAutoInscrever), onchange: (ev) => mudarRotinasAuto(i, { showdownAutoInscrever: ev.target.checked }) }),
+          el('span', {}, '🏆 Auto-inscrever no Showdown (Nv ≥ 100)'))),
+      el('div', { class: 'rotina-toggles', style: 'margin-top:4px; border-top: 1px solid var(--borda); padding-top:6px;' },
+        el('label', { class: 'rotina-chk' },
+          el('input', { type: 'checkbox', checked: Boolean(rt.treinadorAtivarCasas), onchange: (ev) => mudarRotinasAuto(i, { treinadorAtivarCasas: ev.target.checked }) }),
+          el('span', {}, '🏠 Treinador: ativar melhores Casas livres (até 5)')),
+        el('label', { class: 'rotina-chk' },
+          el('input', { type: 'checkbox', checked: Boolean(rt.treinadorAutoEvoluir), onchange: (ev) => mudarRotinasAuto(i, { treinadorAutoEvoluir: ev.target.checked }) }),
+          el('span', {}, '🧬 Treinador: auto-evoluir não-shiny sem pedra')),
+        el('label', { class: 'rotina-chk' },
+          el('input', { type: 'checkbox', checked: Boolean(rt.autoEstenderAnuncios), onchange: (ev) => mudarRotinasAuto(i, { autoEstenderAnuncios: ev.target.checked }) }),
+          el('span', {}, '⏳ Mercado: estender anúncios próprios (< 6h)')))),
+
+    el('div', { class: 'rotina-card', style: 'grid-column: 1 / -1;' },
+      el('div', { class: 'rotina-topo' },
+        el('div', {},
+          el('h4', {}, '🧭 Modos de Objetivos & Fila /hunt'),
+          el('small', { class: 'nota' }, 'Define uma fila sequencial de hunts ou objetivo automático (Pokédex / Bestiário) enquanto Top Catch e Farm Drops estiverem desligados.')),
+        el('button', {
+          type: 'button',
+          class: 'tc-btn-acao',
+          disabled: !on || !(e.huntSlug || e.tel?.huntSlug),
+          onclick: () => {
+            const slugAt = e.huntSlug || e.tel?.huntSlug;
+            if (!slugAt) return;
+            const nomeAt = d?.hunts?.find((h) => h.slug === slugAt)?.nome || slugAt;
+            const novaFila = [...filaObj, { slug: slugAt, nome: nomeAt, metaTipo: 'tempo', metaValor: 30 }];
+            mudarRotinasAuto(i, { objetivos: { ...obj, modo: 'fila', fila: novaFila } });
+          }
+        }, '➕ Adicionar Hunt Atual à Fila')),
+      el('div', { class: 'rotina-grid' },
+        el('label', {}, 'Modo de Objetivo',
+          el('select', {
+            onchange: (ev) => mudarRotinasAuto(i, { objetivos: { ...obj, modo: ev.target.value, idxAtual: 0, inicioEm: Date.now(), abatesBase: Number(e.tel?.abates || 0) } })
+          },
+          el('option', { value: 'off', selected: (obj.modo || 'off') === 'off' }, 'Desligado'),
+          el('option', { value: 'fila', selected: obj.modo === 'fila' }, '📋 Fila Personalizada (/hunt)'),
+          el('option', { value: 'pokedex', selected: obj.modo === 'pokedex' }, '📖 Completar Pokédex'),
+          el('option', { value: 'bestiario', selected: obj.modo === 'bestiario' }, '📘 Avançar Bestiário'))),
+        el('label', {}, 'Critério',
+          el('select', {
+            onchange: (ev) => mudarRotinasAuto(i, { objetivos: { ...obj, foco: ev.target.value } })
+          },
+          el('option', { value: 'xp', selected: (obj.foco || 'xp') === 'xp' }, 'Maior nível / XP'),
+          el('option', { value: 'fast', selected: obj.foco === 'fast' }, 'Mais rápido (menor nível)'))),
+        el('div', { style: 'display:flex; align-items:flex-end;' },
+          el('button', {
+            type: 'button',
+            class: 'tc-btn-acao',
+            disabled: !filaObj.length,
+            onclick: () => mudarRotinasAuto(i, { objetivos: { ...obj, fila: [], idxAtual: 0 } })
+          }, '🗑️ Limpar Fila'))),
+      filaObj.length ? el('div', { class: 'rotina-objetivos-list' }, ...filaObj.map((it, idxIt) => el('div', { class: `rotina-obj-item${idxIt === (obj.idxAtual || 0) ? ' ativa' : ''}` },
+        el('span', {}, `${idxIt + 1}. ${it.nome || it.slug}`),
+        el('select', {
+          onchange: (ev) => {
+            const copia = filaObj.map((x, k) => (k === idxIt ? { ...x, metaTipo: ev.target.value } : x));
+            mudarRotinasAuto(i, { objetivos: { ...obj, fila: copia } });
+          }
+        },
+        el('option', { value: 'tempo', selected: it.metaTipo === 'tempo' }, 'Minutos'),
+        el('option', { value: 'nivel', selected: it.metaTipo === 'nivel' }, 'Até Nv Poké'),
+        el('option', { value: 'abates', selected: it.metaTipo === 'abates' }, 'Abates')),
+        el('input', {
+          type: 'number', min: '1', value: String(it.metaValor || 30), style: 'width:70px;',
+          onchange: (ev) => {
+            const copia = filaObj.map((x, k) => (k === idxIt ? { ...x, metaValor: Math.max(1, Number(ev.target.value) || 1) } : x));
+            mudarRotinasAuto(i, { objetivos: { ...obj, fila: copia } });
+          }
+        }),
+        el('button', {
+          type: 'button', class: 'discreto', title: 'Remover da fila',
+          onclick: () => {
+            const copia = filaObj.filter((_, k) => k !== idxIt);
+            mudarRotinasAuto(i, { objetivos: { ...obj, fila: copia, idxAtual: 0 } });
+          }
+        }, '✕')))) : el('small', { class: 'nota' }, 'Nenhuma hunt na fila ainda. Entre numa hunt no jogo e clique em "➕ Adicionar Hunt Atual à Fila".')));
 }
 
 // ==================================================================
@@ -2590,28 +3267,27 @@ function iniciarLoopTopCatch() {
 // ==================================================================
 async function alternarModoFarmDrops(i) {
   const cap = config.captura.contas[i];
-  const eraFd = cap.modo === 'farmDrops';
-  const novoModo = eraFd ? 'capturar' : 'farmDrops';
   const fd = garantirFarmDropsConta(i);
-  fd.ativo = cap.ativo && novoModo === 'farmDrops';
+  const estavaAtivo = Boolean(cap.ativo && cap.modo === 'farmDrops' && fd.ativo);
+  const novoModo = estavaAtivo ? (cap.continuarAposCapturar ? 'sempre' : 'capturar') : 'farmDrops';
+  const novoAtivo = estavaAtivo ? cap.ativo : true;
   if (novoModo === 'farmDrops') {
     pedirHunts(i);
   }
-  await salvar({ farmDrops: config.farmDrops });
-  await mudarCaptura(i, { modo: novoModo });
+  await mudarCaptura(i, { ativo: novoAtivo, modo: novoModo });
 }
 
 async function mudarFarmDrops(i, parcial, redesenhar = true) {
   const fd = garantirFarmDropsConta(i);
   Object.assign(fd, parcial);
-  await salvar({ farmDrops: config.farmDrops });
   if ('lancarBolas' in parcial) {
     enviarCaptura(i);
   }
   if (config?.captura?.contas?.[i]?.ativo && config?.captura?.contas?.[i]?.modo === 'farmDrops') {
     setTimeout(() => executarCicloFarmDrops(i), 120);
   }
-  if (redesenhar) desenharCaptura();
+  if (redesenhar) desenharCaptura(true);
+  await salvarConfigCapturaSegura({ farmDrops: config.farmDrops });
 }
 
 function aoAtualizarStatusFarmDrops(i, dados, prevNivelTr) {
@@ -2923,10 +3599,19 @@ function montarCaptura() {
     else config.topCatch.contas[i] = { ...PADRAO_TOP_CATCH(), ...config.topCatch.contas[i] };
     verificarSemanaTopCatch(i);
     garantirFarmDropsConta(i);
+    garantirRotinasConta(i);
+    enviarRotinas(i);
   }
 
-  document.querySelector('.abas button[data-vista="captura"]')?.addEventListener('click', () => setTimeout(desenharCaptura, 0));
-  desenharCaptura();
+  const vistaCap = $('#vista-captura');
+  if (vistaCap && !vistaCap.dataset.guardEventos) {
+    vistaCap.dataset.guardEventos = '1';
+    vistaCap.addEventListener('pointerdown', () => {
+      capturaInteragindoAte = Date.now() + 450;
+    }, true);
+  }
+  document.querySelector('.abas button[data-vista="captura"]')?.addEventListener('click', () => setTimeout(() => desenharCaptura(true), 0));
+  desenharCaptura(true);
   iniciarLoopTopCatch();
 }
 
@@ -2944,6 +3629,7 @@ window.aoLevelUp = aoLevelUp;
 window.viajarParaHuntComCura = viajarParaHuntComCura;
 window.desenharCaptura = desenharCaptura;
 window.enviarCaptura = enviarCaptura;
+window.enviarRotinas = enviarRotinas;
 window.mudarCaptura = mudarCaptura;
 window.aoCapturarPokemonTopCatch = aoCapturarPokemonTopCatch;
 window.avaliarEfetividadeHuntTopCatch = avaliarEfetividadeHuntTopCatch;
@@ -2951,3 +3637,4 @@ window.montarCaptura = montarCaptura;
 window.abrirModalTopCatch = abrirModalTopCatch;
 window.aoAtualizarStatusFarmDrops = aoAtualizarStatusFarmDrops;
 window.executarCicloFarmDrops = executarCicloFarmDrops;
+window.executarCicloRotinas = executarCicloRotinas;

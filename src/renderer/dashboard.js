@@ -158,7 +158,7 @@ function pedirDashboard() {
   requestAnimationFrame(() => {
     dashboardPendente = false;
     desenharDashboard();
-    if (typeof window.desenharCaptura === 'function') window.desenharCaptura();
+    if (typeof window.desenharCaptura === 'function') window.desenharCaptura(false);
     reapontarDicaBuff();
   });
 }
@@ -170,10 +170,201 @@ function kpi(icone, rotulo, valor, extra, classe = '') {
 }
 
 const huntsPedidoEm = [0, 0, 0, 0];
+const historicoRendimento = window.RendimentoGrafico?.criarHistoricoRendimento?.({ intervaloMs: 5000 }) || null;
+let metricaComparativoDash = 'xpRate';
+
+function badgeTendencia(amostras, chave) {
+  if (!window.RendimentoGrafico) return null;
+  const { direcao, variacaoPct } = window.RendimentoGrafico.calcularTendencia(amostras, chave);
+  const seta = direcao === 'up' ? `↑ +${Math.abs(variacaoPct)}%` : direcao === 'down' ? `↓ -${Math.abs(variacaoPct)}%` : '→';
+  const titulo = direcao === 'up'
+    ? `Subindo ${Math.abs(variacaoPct)}% nos últimos minutos`
+    : direcao === 'down'
+      ? `Caindo ${Math.abs(variacaoPct)}% nos últimos minutos`
+      : 'Ritmo estável';
+  return el('span', { class: `rend-trend ${direcao}`, title: titulo }, seta);
+}
+
+function blocoRendimentoConta(i, t, on) {
+  const amostras = historicoRendimento ? historicoRendimento.obter(i) : [];
+  const ult = amostras[amostras.length - 1] || null;
+  const valorXp = on ? (ult?.xpRate ?? t.xpH ?? null) : null;
+  const valorGold = on ? (ult?.goldRate ?? t.goldH ?? null) : null;
+  const dtH = on && t.inicio ? Math.max(0, Date.now() - t.inicio) / 3_600_000 : 0;
+  const valorAbates = on ? (ult?.abatesRate ?? (dtH > 0.004 ? (Number(t.abates) || 0) / dtH : null)) : null;
+
+  const cards = [
+    {
+      chave: 'xpRate',
+      classe: 'xp',
+      rotulo: 'XP/h recente',
+      valor: valorXp != null ? `${curto(Math.round(valorXp))}/h` : (on ? 'calculando…' : '—'),
+      unidade: ' XP/h',
+      fmtFn: (v) => curto(Math.round(v))
+    },
+    {
+      chave: 'goldRate',
+      classe: valorGold != null && valorGold < 0 ? 'neg' : 'gold',
+      rotulo: 'Lucro/h',
+      valor: valorGold != null ? `${curtoMoeda(Math.round(valorGold))}/h` : (on ? 'calculando…' : '—'),
+      unidade: ' gold/h',
+      fmtFn: (v) => curtoMoeda(Math.round(v))
+    },
+    {
+      chave: 'abatesRate',
+      classe: 'abates',
+      rotulo: 'Abates/h',
+      valor: valorAbates != null ? `${curto(Math.round(valorAbates))}/h` : (on ? 'calculando…' : '—'),
+      unidade: ' abates/h',
+      fmtFn: (v) => curto(Math.round(v))
+    }
+  ];
+
+  return el('div', { class: 'dash-rendimento' }, ...cards.map((m) => {
+    const valInst = m.chave === 'xpRate' ? valorXp : (m.chave === 'goldRate' ? valorGold : valorAbates);
+    const svg = window.RendimentoGrafico?.criarSvgCurva?.(amostras, {
+      chave: m.chave,
+      classe: m.classe,
+      rotulo: m.rotulo,
+      unidade: m.unidade,
+      formatador: m.fmtFn,
+      largura: 130,
+      altura: 36,
+      valorAtual: on ? valInst : null
+    });
+    return el('div', { class: `rend-mini-card ${m.classe}` },
+      el('div', { class: 'rend-mini-topo' },
+        el('small', {}, m.rotulo),
+        badgeTendencia(amostras, m.chave),
+        el('b', {}, m.valor)
+      ),
+      svg || null
+    );
+  }));
+}
+
+function desenharBarraResumoDashboard(est) {
+  const host = document.getElementById('dash-resumo-barra');
+  if (!host) return;
+
+  let xpTotal = 0;
+  let goldTotal = 0;
+  let abatesTotal = 0;
+  let shiniesVistos = 0;
+  let shiniesCap = 0;
+  let onlineN = 0;
+
+  const itensComp = contas.map((c, i) => {
+    const e = est[i] || {};
+    const t = e.tel || {};
+    const on = Boolean(e.conectado);
+    const amostras = historicoRendimento ? historicoRendimento.obter(i) : [];
+    const ult = amostras[amostras.length - 1] || null;
+    const dtH = on && t.inicio ? Math.max(0, Date.now() - t.inicio) / 3_600_000 : 0;
+    const xp = on ? Number(ult?.xpRate ?? t.xpH ?? 0) || 0 : 0;
+    const gold = on ? Number(ult?.goldRate ?? t.goldH ?? 0) || 0 : 0;
+    const abates = on ? Number(ult?.abatesRate ?? (dtH > 0.004 ? (Number(t.abates) || 0) / dtH : 0)) || 0 : 0;
+    if (on) {
+      onlineN += 1;
+      xpTotal += xp;
+      goldTotal += gold;
+      abatesTotal += abates;
+      shiniesVistos += Number(t.shiniesVistos) || 0;
+      shiniesCap += Number(t.shiniesCapturados) || 0;
+    }
+    return {
+      nome: t.nick || config?.contas?.[i]?.nome || `Conta ${i + 1}`,
+      on,
+      cor: (typeof CORES_CONTAS !== 'undefined' && CORES_CONTAS[i]) || '#8b5cf6',
+      amostras,
+      xpRate: xp,
+      goldRate: gold,
+      abatesRate: abates
+    };
+  });
+
+  const maxComp = Math.max(1, ...itensComp.map((x) => Math.max(0, x[metricaComparativoDash] || 0)));
+  const fmtComp = (v) => (metricaComparativoDash === 'goldRate' ? curtoMoeda(Math.round(v)) : curto(Math.round(v)));
+
+  const btnMetricas = [
+    ['xpRate', '⚡ XP/h'],
+    ['goldRate', '💰 Lucro/h'],
+    ['abatesRate', '⚔️ Abates/h']
+  ].map(([k, rot]) => el('button', {
+    type: 'button',
+    class: `rend-tab-btn ${metricaComparativoDash === k ? 'ativa' : ''}`,
+    onclick: () => {
+      metricaComparativoDash = k;
+      desenharDashboard();
+    }
+  }, rot));
+
+  const unidadeMulti = metricaComparativoDash === 'goldRate' ? ' gold/h' : (metricaComparativoDash === 'abatesRate' ? ' abates/h' : ' XP/h');
+  const multiGraf = window.RendimentoGrafico?.criarSvgMultiContas?.(
+    itensComp.map((it) => ({
+      nome: it.nome,
+      cor: it.cor,
+      on: it.on,
+      amostras: it.amostras,
+      valorAtual: it[metricaComparativoDash]
+    })),
+    {
+      chave: metricaComparativoDash,
+      unidade: unidadeMulti,
+      formatador: fmtComp,
+      largura: 460,
+      altura: 96
+    }
+  );
+
+  host.replaceChildren(
+    el('div', { class: 'dash-resumo-totais' },
+      el('div', { class: 'rend-kpi-pill' }, el('small', {}, `Contas (${onlineN}/4)`), el('b', {}, `${onlineN} online`)),
+      el('div', { class: 'rend-kpi-pill xp' }, el('small', {}, '⚡ XP/h Combinado'), el('b', {}, onlineN ? `${curto(Math.round(xpTotal))}/h` : '—')),
+      el('div', { class: 'rend-kpi-pill gold' }, el('small', {}, '💰 Lucro/h Combinado'), el('b', {}, onlineN ? `${curtoMoeda(Math.round(goldTotal))}/h` : '—')),
+      el('div', { class: 'rend-kpi-pill abates' }, el('small', {}, '⚔️ Abates/h Total'), el('b', {}, onlineN ? `${curto(Math.round(abatesTotal))}/h` : '—')),
+      el('div', { class: 'rend-kpi-pill shiny' }, el('small', {}, '✨ Shinies'), el('b', {}, `${shiniesCap}/${shiniesVistos}`))
+    ),
+    el('div', { class: 'dash-graficos-grid' },
+      el('div', { class: 'dash-comp-painel' },
+        el('div', { class: 'dash-comp-cab' },
+          el('span', { class: 'dash-comp-tit' }, '📈 Gráfico de Rendimento ao Vivo'),
+          el('div', { class: 'dash-comp-tabs' }, ...btnMetricas)
+        ),
+        multiGraf?.svg || null,
+        el('div', { class: 'dash-grafico-legenda' }, ...itensComp.map((it) =>
+          el('span', { class: `rend-leg-item${it.on ? '' : ' off'}` },
+            el('i', { class: 'rend-leg-cor', style: `background:${it.cor}` }),
+            it.nome,
+            el('b', {}, it.on ? ` ${fmtComp(it[metricaComparativoDash])}/h` : ' —')
+          )
+        ))
+      ),
+      el('div', { class: 'dash-comp-painel' },
+        el('div', { class: 'dash-comp-cab' },
+          el('span', { class: 'dash-comp-tit' }, '📊 Ranking por Conta'),
+          el('small', { class: 'nota' }, multiGraf?.maxVal > 0 ? `Topo: ${fmtComp(multiGraf.maxVal)}/h` : '')
+        ),
+        el('div', { class: 'dash-comp-barras' }, ...itensComp.map((it) => {
+          const val = it[metricaComparativoDash] || 0;
+          const pct = it.on && val > 0 ? Math.max(4, Math.min(100, Math.round((val / maxComp) * 100))) : 0;
+          return el('div', { class: `dash-comp-linha ${it.on ? '' : 'off'}` },
+            el('span', { class: 'dash-comp-nome', title: it.nome }, it.nome),
+            el('div', { class: 'dash-comp-trilho' },
+              el('div', { class: `dash-comp-fill ${metricaComparativoDash}${val < 0 ? ' neg' : ''}`, style: `width:${pct}%` })
+            ),
+            el('b', { class: 'dash-comp-val' }, it.on ? `${fmtComp(val)}/h` : '—')
+          );
+        }))
+      )
+    )
+  );
+}
 
 function desenharDashboard() {
   if (!$('#vista-dashboard')?.classList.contains('ativa')) return;
   const est = contas.map((c) => c.estado || {});
+  desenharBarraResumoDashboard(est);
 
   $('#cartoes-contas').replaceChildren(...contas.map((c, i) => {
     const e = est[i];
@@ -279,13 +470,22 @@ function desenharDashboard() {
             caixa(iconeBola, 'Bolas gastas', on ? fmt(gs.bolas || 0) : '—', stq.bola && stq.bola.qtd < 50 ? 'alerta' : '',
               restam(stq.bola, 50))))),
 
+      el('div', { class: 'dash-rendimento-wrap' }, blocoRendimentoConta(i, t, on)),
+
       el('div', { class: 'dash-drops' }, ...drops),
 
       el('div', { class: 'dash-sniper' },
         el('span', { class: 'sniper-mini' + (sniper.ativo ? ' on' : '') }, ico('sniper'),
           sniper.ativo ? `Sniper ligado · ${e.agendados || 0} na fila` : 'Sniper desligado'),
         ult ? el('span', { class: 'dash-ultimo ' + ult.nivel, title: ult.msg }, ult.msg) : el('span', { class: 'dash-ultimo' }),
-        el('button', { class: 'discreto', title: 'Zera os contadores desta sessão', onclick: () => c.pronta && c.webview.send('central', { tipo: 'resetSessao' }) }, 'Zerar')));
+        el('button', {
+          class: 'discreto',
+          title: 'Zera os contadores desta sessão',
+          onclick: () => {
+            historicoRendimento?.limpar?.(i);
+            if (c.pronta) c.webview.send('central', { tipo: 'resetSessao' });
+          }
+        }, 'Zerar')));
   }));
 }
 
@@ -356,13 +556,17 @@ setInterval(() => {
 
 function verJogo(i) {
   irPara('contas');
-  $('#grade').classList.add('solo');
-  contas.forEach((c, j) => c.el.classList.toggle('foco', j === i));
+  if (typeof window.aplicarLayoutJogo === 'function') {
+    window.aplicarLayoutJogo('solo', i);
+  } else {
+    $('#grade').classList.add('solo');
+    contas.forEach((c, j) => c.el.classList.toggle('foco', j === i));
+  }
   garantirVerificacao();
 }
 
 function atualizarRelogioDashboard() {
-  if (!$('#vista-dashboard')?.classList.contains('ativa')) return;
+  if (window.janelaOculta || !$('#vista-dashboard')?.classList.contains('ativa')) return;
   const tempos = document.querySelectorAll('#cartoes-contas .cena-tempo');
   if (!tempos.length) return;
   const agora = Date.now();
@@ -379,6 +583,7 @@ window.atualizarRelogioDashboard = atualizarRelogioDashboard;
 window.pedirDashboard = pedirDashboard;
 window.receberSprite = receberSprite;
 window.verJogo = verJogo;
+window.historicoRendimento = historicoRendimento;
 window.ICONE = ICONE;
 window.ico = ico;
 window.curto = curto;

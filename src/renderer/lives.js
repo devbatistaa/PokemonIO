@@ -3,12 +3,67 @@
   'use strict';
 
   const abertas = new Map(); // chave "plataforma:canal" -> { plataforma, canal, contaIdx, card, webview, mudo }
+  const cartoesLeves = new Map(); // chave "contaIdx:plataforma:canal" -> HTMLElement
+  let estadoLeve = {}; // contaIdx -> { ativo, canais, status, logado, resumo }
   const sessoesPendentesLives = new Map(); // "plataforma:contaIdx" -> armazenamento
   const estadoOnlineVerificado = new Map(); // "plataforma:canal" -> { online: boolean|null, viewers: number }
   let verificandoLives = false;
   let bausColetados = 0;
   let timerBau = null;
   let timerRecompensa = null;
+
+  function modoLivesAtual() {
+    return document.getElementById('lives-modo')?.value || window.config?.livesModo || 'leve';
+  }
+
+  function bonusTiposEscolhidos() {
+    const marcados = [];
+    document.querySelectorAll('#lives-bonus-tipos input[data-live-bonus]').forEach((chk) => {
+      if (chk.checked) marcados.push(chk.dataset.liveBonus);
+    });
+    return marcados;
+  }
+
+  function metaLivesAtual() {
+    const v = document.getElementById('lives-meta-horas')?.value || String(window.config?.livesMetaHoras || '3');
+    if (v === 'acabar' || v === 'sempre') return { modoMeta: v, metaHoras: 3 };
+    return { modoMeta: 'buffer', metaHoras: Math.max(1, Number(v) || 3) };
+  }
+
+  function configLeveAtual() {
+    const autoBau = document.getElementById('lives-auto-bau')?.checked !== false;
+    const bonusTipos = bonusTiposEscolhidos();
+    const { modoMeta, metaHoras } = metaLivesAtual();
+    return {
+      autoBau,
+      autoRecompensa: bonusTipos.length > 0,
+      bonusTipos,
+      metaHoras,
+      modoMeta
+    };
+  }
+
+  function contarCanaisAtivosLeves() {
+    let total = 0;
+    for (const est of Object.values(estadoLeve || {})) {
+      if (!est || !est.ativo) continue;
+      total += Object.keys(est.status?.twitch || {}).length + Object.keys(est.status?.kick || {}).length;
+      if (!Object.keys(est.status?.twitch || {}).length && !Object.keys(est.status?.kick || {}).length) {
+        total += (est.canais?.twitch?.length || 0) + (est.canais?.kick?.length || 0);
+      }
+    }
+    return total;
+  }
+
+  function sincronizarVisibilidadeModo() {
+    const qualWrap = document.getElementById('lives-qualidade-wrap');
+    if (qualWrap) qualWrap.style.display = modoLivesAtual() === 'visual' ? '' : 'none';
+    const btnAbrir = document.getElementById('lives-abrir-selecionadas');
+    const btnVazio = document.getElementById('lives-vazio-abrir-btn');
+    const rotulo = modoLivesAtual() === 'visual' ? '▶️ Abrir Selecionadas' : '⚡ Farmar Selecionadas';
+    if (btnAbrir) btnAbrir.textContent = rotulo;
+    if (btnVazio) btnVazio.textContent = rotulo;
+  }
 
   function cfgLives() {
     window.config = window.config || {};
@@ -111,18 +166,19 @@
   }
 
   function atualizarSeloLives() {
+    const total = abertas.size + contarCanaisAtivosLeves();
     const selo = document.getElementById('selo-lives');
     if (selo) {
-      selo.textContent = String(abertas.size);
-      selo.hidden = abertas.size === 0;
+      selo.textContent = String(total);
+      selo.hidden = total === 0;
     }
     const badgeAba = document.getElementById('lives-badge-abertas');
     if (badgeAba) {
-      badgeAba.textContent = String(abertas.size);
-      badgeAba.hidden = abertas.size === 0;
+      badgeAba.textContent = String(total);
+      badgeAba.hidden = total === 0;
     }
     const vazio = document.getElementById('lives-vazio-estado');
-    if (vazio) vazio.hidden = abertas.size > 0;
+    if (vazio) vazio.hidden = total > 0;
     atualizarTimersLives();
   }
 
@@ -199,8 +255,10 @@
       const f = cfgLives();
       const twN = (f.twitch || []).length;
       const kkN = (f.kick || []).length;
-      const rec = document.getElementById('lives-auto-recompensa')?.value;
-      const rotRec = rec === 'xp' ? '+15% XP' : rec === 'capture' ? '+15% Capture' : rec === 'shiny' ? '+15% Shiny' : 'Só baú +50 pts';
+      const tipos = bonusTiposEscolhidos();
+      const rotRec = tipos.length
+        ? tipos.map((t) => (t === 'xp' ? '⚡ XP' : t === 'captura' ? '🎯 Captura' : '✨ Shiny')).join(' · ')
+        : 'Só baú +50 pts';
       boxResumo.replaceChildren(
         el('span', { class: 'lives-resumo-pill tw' }, `🟣 ${twN} canal(is) Twitch`),
         el('span', { class: 'lives-resumo-pill kk' }, `🟢 ${kkN} canal(is) Kick`),
@@ -377,6 +435,101 @@
 
   function fecharTodasLives() {
     for (const chave of [...abertas.keys()]) fecharCanal(chave);
+    window.central?.pararLivesLeves?.();
+    for (const card of cartoesLeves.values()) card.remove();
+    cartoesLeves.clear();
+    for (const k of Object.keys(estadoLeve || {})) {
+      if (estadoLeve[k]) estadoLeve[k].ativo = false;
+    }
+    atualizarSeloLives();
+  }
+
+  function desenharCartoesLeves() {
+    const grade = document.getElementById('lives-abertas-grade');
+    if (!grade) return;
+    const chavesAtivas = new Set();
+
+    for (const [idxStr, est] of Object.entries(estadoLeve || {})) {
+      if (!est || !est.ativo) continue;
+      const contaIdx = Number(idxStr) || 0;
+      const nomeConta = window.config?.contas?.[contaIdx]?.nome || `Conta ${contaIdx + 1}`;
+      for (const plat of ['twitch', 'kick']) {
+        const listaNomes = est.canais?.[plat] || [];
+        for (const canal of listaNomes) {
+          const st = est.status?.[plat]?.[canal] || {
+            canal,
+            plataforma: plat,
+            aoVivo: null,
+            saldo: null,
+            minutosAssistidos: 0,
+            bausColetados: 0,
+            resgates: 0,
+            ultimaAcao: '',
+            observacao: 'Iniciando monitoramento...',
+            erro: ''
+          };
+          const chave = `${contaIdx}:${plat}:${canal}`;
+          chavesAtivas.add(chave);
+
+          let card = cartoesLeves.get(chave);
+          if (!card) {
+            card = el('div', { class: 'live-leve-cartao' });
+            cartoesLeves.set(chave, card);
+            grade.appendChild(card);
+          }
+          card.className = `live-leve-cartao ${st.aoVivo === true ? 'ao-vivo' : ''}`;
+
+          const iconePlat = plat === 'twitch' ? '🟣 Twitch' : '🟢 Kick';
+          const statusLive = st.aoVivo === true ? '🔴 AO VIVO' : st.aoVivo === false ? '⚫ Offline' : '⏳ Checando';
+          const saldoTxt = typeof st.saldo === 'number' ? st.saldo.toLocaleString('pt-BR') : '—';
+          const notaTxt = st.erro || st.ultimaAcao || st.observacao || (plat === 'kick' && st.wsAberta ? 'WebSocket conectado' : 'Monitoramento leve ativo');
+          const ehErro = Boolean(st.erro || st.precisaVisual);
+
+          const btnResgatar = el('button', { type: 'button', class: 'discreto' }, '⚡ Resgatar');
+          btnResgatar.addEventListener('click', () => {
+            window.central?.resgatarLivesLeves?.({
+              contaIdx,
+              plataforma: plat,
+              canal,
+              tipos: bonusTiposEscolhidos()
+            });
+          });
+
+          const btnVisual = el('button', { type: 'button', class: st.precisaVisual ? 'destaque' : 'discreto' }, '📺 Abrir Visual');
+          btnVisual.addEventListener('click', () => abrirCanal(plat, canal));
+
+          card.replaceChildren(
+            el('div', { class: 'live-leve-topo' },
+              el('div', { class: 'live-leve-titulo' },
+                el('span', { class: 'selo on' }, iconePlat),
+                el('strong', {}, canal)
+              ),
+              el('span', { class: `selo ${st.aoVivo === true ? 'on' : ''}` }, statusLive)
+            ),
+            el('div', { class: 'live-leve-badges' },
+              el('span', { class: 'selo' }, `Conta: ${nomeConta}`),
+              el('span', { class: 'selo' }, `⚡ Leve (0% vídeo)`),
+              plat === 'kick' ? el('span', { class: 'selo' }, st.wsAberta ? 'WS OK' : 'WS off') : null
+            ),
+            el('div', { class: 'live-leve-stats' },
+              el('div', { class: 'live-leve-stat' }, el('small', {}, 'Pontos'), el('b', {}, saldoTxt)),
+              el('div', { class: 'live-leve-stat' }, el('small', {}, plat === 'twitch' ? 'Baús +50 / Min' : 'Min assistidos'), el('b', {}, plat === 'twitch' ? `${st.bausColetados || 0} / ${st.minutosAssistidos || 0}m` : `${st.minutosAssistidos || 0}m`)),
+              el('div', { class: 'live-leve-stat' }, el('small', {}, 'Resgates'), el('b', {}, String(st.resgates || 0)))
+            ),
+            el('div', { class: `live-leve-nota ${ehErro ? 'erro' : ''}` }, notaTxt),
+            el('div', { class: 'live-leve-acoes' }, btnResgatar, btnVisual)
+          );
+        }
+      }
+    }
+
+    for (const [chave, card] of cartoesLeves) {
+      if (!chavesAtivas.has(chave)) {
+        card.remove();
+        cartoesLeves.delete(chave);
+      }
+    }
+    atualizarSeloLives();
   }
 
   async function coletarBausTwitch() {
@@ -411,8 +564,13 @@
   }
 
   async function resgatarRecompensas(tipoAlvo) {
+    const contaIdx = Number(document.getElementById('lives-conta')?.value) || 0;
+    const tipos = tipoAlvo ? [tipoAlvo === 'capture' ? 'captura' : tipoAlvo] : bonusTiposEscolhidos();
+    if (contarCanaisAtivosLeves() > 0 || modoLivesAtual() === 'leve') {
+      await window.central?.resgatarLivesLeves?.({ contaIdx, tipos }).catch(() => null);
+    }
     if (!abertas.size) return;
-    const tipo = tipoAlvo || document.getElementById('lives-auto-recompensa')?.value || '';
+    const tipo = tipoAlvo || (tipos[0] === 'captura' ? 'capture' : tipos[0]) || document.getElementById('lives-auto-recompensa')?.value || '';
     if (!tipo) return;
     const termos = tipo === 'xp'
       ? ['+15% xp', '15% xp', 'xp']
@@ -606,6 +764,10 @@
       const res = await verificarCanaisNoApp(twAlvos, kkAlvos);
       desenharListasLives();
 
+      const modo = modoLivesAtual();
+      const contaIdx = Number(document.getElementById('lives-conta')?.value) || 0;
+      const canaisParaLeve = { twitch: [], kick: [] };
+
       let abertasAgora = 0;
       let jaAbertas = 0;
       const offline = [];
@@ -636,6 +798,11 @@
           }
 
           if (!podeAbrir) continue;
+          if (modo === 'leve') {
+            canaisParaLeve[plat].push(canal);
+            abertasAgora++;
+            continue;
+          }
           const chave = `${plat}:${canal}`;
           if (abertas.has(chave)) {
             jaAbertas++;
@@ -646,9 +813,26 @@
         }
       }
 
+      if (modo === 'leve') {
+        const estPrev = estadoLeve?.[contaIdx];
+        const twitchFinal = plataformas.includes('twitch') ? canaisParaLeve.twitch : (estPrev?.canais?.twitch || []);
+        const kickFinal = plataformas.includes('kick') ? canaisParaLeve.kick : (estPrev?.canais?.kick || []);
+        if (twitchFinal.length || kickFinal.length) {
+          const estNovo = await window.central?.iniciarLivesLeves?.({
+            contaIdx,
+            twitch: twitchFinal,
+            kick: kickFinal,
+            config: configLeveAtual()
+          });
+          if (estNovo) estadoLeve[contaIdx] = estNovo;
+          desenharCartoesLeves();
+        }
+      }
+
       if (st) {
         const partes = [];
-        if (abertasAgora > 0) partes.push(`🟢 ${abertasAgora} live(s) aberta(s) ao vivo`);
+        const acaoRotulo = modo === 'leve' ? 'em farm leve (sem vídeo)' : 'aberta(s) ao vivo';
+        if (abertasAgora > 0) partes.push(`🟢 ${abertasAgora} live(s) ${acaoRotulo}`);
         else if (jaAbertas > 0) partes.push(`✅ ${jaAbertas} live(s) ao vivo já aberta(s)`);
         else partes.push('⏸️ Nenhuma das lives selecionadas está ao vivo no momento');
 
@@ -657,7 +841,7 @@
           partes.push(`${offline.length} offline ignorada(s): ${amostra}`);
         }
         if (indeterminadas.length) {
-          partes.push(`${indeterminadas.length} sem confirmação automática (aberta para conferir)`);
+          partes.push(`${indeterminadas.length} sem confirmação automática`);
         }
         st.textContent = partes.join(' · ');
       }
@@ -690,6 +874,16 @@
         if (typeof window.salvar === 'function') window.salvar({ qualidadeLives: selQual.value });
       });
     }
+
+    const selModo = document.getElementById('lives-modo');
+    if (selModo) {
+      selModo.value = window.config?.livesModo || 'leve';
+      selModo.addEventListener('change', () => {
+        if (typeof window.salvar === 'function') window.salvar({ livesModo: selModo.value });
+        sincronizarVisibilidadeModo();
+      });
+    }
+    sincronizarVisibilidadeModo();
 
     const addCanal = (plat, inpId) => {
       const inp = document.getElementById(inpId);
@@ -765,8 +959,36 @@
       chkBau.checked = window.config?.livesAutoBau !== false;
       chkBau.addEventListener('change', () => {
         if (typeof window.salvar === 'function') window.salvar({ livesAutoBau: chkBau.checked });
+        window.central?.configLivesLeves?.({ config: configLeveAtual() });
       });
     }
+
+    const bonusSalvos = Array.isArray(window.config?.livesBonusTipos)
+      ? window.config.livesBonusTipos
+      : (window.config?.livesAutoRecompensa ? [window.config.livesAutoRecompensa === 'capture' ? 'captura' : window.config.livesAutoRecompensa] : ['xp']);
+    document.querySelectorAll('#lives-bonus-tipos input[data-live-bonus]').forEach((chk) => {
+      chk.checked = bonusSalvos.includes(chk.dataset.liveBonus);
+      chk.addEventListener('change', () => {
+        const tipos = bonusTiposEscolhidos();
+        if (typeof window.salvar === 'function') window.salvar({ livesBonusTipos: tipos });
+        window.central?.configLivesLeves?.({ config: configLeveAtual() });
+        desenharListasLives();
+      });
+    });
+
+    const selMeta = document.getElementById('lives-meta-horas');
+    if (selMeta) {
+      const modoSalvo = window.config?.livesModoMeta;
+      selMeta.value = (modoSalvo === 'acabar' || modoSalvo === 'sempre')
+        ? modoSalvo
+        : String(window.config?.livesMetaHoras || '3');
+      selMeta.addEventListener('change', () => {
+        const m = metaLivesAtual();
+        if (typeof window.salvar === 'function') window.salvar({ livesModoMeta: m.modoMeta, livesMetaHoras: m.metaHoras });
+        window.central?.configLivesLeves?.({ config: configLeveAtual() });
+      });
+    }
+
     const selAutoRec = document.getElementById('lives-auto-recompensa');
     if (selAutoRec) {
       selAutoRec.value = window.config?.livesAutoRecompensa || '';
@@ -775,6 +997,17 @@
         desenharListasLives();
       });
     }
+
+    window.central?.onEstadoLivesLeves?.((est) => {
+      estadoLeve = est || {};
+      desenharCartoesLeves();
+    });
+    window.central?.statusLivesLeves?.().then((est) => {
+      if (est) {
+        estadoLeve = est;
+        desenharCartoesLeves();
+      }
+    }).catch(() => {});
     document.getElementById('lives-resgatar-agora')?.addEventListener('click', () => resgatarRecompensas());
     document.getElementById('lives-conectar-kick')?.addEventListener('click', async () => {
       const contaIdx = Number(document.getElementById('lives-conta')?.value) || 0;

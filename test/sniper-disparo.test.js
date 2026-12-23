@@ -46,7 +46,7 @@ describe('Sniper: disparo no horário da liberação', () => {
     m.avancar(60_000 + MARGEM - 1);
     assert.equal(comprasDo(m).length, 0, 'não dispara antes da margem');
     m.avancar(1);
-    assert.deepEqual(comprasDo(m), [{ t: 'market.comprar', id: 9001, qtd: 1, preco: 1000, moeda: 'gold' }]);
+    assert.deepEqual(comprasDo(m), [{ t: 'market.comprar', id: 9001, qtd: 1, preco: 1000, moeda: 'gold', sorteioUi: 1 }]);
   });
 
   test('com o computador atrasado, a conta usa o horário do servidor (e não o do computador)', async () => {
@@ -92,7 +92,7 @@ describe('Sniper: disparo no horário da liberação', () => {
     const m = await sniperLigado({ regras: [regraItem()], saldo: 350 });
     m.pacote({ t: 'market', aba: 'anuncios', anuncios: [anuncioItem(10)] });
     m.comando({ tipo: 'reivindicacao', id: 9002, ok: true });
-    assert.deepEqual(comprasDo(m), [{ t: 'market.comprar', id: 9002, qtd: 3, preco: 100, moeda: 'gold' }]);
+    assert.deepEqual(comprasDo(m), [{ t: 'market.comprar', id: 9002, qtd: 3, preco: 100, moeda: 'gold', sorteioUi: 1 }]);
   });
 
   test('a quantidade do item respeita o limite de unidades da regra (maxQtd - compradas)', async () => {
@@ -210,6 +210,29 @@ describe('Sniper: disparo no horário da liberação', () => {
     const listagens = m.enviadosDo('market.listar');
     assert.ok(listagens.some((p) => p.pagina === 0 && p.semOutland === true), 'deve consultar página 0');
     assert.ok(listagens.some((p) => p.pagina === 1), 'deve consultar página 1 para busca genérica');
+    assert.ok(listagens.some((p) => p.ordem === 'baratos' && p.tiposUnidos === true && p.precoMax === '200000000'), 'deve consultar ordem baratos com tiposUnidos e precoMax');
     assert.ok(listagens.some((p) => p.semOutland === false), 'regra flip com semOutland: false deve enviar semOutland: false');
+  });
+
+  test('processa mktSorteio (entrou e fim com vitória/derrota inclusive dentro de batalha.ev) e ignora anúncio próprio', async () => {
+    const m = await sniperLigado({ regras: [regraPokemon()] });
+
+    // Anúncio marcado como meu (eu: true) não deve ser reivindicado
+    m.pacote({ t: 'market', aba: 'anuncios', anuncios: [{ ...anuncioPokemon(0), id: 9100, eu: true }] });
+    assert.equal(m.postagensDo('reivindicar').length, 0, 'não reivindica próprio anúncio');
+
+    // Vitória via mktSorteio direto
+    m.pacote({ t: 'market', aba: 'anuncios', anuncios: [{ ...anuncioPokemon(0), id: 9101 }] });
+    m.comando({ tipo: 'reivindicacao', id: 9101, ok: true });
+    m.pacote({ t: 'mktSorteio', id: 9101, fase: 'entrou', sorteioAte: m.agora() + 5000 });
+    m.pacote({ t: 'mktSorteio', id: 9101, fase: 'fim', ok: true, qtd: 1 });
+    assert.ok(m.postagensDo('sorteio').some((s) => s.id === 9101 && s.resultado === 'ganhou'), 'mktSorteio ok deve fechar sorteio como ganhou');
+    assert.ok(m.postagensDo('comprado').some((c) => c.id === 9101), 'mktSorteio ok deve emitir comprado');
+
+    // Derrota via batalha.ev
+    m.pacote({ t: 'market', aba: 'anuncios', anuncios: [{ ...anuncioPokemon(0), id: 9102 }] });
+    m.comando({ tipo: 'reivindicacao', id: 9102, ok: true });
+    m.pacote({ t: 'batalha', ev: [{ k: 'mktSorteio', id: 9102, fase: 'fim', perdeu: true }] });
+    assert.ok(m.postagensDo('sorteio').some((s) => s.id === 9102 && s.resultado === 'perdeu'), 'mktSorteio perdeu em batalha.ev deve fechar sorteio como perdeu');
   });
 });

@@ -2,6 +2,16 @@
 // viu (uma vez por versão). Para a próxima atualização: acrescente a versão no topo da lista.
 window.NOVIDADES = [
   {
+    versao: '1.2.0',
+    itens: [
+      ['🗼 Torre Eterna Inteligente', 'Troca automática do Pokémon ativo pela melhor vantagem de tipo contra os inimigos do andar, escolha direcionada de qual Pokémon recebe a recompensa do chefe (Reviver / AoE), previsão de probabilidade por andar baseada na rotação/equipe e resposta automática das escolhas.'],
+      ['📈 Gráficos de Rendimento ao Vivo & Layouts de Tela', 'Dashboard com gráfico temporal multi-contas (XP/h, Lucro/h e Abates/h), ranking comparativo e minicurvas por conta, além de 6 layouts de exibição na aba Jogo (2×2, Colunas, Linhas, 1+3 Destaque e Tela Cheia) com zoom automático.'],
+      ['🔴 Captura em Tela Única com Switches', 'Todos os controles de Captura, Top Catch, Farm de Drops, Prey por região, Passe Diário, Bosses/Safari, Fila PvP, Raid, Showdown, Treinador e Fila /hunt reunidos em uma única tela por conta com switches individuais.'],
+      ['⚡ Modo Leve de Lives & Consultor de Mercado', 'Lives em segundo plano via protocolo sem abrir vídeo pesado (0% GPU) com multi-seleção de bônus (XP, Captura, Shiny, Drops) e nova sub-aba 🧠 Consultor no Mercado com análise da carteira e extensão de anúncios (< 6h).'],
+      ['🎯 Sniper de Mercado Revisado', 'Suporte completo aos eventos oficiais de sorteio (mktSorteio e sorteioUi), varredura ordenada pelos mais baratos + recentes, filtro de anúncios próprios e alertas de saúde de farm no Telegram.']
+    ]
+  },
+  {
     versao: '1.1.0',
     itens: [
       ['💎 Farm de Drops na Outland (Aba Captura)', 'Novo modo dedicado para farmar Boss Tokens, Fragmentos e Osso do Sacrifício: escolhe automaticamente rotas seguras 4× (ou 2×) ou um Pokémon específico da Outland, sobe sozinho para o maior degrau desbloqueado ao upar e avisa no Telegram.'],

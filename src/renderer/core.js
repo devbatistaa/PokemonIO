@@ -142,7 +142,7 @@ function enviarSniper() {
   if (!config || !config.sniper) return;
   const margem = Number.isFinite(Number(config.sniper.margemMs))
     ? Math.max(0, Math.min(2500, Number(config.sniper.margemMs)))
-    : (Number.isFinite(Number(config.sniper.delayAposLiberarMs)) ? Math.max(0, Math.min(2500, Number(config.sniper.delayAposLiberarMs))) : 800);
+    : (Number.isFinite(Number(config.sniper.delayAposLiberarMs)) ? Math.max(0, Math.min(2500, Number(config.sniper.delayAposLiberarMs))) : 150);
   const varredura = Number.isFinite(Number(config.sniper.varreduraSeg))
     ? Math.max(5, Math.min(120, Number(config.sniper.varreduraSeg)))
     : (Number.isFinite(Number(config.sniper.varreduraSegundos)) ? Math.max(5, Math.min(120, Number(config.sniper.varreduraSegundos))) : 20);

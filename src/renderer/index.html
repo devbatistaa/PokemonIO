@@ -78,12 +78,21 @@
     <!-- As camadas nunca usam display:none: o jogo de cada conta continua rodando com a aba fora de vista. -->
     <section id="vista-dashboard" class="vista">
       <div class="dashboard">
+        <div id="dash-resumo-barra" class="dash-resumo-barra"></div>
         <div id="cartoes-contas" class="cartoes-contas"></div>
       </div>
     </section>
 
     <section id="vista-contas" class="vista ativa">
-      <div id="grade" class="grade"></div>
+      <div id="jogo-layout-bar" class="jogo-layout-bar" aria-label="Layout das 4 telas do jogo">
+        <div id="jogo-layout-botoes" class="jogo-layout-botoes"></div>
+        <div id="jogo-foco-contas" class="jogo-foco-contas" hidden></div>
+        <div class="jogo-layout-direita">
+          <button id="jogo-zoom-auto" type="button" class="jogo-layout-btn on" title="Ajusta automaticamente o zoom de cada tela ao espaço disponível">🔍 Zoom Auto</button>
+          <button id="jogo-barras-compactas" type="button" class="jogo-layout-btn" title="Deixa as barras de título das contas mais compactas para ganhar tela">🗜️ Compacto</button>
+        </div>
+      </div>
+      <div id="grade" class="grade layout-2x2"></div>
     </section>
 
     <section id="vista-lives" class="vista">
@@ -94,7 +103,13 @@
           </div>
           <div class="sniper-header-direita">
             <label class="nexo-inline-field">Conta <select id="lives-conta"></select></label>
-            <label class="nexo-inline-field">Qualidade
+            <label class="nexo-inline-field" title="Modo Leve farma pontos, baús e bônus via protocolo sem abrir vídeo pesado">Modo
+              <select id="lives-modo">
+                <option value="leve" selected>⚡ Leve (Sem Vídeo)</option>
+                <option value="visual">🎥 Visual (Vídeo)</option>
+              </select>
+            </label>
+            <label class="nexo-inline-field" id="lives-qualidade-wrap">Qualidade
               <select id="lives-qualidade">
                 <option value="160p30" selected>160p30 (Recomendado)</option>
                 <option value="360p30">360p30</option>
@@ -103,32 +118,47 @@
               </select>
             </label>
             <button id="lives-atualizar" type="button" class="discreto">🔄 Atualizar</button>
-            <button id="lives-abrir-selecionadas" class="destaque" type="button">▶️ Abrir Selecionadas</button>
-            <button id="lives-fechar-todas" type="button" class="discreto">⏹ Fechar Todas</button>
+            <button id="lives-abrir-selecionadas" class="destaque" type="button">⚡ Farmar Selecionadas</button>
+            <button id="lives-fechar-todas" type="button" class="discreto">⏹ Parar / Fechar</button>
           </div>
         </header>
 
         <nav class="cfg-subabas-nav" id="lives-subabas-nav" aria-label="Seções de Lives">
-          <button type="button" class="cfg-subaba-btn ativa" data-lives-aba="abertas">📺 Lives Abertas <span id="lives-badge-abertas" class="selo on" hidden>0</span></button>
+          <button type="button" class="cfg-subaba-btn ativa" data-lives-aba="abertas">📺 Lives Ativas <span id="lives-badge-abertas" class="selo on" hidden>0</span></button>
           <button type="button" class="cfg-subaba-btn" data-lives-aba="canais">📡 Canais Selecionados <span id="lives-badge-canais" class="badge-contagem-regras">0</span></button>
         </nav>
 
         <div class="nexo-aba-painel" data-lives-painel="abertas">
           <div class="cfg-card lives-auto-card">
             <div class="lives-auto-bar-nexo">
-              <label class="calc-label-inline" title="Clica automaticamente no baú verde de +50 pontos que aparece a cada ~15 min nas lives da Twitch abertas">
+              <label class="calc-label-inline" title="Clica automaticamente no baú verde de +50 pontos que aparece a cada ~15 min nas lives da Twitch">
                 <input type="checkbox" id="lives-auto-bau" checked>
-                <span>🎁 Coletar baú +50 pts (Twitch)</span>
+                <span>🎁 Baú +50 (Twitch)</span>
               </label>
-              <label class="nexo-inline-field">Auto-trocar pontos:
-                <select id="lives-auto-recompensa">
-                  <option value="">Desligado (só coletar baú +50)</option>
-                  <option value="xp">+15% XP (Twitch 300 / Kick 200)</option>
-                  <option value="capture">+15% Capture Boost (500 pts)</option>
-                  <option value="shiny">+15% Shiny Boost (1.000 pts)</option>
+              <div class="lives-bonus-grupo" id="lives-bonus-tipos" title="Quais bônus do PokéIdle resgatar automaticamente com os pontos dos canais">
+                <span class="lives-bonus-label">Bônus:</span>
+                <label class="lives-bonus-chip"><input type="checkbox" data-live-bonus="xp" checked> ⚡ XP</label>
+                <label class="lives-bonus-chip"><input type="checkbox" data-live-bonus="captura"> 🎯 Captura</label>
+                <label class="lives-bonus-chip"><input type="checkbox" data-live-bonus="shiny"> ✨ Shiny</label>
+              </div>
+              <label class="nexo-inline-field" title="Quantas horas de bônus ativo manter acumuladas no jogo antes de parar de gastar pontos">Meta:
+                <select id="lives-meta-horas">
+                  <option value="acabar">Só quando acabar</option>
+                  <option value="1">Manter 1h</option>
+                  <option value="3" selected>Manter 3h</option>
+                  <option value="6">Manter 6h</option>
+                  <option value="12">Manter 12h</option>
+                  <option value="24">Manter 24h</option>
+                  <option value="sempre">Sempre que puder</option>
                 </select>
               </label>
-              <button id="lives-resgatar-agora" type="button" title="Tenta resgatar a recompensa escolhida em todas as lives Twitch e Kick abertas agora">⚡ Resgatar Agora</button>
+              <select id="lives-auto-recompensa" hidden>
+                <option value="xp" selected>+15% XP</option>
+                <option value="capture">+15% Capture</option>
+                <option value="shiny">+15% Shiny</option>
+                <option value="">Desligado</option>
+              </select>
+              <button id="lives-resgatar-agora" type="button" title="Tenta resgatar os bônus escolhidos nas lives ativas agora">⚡ Resgatar Agora</button>
               <div class="lives-atalhos-plat">
                 <button id="lives-abrir-twitch" type="button" class="discreto">🟣 Só Twitch</button>
                 <button id="lives-abrir-kick" type="button" class="discreto">🟢 Só Kick</button>
@@ -139,12 +169,12 @@
           </div>
 
           <div id="lives-vazio-estado" class="cfg-card lives-vazio-card">
-            <div class="lives-vazio-icone">📺</div>
-            <strong style="font-size:17px;">Nenhuma live aberta no momento</strong>
-            <p class="nota">Clique em <b>▶️ Abrir Selecionadas</b> para subir os canais em baixa resolução (160p30) e farmar pontos automaticamente.</p>
+            <div class="lives-vazio-icone">⚡</div>
+            <strong style="font-size:17px;">Nenhuma live em farm no momento</strong>
+            <p class="nota">No <b>⚡ Modo Leve</b>, os pontos, baús +50 e bônus do PokéIdle são farmados em segundo plano sem abrir vídeos pesados (0% GPU). Use o <b>🎥 Modo Visual</b> apenas se precisar fazer login na Twitch/Kick.</p>
             <div id="lives-resumo-rapido" class="lives-resumo-pills"></div>
             <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:center;">
-              <button type="button" class="destaque" id="lives-vazio-abrir-btn">▶️ Abrir Selecionadas</button>
+              <button type="button" class="destaque" id="lives-vazio-abrir-btn">⚡ Farmar Selecionadas</button>
               <button type="button" class="discreto" id="lives-vazio-canais-btn">📡 Escolher Canais</button>
             </div>
           </div>
@@ -1135,6 +1165,7 @@
           <button type="button" class="cfg-subaba-btn" data-subaba="meus">💼 Meus Anúncios</button>
           <button type="button" class="cfg-subaba-btn" data-subaba="radar">🎯 Radar de Ofertas</button>
           <button type="button" class="cfg-subaba-btn" data-subaba="global">🌐 Mercado 24h</button>
+          <button type="button" class="cfg-subaba-btn" data-subaba="consultor">🧠 Consultor</button>
         </nav>
 
         <!-- SUB-ABA 1: DASHBOARD & RESUMO DE OPERAÇÕES -->
@@ -1321,6 +1352,24 @@
           </div>
         </div>
 
+        <div id="subsecao-mercado-consultor" class="nexo-aba-painel mercado-subsecao-conteudo" hidden>
+          <div class="cfg-card">
+            <div class="cabecalho-log" style="margin-bottom: 10px;">
+              <div>
+                <h3 style="margin:0;">🧠 Consultor de Mercado & Carteira</h3>
+                <small class="nota">Analisa os Pokémon da conta selecionada e recomenda guardar, evoluir, anunciar (com preço sugerido) ou sacrificar.</small>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" id="mercado-estender-btn" class="discreto" title="Estende em +1 dia os anúncios com menos de 6h restantes">⏳ Estender Anúncios (&lt; 6h)</button>
+                <button type="button" id="mercado-consultor-atualizar" class="destaque">🔄 Analisar Carteira</button>
+              </div>
+            </div>
+            <div id="mercado-consultor-grid" class="consultor-grid">
+              <p class="vazio">Selecione uma conta conectada e clique em "Analisar Carteira".</p>
+            </div>
+          </div>
+        </div>
+
         <!-- Elementos legados mantidos ocultos para compatibilidade -->
         <div style="display: none;">
           <span id="mercado-resumo-compras"></span>
@@ -1429,6 +1478,7 @@
                 <label><input type="checkbox" id="tg-colecao"> 📚 Adicionado à Coleção</label>
                 <label><input type="checkbox" id="tg-drops"> 💎 Drops raros</label>
                 <label><input type="checkbox" id="tg-outland-tier"> 🏝️ Subida de Outland (Farm Drops)</label>
+                <label><input type="checkbox" id="tg-alertas-farm"> 🚨 Alertas de Saúde (Prejuízo / Sem Bola / Queda)</label>
                 <label><input type="checkbox" id="tg-tc-marcos"> 🏆 Marcos do Top Catch</label>
                 <label><input type="checkbox" id="tg-sniper"> 🎯 Ofertas do Sniper</label>
                 <label><input type="checkbox" id="tg-aprovar-sniper"> ✋ Perguntar e aprovar Sniper no Telegram (sim/botões)</label>
@@ -2131,10 +2181,15 @@
   <script src="pokemon-calc.js"></script>
   <script src="pokemon-hunt-calc.js"></script>
   <script src="farm-drops.js"></script>
+  <script src="farm-alerts.js"></script>
+  <script src="rotinas-auto.js"></script>
+  <script src="automacoes-extras.js"></script>
   <script src="sons.js"></script>
   <script src="core.js"></script>
   <script src="dock.js"></script>
+  <script src="rendimento-grafico.js"></script>
   <script src="dashboard.js"></script>
+  <script src="viewport-jogo.js"></script>
   <script src="jogo.js"></script>
   <script src="lives.js"></script>
   <script src="sniper.js"></script>

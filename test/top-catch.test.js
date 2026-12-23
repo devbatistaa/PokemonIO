@@ -370,6 +370,105 @@ test('Top Catch: regressão da Conta 4 muda de rota ao capturar e no loop sem Re
   assert.equal(viagemLoop.msg.params.slug, 'rota_3');
 });
 
+test('Top Catch: desenharCaptura(true) abre Top Catch mesmo se window.janelaOculta iniciar true no boot', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const code = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'captura.js'), 'utf8');
+
+  const fazerNo = (tag = 'div') => {
+    const classSet = new Set();
+    const no = {
+      tagName: String(tag).toUpperCase(),
+      children: [],
+      dataset: {},
+      style: {},
+      classList: {
+        add: (...cs) => cs.forEach((c) => classSet.add(c)),
+        remove: (...cs) => cs.forEach((c) => classSet.delete(c)),
+        toggle: (c, f) => (f ? classSet.add(c) : classSet.delete(c)),
+        contains: (c) => classSet.has(c)
+      },
+      set className(v) { classSet.clear(); String(v || '').split(/\s+/).filter(Boolean).forEach((c) => classSet.add(c)); },
+      get className() { return [...classSet].join(' '); },
+      replaceChildren: (...args) => { no.children = args.flat().filter(Boolean); },
+      addEventListener: () => {},
+      contains: () => false
+    };
+    return no;
+  };
+
+  const vistaCap = fazerNo('section');
+  vistaCap.classList.add('ativa');
+  const grade = fazerNo('div');
+  const navAbas = fazerNo('div');
+  const elementos = { '#vista-captura': vistaCap, '#captura-grade': grade, '#captura-abas-contas': navAbas };
+
+  const sandbox = {
+    window: {},
+    document: { hidden: false, querySelector: (s) => elementos[s] || null, activeElement: null },
+    $: (s) => elementos[s] || null,
+    el: (tag, attrs, ...filhos) => {
+      const n = fazerNo(tag);
+      if (attrs && attrs.class) n.className = attrs.class;
+      n.replaceChildren(...filhos);
+      return n;
+    },
+    console, Date, Math, Number, String, Array, Object, Set, Map, Boolean, Promise, setTimeout, clearTimeout,
+    setInterval: () => 1, clearInterval: () => {},
+    NOMES_BOLA: { 1: 'Poké Ball', 4: 'Ultra Ball' },
+    REPOSICAO_PADRAO: () => ({ bola: { ativo: false, id: 1, abaixoDe: 20, qtd: 50, limite: 0 }, pocao: { ativo: false }, revive: { ativo: false } }),
+    acoesJogoEmCurso: new Map(),
+    especies: { pronto: true, lista: [] },
+    contas: [0, 1, 2, 3].map(() => ({ pronta: true, estado: { conectado: true, captura: { bolas: { 1: 10 } } }, webview: { send: () => {} } })),
+    config: {
+      captura: { contas: [0, 1, 2, 3].map(() => ({ ativo: true, modo: 'topCatch', ballId: 4 })) },
+      topCatch: { contas: [0, 1, 2, 3].map(() => ({ ativo: true, capturados: {} })) }
+    },
+    salvar: async () => {}, adicionarLog: () => {}, desenharDashboard: () => {},
+    fmt: String, curto: String, curtoMoeda: String, confirm: () => true
+  };
+  sandbox.window = sandbox;
+  sandbox.janelaOculta = true; // Simula boot com janela ainda marcada como oculta
+
+  vm.runInNewContext(code, sandbox);
+  sandbox.montarCaptura();
+
+  // Na tela única, todas as seções (Captura, Top Catch, Farm de Drops e Rotinas) aparecem juntas com switches
+  assert.equal(sandbox.janelaOculta, false, 'Desenho explícito com aba visível deve destravar janelaOculta');
+  assert.equal(grade.children.length, 1, 'Deve renderizar o cartão de Captura & Top Catch');
+  assert.ok(grade.children[0].className.includes('modo-top-catch'), 'Deve abrir com layout Top Catch');
+
+  const serializado = JSON.stringify(grade.children[0]);
+  assert.ok(serializado.includes('cap-tela-unica-grid'), 'Deve renderizar a grade única');
+  assert.ok(serializado.includes('Farm Top Catch'), 'Switch/card do Top Catch deve estar sempre visível');
+  assert.ok(serializado.includes('Farm de Drops'), 'Switch/card do Farm de Drops deve estar sempre visível');
+  assert.ok(serializado.includes('cap-rotinas-secao'), 'Rotinas devem estar sempre visíveis na tela única');
+
+  // Alternar switches entre Top Catch, Captura Contínua, Parar e Farm de Drops deve funcionar sem travar
+  await sandbox.alternarModoTopCatch(0);
+  assert.equal(sandbox.config.captura.contas[0].modo, 'capturar');
+  assert.equal(sandbox.config.topCatch.contas[0].ativo, false);
+  assert.ok(!grade.children[0].className.includes('modo-top-catch'), 'Desligar switch Top Catch sai do modo Top Catch');
+
+  await sandbox.mudarCaptura(0, { modo: 'sempre' });
+  assert.equal(sandbox.config.captura.contas[0].modo, 'sempre');
+
+  await sandbox.alternarModoFarmDrops(0);
+  assert.equal(sandbox.config.captura.contas[0].modo, 'farmDrops');
+  assert.equal(sandbox.config.farmDrops.contas[0].ativo, true);
+  assert.ok(grade.children[0].className.includes('modo-farm-drops'));
+
+  await sandbox.alternarModoTopCatch(0);
+  assert.equal(sandbox.config.captura.contas[0].modo, 'topCatch');
+  assert.equal(sandbox.config.topCatch.contas[0].ativo, true);
+  assert.equal(sandbox.config.farmDrops.contas[0].ativo, false, 'Ligar Top Catch desliga Farm de Drops');
+  assert.ok(grade.children[0].className.includes('modo-top-catch'));
+
+  const cssCode = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'styles.css'), 'utf8');
+  assert.ok(/\.cap-switch-card-topo/.test(cssCode), 'CSS deve estilizar os switches em tela única');
+});
+
 
 
 
